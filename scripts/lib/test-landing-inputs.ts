@@ -55,6 +55,8 @@ const SOURCE_SPAWNERS = [
     "provider/CodexManagedRuntime.test.ts",
     // Spawns apps/server/src/bin.ts to run `t3 triage`.
     "cli/triage.test.ts",
+    // Spawns apps/server/src/bin.ts for the __cursor-sdk-worker fast path.
+    "provider/ProviderOrchestrationAdapterInfrastructure.test.ts",
   ),
 ];
 const FIXTURE_DIRECTORY_READERS = serverTest(
@@ -106,6 +108,8 @@ const ACP_AGENT_SPAWNERS = [
     "provider/GrokProvider.fork.test.ts",
     "provider/acp/AcpJsonRpcConnection.test.ts",
     "provider/acp/AcpSessionRuntime.processTree.test.ts",
+    // Spawns scripts/acp-mock-agent.ts as the rebound workspace's agent.
+    "orchestration-v2/WorkspaceRebind.integration.test.ts",
   ),
 ];
 
@@ -129,6 +133,11 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     when: /^apps\/server\/src\/speech\/catalog\.json$/,
     select: ["apps/server/scripts/speech-catalog.test.ts"],
     reason: "test compares the committed speech catalogue with a fresh render",
+  },
+  {
+    when: /^apps\/desktop\/src\/(?:preview-pick-preload\.ts|preview\/)/,
+    select: ["apps/desktop/scripts/preview-preload-bundle.test.mjs"],
+    reason: "test bundles the pick preload from disk with the desktop pack config",
   },
   {
     when: /^evals\/pr-content\//,

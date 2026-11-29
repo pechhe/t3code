@@ -336,6 +336,15 @@ describe("tests the import graph cannot see", () => {
       "resolves paths against the checkout root, reading no repository file",
     "scripts/lib/sharded-tests.test.ts": "reads node_modules, which only a lockfile change moves",
     "scripts/test-landing.test.ts": "contains the pattern as text",
+    "apps/desktop/src/backend/DesktopBackendRecovery.test.ts":
+      "spawns a child that imports DesktopBackendRecovery.ts, a module the test also imports",
+    "apps/mobile/src/i18n/native-locale.test.ts":
+      "runs a child in apps/mobile that loads the GT store from node_modules, which only a lockfile change moves",
+    "apps/server/src/workflows/WorkflowRuntime.test.ts":
+      "spawns a child that imports WorkflowRuntime.ts, a module the test also imports",
+    "evals/workflow-authoring/run.test.ts": "reads its own fixtures/ beside the test",
+    "packages/shared/src/shell.test.ts":
+      "runs shell.ts in a child process, a module the test also imports",
   };
 
   it("maps or reviews every test that reads or spawns by path", () => {
