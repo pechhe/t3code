@@ -65,6 +65,17 @@ describe("pi T3 MCP injection", () => {
         extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
       });
       assert.equal(launch.env[T3_PI_AGENT_ROLE_ENV], current);
+      const listed = buildPiRpcLaunch({
+        launchArgs: [],
+        environment: {},
+        mcpSession: { ...mcpSession, delegated: true, delegatedRole: role as never },
+        extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+        readOnlyTools: true,
+      });
+      const allowed = listed.args[listed.args.indexOf("--tools") + 1]!.split(",");
+      for (const tool of ["web_search", "web_fetch", "web_crawl", "google_search"]) {
+        assert.equal(allowed.includes(tool), current === "scout", tool);
+      }
       assert.equal(launch.env[T3_PI_AGENT_CONFIG_ROOT_ENV], "/config");
       assert.notEqual(launch.env[T3_PI_INSTRUCTIONS_ENV], "stale");
       const standalone = buildPiRpcLaunch({

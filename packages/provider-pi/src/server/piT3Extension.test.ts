@@ -729,6 +729,29 @@ describe("Pi tool discovery permissions", () => {
     }
   });
 
+  it.each([
+    { role: "scout", source: "npm:donsetch", blocked: false },
+    { role: "scout", source: "npm:other-web", blocked: true },
+    { role: "reviewer", source: "npm:donsetch", blocked: true },
+  ])(
+    "lets a read-only scout use donsetch's web reads only ($role, $source)",
+    async ({ role, source, blocked }) => {
+      const tools = ["web_search", "web_fetch", "web_crawl", "web_screenshot"];
+      const extension = await loadPiT3Extension({
+        environment: { ...T3_ENV, T3_PI_READ_ONLY: "1", T3_PI_AGENT_ROLE: role },
+        allTools: tools.map((name) => ({
+          name,
+          sourceInfo: { path: "/pkg/pi-extension.ts", source },
+        })),
+      });
+      const hook = extension.hook<ToolCallHook>("tool_call");
+      for (const toolName of tools) {
+        const result = await hook({ toolName, input: {} }, { ui: { confirm: async () => true } });
+        assert.equal(result?.block === true, blocked || toolName === "web_screenshot", toolName);
+      }
+    },
+  );
+
   it.live("sandboxes codemode-origin bash, probes once and fails closed before execution", () =>
     Effect.promise(async () => {
       type Hook = (event: {

@@ -467,8 +467,15 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const isCodemodeContainer = (name: string) => name === "codemode" && hasBuiltinCodemode();
 
   // The launch lists these for a scout only; they read public pages and change nothing locally.
+  // donsetch's names are generic, so only the donsetch package's own registration passes.
+  const DONSETCH_TOOLS = new Set(["web_search", "web_fetch", "web_crawl"]);
   const isScoutWebTool = (name: string) =>
-    env(ROLE_ENV) === "scout" && (name === "google_search" || name === "read_url_content");
+    env(ROLE_ENV) === "scout" &&
+    (name === "google_search" ||
+      name === "read_url_content" ||
+      (DONSETCH_TOOLS.has(name) &&
+        typeof pi.getAllTools === "function" &&
+        pi.getAllTools().some((tool) => tool.name === name && tool.sourceInfo?.source === "npm:donsetch")));
 
   const isBuiltinReadOnlyTool = (name: string) => {
     if (!READ_ONLY_TOOLS.has(name)) return false;
