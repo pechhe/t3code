@@ -1,12 +1,15 @@
 import * as Domain from "@alchemy.run/domain";
 import { InMemory } from "@alchemy.run/domain/InMemory";
 import { describe, expect, it } from "@alchemy.run/test";
+import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpServer from "effect/http/HttpServer";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
+import * as Socket from "effect/socket/Socket";
 import * as Stream from "effect/Stream";
 
 class Incremented extends Domain.Event("Incremented", { by: Schema.Number }) {}
@@ -22,7 +25,6 @@ class Counter extends Domain.Aggregate("Counter", {
   commands: [Increment],
   decide: { Increment: (_, { by }) => [new Incremented({ by })] },
   evolve: { Incremented: (s, e) => ({ total: s.total + e.by }) },
-  read: {},
 }) {}
 
 class Totals extends Domain.View("Totals", {
@@ -61,7 +63,6 @@ class CounterApi extends Domain.Api("CounterApi", {
   commands: ["Increment"],
   views: ["Totals"],
   streams: ["Bumps"],
-  aggregates: ["Counter"],
 }) {}
 
 const Hosted = Counters.layer(BumpWriterLive).pipe(Layer.provideMerge(InMemory));
@@ -78,20 +79,36 @@ const Wire = CounterApi.layerClient.pipe(
   Layer.provideMerge(Hosted),
 );
 
+// Live reads over WebSockets to a real server, served from the process that holds the keys.
+const SocketWire = Layer.unwrap(
+  Effect.gen(function* () {
+    const server = yield* HttpServer.HttpServer;
+    const port = "port" in server.address ? server.address.port : 0;
+    return CounterApi.layerClient.pipe(
+      Layer.provide(Domain.protocolWebSocket(`http://127.0.0.1:${port}`)),
+      Layer.provide(Layer.mergeAll(FetchHttpClient.layer, Socket.layerWebSocketConstructorGlobal)),
+    );
+  }),
+).pipe(
+  Layer.provideMerge(
+    Layer.unwrap(Effect.map(CounterApi, (api) => HttpServer.serve()(api.fetch))).pipe(
+      // Bun's graceful stop stalls when it starts as a socket closes.
+      Layer.provideMerge(BunHttpServer.layer({ port: 0, gracefulShutdownTimeout: "200 millis" })),
+    ),
+  ),
+  Layer.provideMerge(Hosted),
+);
+
 type Client = Effect.Success<typeof CounterApi.client>;
 type Frame = { readonly envelope: { readonly seq: number } } | Domain.Read.CaughtUp;
 
-/** A key's live reads, the same for an aggregate, a view and a stream. */
+/** A key's live reads, the same for a view and a stream. */
 interface LiveReads {
   readonly watch: (key: string) => Stream.Stream<{ readonly cursor: number }, unknown>;
   readonly events: (key: string, after?: number) => Stream.Stream<Frame, unknown>;
 }
 
-const readsOf = (api: Client): Record<"aggregate" | "view" | "stream", LiveReads> => ({
-  aggregate: {
-    watch: (key: string) => api.Counter.watch(key),
-    events: (key: string, after?: number) => api.Counter.events(key, { after }),
-  },
+const readsOf = (api: Client): Record<"view" | "stream", LiveReads> => ({
   view: {
     watch: (key: string) => api.Totals.watch(key),
     events: (key: string, after?: number) => api.Totals.events(key, { after }),
@@ -126,9 +143,10 @@ const frames = (items: ReadonlyArray<Frame>) =>
 for (const [transport, layer] of [
   ["in process", InProcess],
   ["over the wire", Wire],
+  ["over WebSockets", SocketWire],
 ] as const) {
   describe(`Domain live reads ${transport}`, { tags: ["unit", "local"] }, () => {
-    for (const kind of ["aggregate", "view", "stream"] as const) {
+    for (const kind of ["view", "stream"] as const) {
       it.live(`${kind} events mark the end of their history`, () =>
         Effect.gen(function* () {
           const api = yield* seed;
@@ -185,10 +203,8 @@ for (const [transport, layer] of [
     it.live("watch sends the state with its cursor", () =>
       Effect.gen(function* () {
         const api = yield* seed;
-        const [aggregate] = yield* api.Counter.watch("c-1").pipe(Stream.take(1), Stream.runCollect);
         const [view] = yield* api.Totals.watch("c-1").pipe(Stream.take(1), Stream.runCollect);
         const [stream] = yield* api.Bumps.watch("c-1").pipe(Stream.take(1), Stream.runCollect);
-        expect(aggregate).toEqual({ state: { total: 6 }, cursor: 3 });
         expect(view).toEqual({ state: { total: 6 }, cursor: 3 });
         expect(stream!.state?.event).toEqual(new Bumped({ by: 3 }));
         expect(stream!.cursor).toBe(3);

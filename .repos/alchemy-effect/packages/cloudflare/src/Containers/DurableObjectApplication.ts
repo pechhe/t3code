@@ -5,6 +5,7 @@ import * as Namespace from "alchemy/Namespace";
 import * as Provider from "alchemy/Provider";
 import { Resource, type ResourceBinding } from "alchemy/Resource";
 import { normalizeNulls } from "alchemy/Util/stable";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import { CloudflareEnvironment } from "../CloudflareEnvironment.ts";
@@ -18,6 +19,7 @@ import {
   durableObjectSettingsPatch,
   mergeApplicationSettings,
 } from "./ContainerConfiguration.ts";
+import { deleteSnapshotImages } from "./ContainerSnapshots.ts";
 
 export const DurableObjectApplicationTypeId = "Cloudflare.Containers.DurableObjectApplication";
 
@@ -323,6 +325,9 @@ export const LiveDurableObjectApplicationProvider = () =>
     }),
     delete: Effect.fn(function* ({ output }) {
       if (!isLiveApplication(output.applicationId)) return;
+      yield* deleteSnapshotImages(output.accountId, output.applicationId).pipe(
+        Effect.catchTag("ContainerApplicationNotFound", () => Effect.void),
+      );
       yield* Containers.deleteContainerApplication({
         accountId: output.accountId,
         applicationId: output.applicationId,
@@ -373,7 +378,7 @@ export const LocalDurableObjectApplicationProvider = () =>
         applicationName: yield* createContainerApplicationName(id, undefined),
         accountId: yield* localAccountId,
         className: news.className,
-        createdAt: new Date().toISOString(),
+        createdAt: DateTime.formatIso(yield* DateTime.now),
       });
     }),
     reconcile: Effect.fn(function* ({ id, news, bindings, output }) {
@@ -382,7 +387,7 @@ export const LocalDurableObjectApplicationProvider = () =>
         applicationName: yield* createContainerApplicationName(id, undefined),
         accountId: yield* localAccountId,
         className: news.className,
-        createdAt: output?.createdAt || new Date().toISOString(),
+        createdAt: output?.createdAt || DateTime.formatIso(yield* DateTime.now),
         durableObjects: yield* boundNamespace(news.className, bindings),
         settings: yield* boundSettings(news.className, bindings),
       });

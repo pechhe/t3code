@@ -70,10 +70,10 @@
   },
   "devDependencies": {
     "@coderabbitai/config": "1.2.0",
-    "@effect/tsgo": "0.67.5",
+    "@effect/tsgo": "0.74.1",
     "@shadcn/lint": "0.2.5",
     "@types/node": "catalog:",
-    "knip": "6.45.1",
+    "knip": "6.49.0",
     "vite-plus": "catalog:"
   },
   "engines": {

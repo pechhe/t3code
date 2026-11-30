@@ -731,7 +731,7 @@
     "@t3tools/source-control-core": "workspace:*",
     "@t3tools/source-control-definitions": "workspace:*",
     "effect": "catalog:",
-    "gt-i18n": "1.0.43",
+    "gt-i18n": "1.0.45",
     "jszip": "3.10.2",
     "three": "0.187.0",
     "unbash": "^6.0.2"

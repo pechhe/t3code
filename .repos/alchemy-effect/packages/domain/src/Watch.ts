@@ -1,17 +1,20 @@
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import type { HttpServerError } from "effect/http/HttpServerError";
+import { HttpServerRequest } from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
-import type * as Aggregate from "./Aggregate.ts";
+import * as Socket from "effect/socket/Socket";
+import * as Stream from "effect/Stream";
 import { type Filter, matches } from "./Filter.ts";
-import { decodeEnvelope, type Kernel } from "./Kernel.ts";
+import type { Kernel } from "./Kernel.ts";
 import * as Key from "./Key.ts";
 import type {
   Json,
   Push,
-  StoredEvent,
   StreamEntry,
   StreamMeta,
   Subscription,
@@ -19,7 +22,7 @@ import type {
   ViewSnapshot,
 } from "./Platform.ts";
 import type * as Read from "./Read.ts";
-import { contractOf, nameOf, readRpcs } from "./ReadRpcs.ts";
+import { readRpcs } from "./ReadRpcs.ts";
 import * as RequestContext from "./RequestContext.ts";
 import type * as DomainStream from "./Stream.ts";
 import type * as View from "./View.ts";
@@ -81,7 +84,8 @@ interface Item {
  * values, then, if `validate` rejected an item, the `Exit` that ends the read.
  */
 const encode = (
-  entry: View.Any | Aggregate.Any | DomainStream.Any,
+  validate: Validate | undefined,
+  entry: View.Any | DomainStream.Any,
   subscription: Subscription,
   ref: unknown,
   items: ReadonlyArray<Item>,
@@ -91,7 +95,6 @@ const encode = (
     const rpcs = readRpcs(entry);
     const rpc = subscription.mode === "watch" ? rpcs.watch : rpcs.events;
     const codecs = codecsOf(rpc);
-    const validate = contractOf(entry).validate as Validate | undefined;
     const context = yield* RequestContext.restore(subscription.context);
     const values: Array<unknown> = [];
     let rejection: Option.Option<unknown> = Option.none();
@@ -153,7 +156,7 @@ const where = (subscription: Subscription) => subscription.where as Filter<unkno
 
 /** What a view key's subscriber receives after a commit (or when it connects). */
 export const viewPush =
-  (kernel: Kernel, view: View.Any) =>
+  (kernel: Kernel, view: View.Any, validatorOf: (name: string) => Validate | undefined) =>
   (
     key: string,
     subscription: Subscription,
@@ -169,6 +172,7 @@ export const viewPush =
         const state = snapshot.state === null ? null : kernel.decodeViewState(view, snapshot.state);
         const visible = state !== null && matches(where(subscription), state) ? state : null;
         return yield* encode(
+          validatorOf(view.viewName),
           view,
           subscription,
           ref,
@@ -185,49 +189,19 @@ export const viewPush =
       );
       const cursor = fresh.length > 0 ? fresh[fresh.length - 1]!.seq : subscription.cursor;
       const marked = markCaughtUp(subscription, items, cursor);
-      return yield* encode(view, marked.subscription, ref, marked.items, cursor);
-    });
-
-/** What an aggregate instance's subscriber receives after a commit (or when it connects). */
-export const aggregatePush =
-  (kernel: Kernel, aggregate: Aggregate.Any) =>
-  (
-    id: string,
-    subscription: Subscription,
-    current: { readonly state: Json; readonly version: number },
-    events: ReadonlyArray<StoredEvent>,
-  ): Effect.Effect<Push> =>
-    Effect.gen(function* () {
-      const ref = { aggregate: nameOf(aggregate), id } as Aggregate.Ref;
-      const state = kernel.decodeState(aggregate, current.state);
-      if (subscription.mode === "watch") {
-        if (current.version <= subscription.cursor) {
-          return { messages: [], subscription, done: false };
-        }
-        return yield* encode(
-          aggregate,
-          subscription,
-          ref,
-          [{ state, value: Option.some({ state, cursor: current.version }) }],
-          current.version,
-        );
-      }
-      const fresh = events.filter((stored) => stored.envelope.seq > subscription.cursor);
-      // Judged against the instance's state now, since events carry no state.
-      const items = yield* Effect.forEach(fresh, (stored) =>
-        Effect.map(kernel.decodeEvent(stored.event), (event): Item => ({
-          state,
-          value: Option.some({ event, envelope: decodeEnvelope(stored.envelope) }),
-        })),
+      return yield* encode(
+        validatorOf(view.viewName),
+        view,
+        marked.subscription,
+        ref,
+        marked.items,
+        cursor,
       );
-      const cursor = fresh.length > 0 ? fresh[fresh.length - 1]!.envelope.seq : subscription.cursor;
-      const marked = markCaughtUp(subscription, items, cursor);
-      return yield* encode(aggregate, marked.subscription, ref, marked.items, cursor);
     });
 
 /** What a stream key's subscriber receives after an append (or when it connects). */
 export const streamPush =
-  (kernel: Kernel, stream: DomainStream.Any) =>
+  (kernel: Kernel, stream: DomainStream.Any, validatorOf: (name: string) => Validate | undefined) =>
   (
     key: string,
     subscription: Subscription,
@@ -243,6 +217,7 @@ export const streamPush =
         }
         const decoded = latest ? yield* kernel.decodeStreamEntry(latest) : null;
         return yield* encode(
+          validatorOf(stream.streamName),
           stream,
           subscription,
           ref,
@@ -260,5 +235,67 @@ export const streamPush =
       );
       const cursor = fresh.length > 0 ? fresh[fresh.length - 1]!.seq : subscription.cursor;
       const marked = markCaughtUp(subscription, items, cursor);
-      return yield* encode(stream, marked.subscription, ref, marked.items, cursor);
+      return yield* encode(
+        validatorOf(stream.streamName),
+        stream,
+        marked.subscription,
+        ref,
+        marked.items,
+        cursor,
+      );
     });
+
+/**
+ * Serve a live read's WebSocket (the current request) in this process: send
+ * what it starts with, then push on every change to the key, until the read
+ * ends or the client goes. For platforms whose keys live in the process that
+ * serves the Api, so no object holds the socket.
+ */
+export const serveSocket = (
+  subscription: Subscription,
+  push: (subscription: Subscription) => Effect.Effect<Push>,
+  changes: Stream.Stream<unknown>,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError, HttpServerRequest> =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest;
+    const socket = yield* request.upgrade;
+    const writer = yield* socket.writer;
+    let current = subscription;
+    const send = (message: Json) =>
+      writer.write(JSON.stringify({ ...(message as object), cursor: current.cursor }));
+    if (subscription.refused !== undefined) {
+      yield* send({
+        _tag: "Exit",
+        requestId: subscription.requestId,
+        exit: subscription.refused,
+      }).pipe(Effect.andThen(writer.write(new Socket.CloseEvent(1000, ""))), Effect.ignore);
+      return HttpServerResponse.empty({ status: 101 });
+    }
+    // Deliver one push; whether the read ended.
+    const deliver = Effect.gen(function* () {
+      const pushed = yield* push(current);
+      current = pushed.subscription;
+      for (const message of pushed.messages) yield* send(message);
+      return pushed.done;
+    });
+    const pushes = Effect.gen(function* () {
+      if (yield* deliver) return;
+      yield* changes.pipe(
+        Stream.mapEffect(() => deliver),
+        Stream.takeUntil((done) => done),
+        Stream.runDrain,
+      );
+    }).pipe(
+      Effect.andThen(writer.write(new Socket.CloseEvent(1000, ""))),
+      Effect.catchCause(() =>
+        writer.write(new Socket.CloseEvent(1011, "Domain could not push to this read")),
+      ),
+      Effect.ignore,
+    );
+    // The client closed: stop pushing.
+    const closed = Effect.scoped(
+      Effect.flatMap(socket.reader, ({ pull }) => Effect.forever(pull)),
+    ).pipe(Effect.ignore);
+    yield* Effect.raceFirst(pushes, closed);
+    return HttpServerResponse.empty({ status: 101 });
+  }).pipe(Effect.scoped);

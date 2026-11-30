@@ -502,6 +502,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AntigravityAuth"
       yield* Deferred.succeed(deliveryGate, undefined);
       const failed = yield* phase(harness.auth, "failed");
       assert.include(failed.message ?? "", "Could not deliver");
+      // stopFlow publishes the failure before it interrupts the flow that owns the process.
+      yield* Deferred.await(harness.closed);
       assert.isTrue(harness.events.includes("process-close"));
     }),
   );

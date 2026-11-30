@@ -30,30 +30,30 @@ allowBuilds:
   workerd: false
 
 catalog:
-  "@alchemy.run/axiom": 2.0.0-beta.85
-  "@alchemy.run/cloudflare": 2.0.0-beta.85
-  "@alchemy.run/drizzle": 2.0.0-beta.85
-  "@alchemy.run/planetscale": 2.0.0-beta.85
-  "@alchemy.run/test": 2.0.0-beta.85
-  "@clerk/backend": 3.33.0
-  "@clerk/clerk-js": 6.47.0
-  "@clerk/electron": 0.1.20
+  "@alchemy.run/axiom": 2.0.0-beta.87
+  "@alchemy.run/cloudflare": 2.0.0-beta.87
+  "@alchemy.run/drizzle": 2.0.0-beta.87
+  "@alchemy.run/planetscale": 2.0.0-beta.87
+  "@alchemy.run/test": 2.0.0-beta.87
+  "@clerk/backend": 3.33.1
+  "@clerk/clerk-js": 6.48.1
+  "@clerk/electron": 0.1.22
   "@clerk/electron-passkeys": 0.0.3
-  "@clerk/expo": 4.17.6
-  "@clerk/react": 6.19.6
-  "@clerk/shared": 4.49.0
+  "@clerk/expo": 4.17.8
+  "@clerk/react": 6.19.7
+  "@clerk/shared": 4.50.0
   # Must match the version alchemy depends on: the relay overrides its
   # Cloudflare retry policy through this package's Retry service.
-  "@distilled.cloud/cloudflare": 1.0.0-rc.18
-  "@effect/atom-react": 4.1.5
-  "@effect/graphql-generator": 4.1.5
-  "@effect/openapi-generator": 4.1.5
-  "@effect/platform-bun": 4.1.5
-  "@effect/platform-node": 4.1.5
-  "@effect/platform-node-shared": 4.1.5
-  "@effect/sql-pg": 4.1.5
-  "@effect/sql-sqlite-do": 4.1.5
-  "@effect/vitest": 4.1.5
+  "@distilled.cloud/cloudflare": 1.0.0-rc.20
+  "@effect/atom-react": 4.1.7
+  "@effect/graphql-generator": 4.1.7
+  "@effect/openapi-generator": 4.1.7
+  "@effect/platform-bun": 4.1.7
+  "@effect/platform-node": 4.1.7
+  "@effect/platform-node-shared": 4.1.7
+  "@effect/sql-pg": 4.1.7
+  "@effect/sql-sqlite-do": 4.1.7
+  "@effect/vitest": 4.1.7
   "@electron-webauthn/macos": 1.4.0
   "@legendapp/list": 3.9.0
   "@noble/curves": 2.4.0
@@ -68,27 +68,27 @@ catalog:
   "@types/react": ~19.3.0
   "@types/react-dom": ~19.3.0
   "@types/ws": 8.18.2
-  alchemy: 2.0.0-beta.85
-  effect: 4.1.5
+  alchemy: 2.0.0-beta.87
+  effect: 4.1.7
   electron-webauthn: 1.4.0
-  jose: 6.2.17
+  jose: 6.2.18
   lightningcss: 1.33.0
   objc-js: 1.6.0
   pele: ^1.8.0
-  plist: 5.1.1
+  plist: 5.1.2
   react: 19.3.1
   react-dom: 19.3.1
   tailwindcss: 4.3.5
-  tldts: 7.5.3
+  tldts: 7.6.3
   typescript: npm:@tsc-rs/typescript@0.8.0
-  undici: 8.12.4
+  undici: 8.14.0
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
   vite-plus: 1.8.0
   ws: 8.22.0
   yaml: ^2.9.1
   # Markdown pipeline: the server counts find matches with the same parser the
   # web renders with, so both must resolve to one version.
-  mdast-util-directive: 3.2.0
+  mdast-util-directive: 3.2.1
   micromark-extension-directive: 4.0.0
   micromark-util-character: 2.1.1
   micromark-util-decode-string: 2.0.1
@@ -115,11 +115,16 @@ overrides:
   # Remove once all parents resolve versions carrying these advisory fixes.
   "proxy-addr@^2": 2.0.8
   "shell-quote@^1": 1.11.0
-  "hono@^4": 4.13.11
+  "hono@^4": 4.13.23
+  # Their parents still range minimatch 9/10, whose globparts ReDoS is fixed only in 11.
+  "app-builder-lib>minimatch": 11.0.9
+  "@electron/universal>minimatch": 11.0.9
+  "@expo/fingerprint>minimatch": 11.0.9
+  "@ts-morph/common>minimatch": 11.0.9
   "ip-address@^10": 10.7.4
   "body-parser@^2": 2.4.0
   "fast-uri@^3": 3.1.9
-  "sharp@^0.35": 0.35.5
+  "sharp@^0.35": 0.35.6
   "zod@^4": 4.6.7
   "undici@^6": 6.29.1
   "undici@^7": 7.30.1
@@ -139,7 +144,7 @@ overrides:
   alchemy: "catalog:"
   expo-audio: 58.0.12
   expo-network: 58.0.5
-  "@clerk/expo-native-components": 0.4.8
+  "@clerk/expo-native-components": 0.4.10
   "@cursor/sdk": 1.5.0
   expo-sharing: 58.0.23
   expo-widgets: 58.0.29
@@ -160,7 +165,7 @@ overrides:
   app-builder-lib: 26.18.0
   electron-updater: 6.8.11
   expo-modules-core: 58.1.0
-  gt-react-native: 11.4.22
+  gt-react-native: 11.4.24
   # Keep jsdom's optional peer consistent so Vite+ has one test-runner instance.
   "@exodus/bytes>@noble/hashes": "catalog:"
   # Earlier React Navigation declarations create a circular type alias in TypeScript 7.
@@ -268,9 +273,9 @@ patchedDependencies:
   expo-audio@58.0.12: patches/expo-audio@58.0.12.patch
   expo-video@58.0.14: patches/expo-video@58.0.14.patch
   expo-network@58.0.5: patches/expo-network@58.0.5.patch
-  "@clerk/expo-native-components@0.4.8": patches/@clerk__expo-native-components@0.4.8.patch
-  "@alchemy.run/test@2.0.0-beta.85": patches/@alchemy.run__test@2.0.0-beta.85.patch
-  "@effect/vitest@4.1.5": patches/@effect__vitest@4.1.5.patch
+  "@clerk/expo-native-components@0.4.10": patches/@clerk__expo-native-components@0.4.10.patch
+  "@alchemy.run/test@2.0.0-beta.87": patches/@alchemy.run__test@2.0.0-beta.87.patch
+  "@effect/vitest@4.1.7": patches/@effect__vitest@4.1.7.patch
   expo-sharing@58.0.23: patches/expo-sharing@58.0.23.patch
   expo-widgets@58.0.29: patches/expo-widgets@58.0.29.patch
   # Android: an RNHostView without a scrolling descendant (an app bar's buttons) is no longer the
@@ -296,7 +301,7 @@ patchedDependencies:
   # before that frame is drawn, instead of a frame later.
   expo-modules-core@58.1.0: patches/expo-modules-core@58.1.0.patch
   # Observe the owned host exit independently of descendants retaining its stdio.
-  "@muse-code/sdk@1.4.13": patches/@muse-code__sdk@1.4.13.patch
+  "@muse-code/sdk@1.4.25": patches/@muse-code__sdk@1.4.25.patch
   app-builder-lib@26.18.0: patches/app-builder-lib@26.18.0.patch
   # The spawner takes an injected spawn function (and uses it for taskkill) so Windows launches
   # can run on worker threads: apps/server/src/process/SpawnWorker.ts.
@@ -305,20 +310,19 @@ patchedDependencies:
   electron-updater@6.8.11: patches/electron-updater@6.8.11.patch
   # Local agents honor the attribution settings in the user's Cursor CLI cli-config.json, stream
   # shell output while it runs, and expose agent.resume() (the protocol's ResumeAction).
-  "@effect/platform-node-shared@4.1.5": patches/@effect__platform-node-shared@4.1.5.patch
+  "@effect/platform-node-shared@4.1.7": patches/@effect__platform-node-shared@4.1.7.patch
   "@cursor/sdk@1.5.0": patches/@cursor__sdk@1.5.0.patch
   # A failed Artifacts.cached effect hangs every later caller: https://github.com/alchemy-run/alchemy/issues/2981
-  alchemy@2.0.0-beta.85: patches/alchemy@2.0.0-beta.85.patch
   # Android: a marker orient other than "auto" or a number (auto-start-reverse) no longer throws.
   react-native-svg@15.16.1: patches/react-native-svg@15.16.1.patch
   # Android: double-tap zoom no longer cancels itself, and taps near a link open it.
   react-native-pdf-jsi@6.1.0: patches/react-native-pdf-jsi@6.1.0.patch
   # Android: a language change applies at once instead of reading back the old locale
   # before the async native write lands.
-  gt-react-native@11.4.22: patches/gt-react-native@11.4.22.patch
+  gt-react-native@11.4.24: patches/gt-react-native@11.4.24.patch
   # The MCP Events extension (SEP-3415) on effect/ai, until Effect ships it.
-  effect@4.1.5: patches/effect@4.1.5.patch
-  gt-i18n@1.0.43: patches/gt-i18n@1.0.43.patch
+  effect@4.1.7: patches/effect@4.1.7.patch
+  gt-i18n@1.0.45: patches/gt-i18n@1.0.45.patch
 
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is
 # caught when the lockfile changes instead of scrolling past as a warning.
@@ -354,24 +358,6 @@ publicHoistPattern:
   - "@cursor/sdk-*"
 
 minimumReleaseAgeExclude:
-  - "alchemy@2.0.0-beta.85"
-  - "@alchemy.run/acme@2.0.0-beta.85"
-  - "@alchemy.run/axiom@2.0.0-beta.85"
-  - "@alchemy.run/cloudflare@2.0.0-beta.85"
-  - "@alchemy.run/cloudflare-runtime@2.0.0-beta.85"
-  - "@alchemy.run/docker@2.0.0-beta.85"
-  - "@alchemy.run/drizzle@2.0.0-beta.85"
-  - "@alchemy.run/node-utils@2.0.0-beta.85"
-  - "@alchemy.run/planetscale@2.0.0-beta.85"
-  - "@alchemy.run/sql@2.0.0-beta.85"
-  - "@alchemy.run/test@2.0.0-beta.85"
-  - "@distilled.cloud/acme@1.0.0-rc.18"
-  - "@distilled.cloud/aws4signer@1.0.0-rc.18"
-  - "@distilled.cloud/axiom@1.0.0-rc.18"
-  - "@distilled.cloud/cloudflare@1.0.0-rc.18"
-  - "@distilled.cloud/core@1.0.0-rc.18"
-  - "@distilled.cloud/iceberg@1.0.0-rc.18"
-  - "@distilled.cloud/planetscale@1.0.0-rc.18"
   - "@tsc-rs/*"
   - "expo-glass-effect@58.0.4"
   - "expo-blur@58.0.4"
@@ -383,16 +369,6 @@ minimumReleaseAgeExclude:
   - "@clerk/expo@4.15.1"
   - "@clerk/react@6.18.8"
   - "@clerk/shared@4.44.1"
-  - "@effect/atom-react@4.1.4"
-  - "@effect/graphql-generator@4.1.4"
-  - "@effect/openapi-generator@4.1.4"
-  - "@effect/platform-node-shared@4.1.4"
-  - "@effect/platform-bun@4.1.4"
-  - "@effect/platform-node@4.1.4"
-  - "@effect/sql-pg@4.1.4"
-  - "@effect/sql-sqlite-do@4.1.4"
-  - "@effect/vitest@4.1.4"
-  - "effect@4.1.4"
   - "@legendapp/list@3.7.3"
   - "@expo/cli@58.1.1 || 58.1.9 || 58.1.11"
   - "@expo/env@2.5.1"
@@ -482,7 +458,6 @@ minimumReleaseAgeExclude:
   - "pele@1.13.0"
   - "@pierre/theming@1.0.2"
   - "agent-device@0.21.32"
-  - "@distilled.cloud/aws@1.0.0-rc.18"
   - "@legendapp/list@3.9.0"
   - "@effect/tsgo-darwin-arm64@0.67.1"
   - "@effect/tsgo-darwin-x64@0.67.1"
@@ -501,16 +476,6 @@ minimumReleaseAgeExclude:
   - "@cursor/sdk-linux-x64@1.5.0"
   - "@cursor/sdk-win32-x64@1.5.0"
   - "@cursor/sdk@1.5.0"
-  - "@effect/atom-react@4.1.5"
-  - "@effect/graphql-generator@4.1.5"
-  - "@effect/openapi-generator@4.1.5"
-  - "@effect/platform-bun@4.1.5"
-  - "@effect/platform-node-shared@4.1.5"
-  - "@effect/platform-node@4.1.5"
-  - "@effect/sql-pg@4.1.5"
-  - "@effect/sql-sqlite-do@4.1.5"
-  - "@effect/vitest@4.1.5"
-  - effect@4.1.5
   - "@voidzero-dev/vite-plus-core@8.3.8001"
   - "@voidzero-dev/vite-plus-darwin-arm64@1.8.0"
   - "@voidzero-dev/vite-plus-darwin-x64@1.8.0"
