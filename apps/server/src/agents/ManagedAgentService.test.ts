@@ -302,6 +302,55 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
     }),
   );
   it.effect(
+    "gives a pooled model's default stance to an active account even when the binding's driver is offline",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        const pi: ServerProvider = {
+          ...provider("pi", "pi-test", ["antigravity/gemini-4-neon"]),
+          models: [
+            {
+              slug: "antigravity/gemini-4-neon",
+              name: "Gemini 4 Neon",
+              isCustom: false,
+              capabilities: { optionDescriptors: [] },
+            },
+          ],
+        };
+        const offlineAntigravity: ServerProvider = {
+          ...provider("antigravity", "antigravity", []),
+          enabled: false,
+          status: "disabled",
+          models: [],
+        };
+        yield* f.writeManifest({
+          ...f.manifest,
+          models: {
+            ...f.manifest.models,
+            "pooled-neon": {
+              driverKind: ProviderDriverKind.make("antigravity"),
+              model: "gemini-4-neon",
+              defaultStance: "orchestrate",
+            },
+          },
+        });
+        expect(
+          yield* f.service
+            .resolveStance({
+              modelSelection: { instanceId: pi.instanceId, model: "antigravity/gemini-4-neon" },
+            })
+            .pipe(
+              Effect.provideService(HostProcess.Environment, f.environment),
+              Effect.provideService(
+                ProviderRegistry.ProviderRegistry,
+                makeProviderRegistryMock([offlineAntigravity, pi]),
+              ),
+              Effect.provide(Settings.layerTest({ pooledModelKeys: ["gemini-4-neon"] })),
+            ),
+        ).toEqual({ stance: "orchestrate", source: "model" });
+      }),
+  );
+  it.effect(
     "Implement refuses writing roles, including retired workers, and admits reading roles",
     () =>
       Effect.gen(function* () {

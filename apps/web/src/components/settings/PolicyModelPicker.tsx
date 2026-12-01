@@ -5,6 +5,7 @@ import type {
   ProviderOptionSelection,
 } from "@t3tools/contracts";
 import { pooledModels } from "@t3tools/shared/accountPools";
+import { useGT } from "gt-react";
 import type { ReactElement } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -16,6 +17,7 @@ import { ProviderModelPicker } from "../chat/ProviderModelPicker";
 import { TraitsPicker } from "../chat/TraitsPicker";
 import {
   bindingInstance,
+  effortPickerTarget,
   pooledModelForBinding,
   type CatalogModel,
 } from "./DelegationSettings.logic";
@@ -40,6 +42,7 @@ export function PolicyModelPicker(props: {
   pickDisabledReason?: (model: CatalogModel) => string | null;
   onPick: (model: CatalogModel) => void;
 }) {
+  const gt = useGT();
   const { settings, providers, entries } = useInstanceEntries(props.environmentId);
   const active = bindingInstance(entries, props.binding) ?? entries[0];
   const instanceId = active?.instanceId ?? ("" as ProviderInstanceId);
@@ -98,10 +101,10 @@ export function PolicyModelPicker(props: {
         ? activePool
           ? { triggerLabel: activePool.displayName }
           : {}
-        : { triggerLabel: "Choose model" })}
+        : { triggerLabel: gt("Choose model") })}
       getModelDisabledReason={(pickedInstance, slug) => {
         const picked = catalogModel(pickedInstance, slug);
-        if (picked === undefined) return "Not listed by an installed account";
+        if (picked === undefined) return gt("Not listed by an installed account");
         return props.pickDisabledReason?.(picked) ?? null;
       }}
       onInstanceModelChange={(pickedInstance, slug) => {
@@ -122,29 +125,35 @@ export function PolicyEffortPicker(props: {
   /** Other traits the model offers, such as its service tier, which the policy fixes per model. */
   onModelOptionsChange?: (options: ReadonlyArray<ProviderOptionSelection> | undefined) => void;
 }) {
-  const { entries } = useInstanceEntries(props.environmentId);
+  const { settings, providers, entries } = useInstanceEntries(props.environmentId);
   const binding = props.binding;
-  const entry = bindingInstance(entries, binding);
-  if (binding === undefined || entry === undefined) {
+  if (binding === undefined) {
     return <span className="text-muted-foreground text-xs">{props.effort}</span>;
   }
-  const effortOption = binding.effortOption;
-  if (effortOption === undefined) return null;
+  if (binding.effortOption === undefined) return null;
+  const pools = pooledModels(providers, settings);
+  const target = effortPickerTarget(entries, binding, pools);
+  if (target === undefined) {
+    return <span className="text-muted-foreground text-xs">{props.effort}</span>;
+  }
   return (
     <TraitsPicker
-      provider={entry.driverKind}
-      models={entry.models}
-      model={binding.model}
+      provider={target.entry.driverKind}
+      models={target.entry.models}
+      model={target.model}
       modelOptions={[
-        { id: effortOption, value: props.effort ?? "" },
+        { id: target.effortOption, value: props.effort ?? "" },
         ...Object.entries(binding.options ?? {}).map(([id, value]) => ({ id, value })),
       ]}
       allowPromptInjectedEffort={false}
       disabled={props.disabled ?? false}
       onModelOptionsChange={(options) => {
-        const value = options?.find((option) => option.id === effortOption)?.value;
+        const value = options?.find((option) => option.id === target.effortOption)?.value;
         if (typeof value === "string" && value !== props.effort) props.onChange(value);
-        else props.onModelOptionsChange?.(options);
+        else
+          props.onModelOptionsChange?.(
+            options?.filter((option) => option.id !== target.effortOption),
+          );
       }}
     />
   );

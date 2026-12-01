@@ -18,6 +18,7 @@ import {
   pooledNote,
   effortFor,
   effortForModel,
+  effortPickerTarget,
   ensureModel,
   jobsFor,
   listModel,
@@ -799,6 +800,73 @@ describe("delegation settings", () => {
       expect("wrapUpAfterToolCalls" in reset.roles.reviewer).toBe(false);
       expect(reviewerWrapUpToolCalls(reset)).toBe(60);
       expect(encodeManifest(reset)).toEqual(encodeManifest(base));
+    });
+  });
+
+  it("resolves the effort picker target through an active pooled account when the binding's driver is offline", () => {
+    const offlineAntigravity = decodeProvider({
+      ...provider(),
+      driver: "antigravity",
+      instanceId: "antigravity",
+      enabled: false,
+      status: "disabled",
+      models: [],
+    });
+    const pi = decodeProvider({
+      ...provider(),
+      driver: "pi",
+      instanceId: "pi",
+      models: [
+        {
+          slug: "antigravity/gemini-4-neon",
+          name: "Gemini 4 Neon",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "thinking",
+                label: "Thinking",
+                type: "select",
+                options: [
+                  { id: "low", label: "Low" },
+                  { id: "high", label: "High" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const pools = pooledModels([offlineAntigravity, pi], {
+      pooledModelKeys: ["gemini-4-neon"],
+    });
+    const entries = [
+      {
+        instanceId: offlineAntigravity.instanceId,
+        driverKind: offlineAntigravity.driver,
+        isDefault: true,
+        models: offlineAntigravity.models,
+      },
+      {
+        instanceId: pi.instanceId,
+        driverKind: pi.driver,
+        isDefault: true,
+        models: pi.models,
+      },
+    ];
+    const target = effortPickerTarget(
+      entries,
+      {
+        driverKind: ProviderDriverKind.make("antigravity"),
+        model: "gemini-4-neon",
+        effortOption: "thought_level",
+      },
+      pools,
+    );
+    expect(target).toEqual({
+      entry: entries[1],
+      model: "antigravity/gemini-4-neon",
+      effortOption: "thinking",
     });
   });
 });

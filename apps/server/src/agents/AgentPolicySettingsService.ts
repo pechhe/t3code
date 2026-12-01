@@ -10,7 +10,11 @@ import * as Layer from "effect/Layer";
 import * as AgentConfigCheckout from "./AgentConfigCheckout.ts";
 import { agentPolicyRoot } from "./agentPolicyRoot.ts";
 import * as Policy from "./AgentPolicyService.ts";
-import { pooledModelOfBinding, pooledModels } from "@t3tools/shared/accountPools";
+import {
+  isReasoningDescriptor,
+  pooledModelOfBinding,
+  pooledModels,
+} from "@t3tools/shared/accountPools";
 import * as Option from "effect/Option";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Processes from "../processRunner.ts";
@@ -99,12 +103,11 @@ export const make = Effect.gen(function* () {
         .filter((provider) => provider.driver === binding.driverKind)
         .flatMap((provider) => provider.models.filter((model) => model.slug === binding.model));
       // A routed model's binding stays valid while any account serves it.
-      const matching =
-        exact.length > 0
-          ? exact
-          : (pooledModelOfBinding(pools, routing, binding)?.accounts.flatMap((entry) =>
-              entry.provider.models.filter((model) => model.slug === entry.model),
-            ) ?? []);
+      const pooled =
+        pooledModelOfBinding(pools, routing, binding)?.accounts.flatMap((entry) =>
+          entry.provider.models.filter((model) => model.slug === entry.model),
+        ) ?? [];
+      const matching = exact.length > 0 ? [...exact, ...pooled] : pooled;
       const previous = current.manifest.models[alias];
       // Existing offline declarations remain editable; an unavailable account is not a
       // reason to erase its policy. New bindings must exist in the installed catalog.
@@ -124,7 +127,7 @@ export const make = Effect.gen(function* () {
           // Accounts serving one routed model may name their effort setting differently.
           (candidate) =>
             candidate.id === option ||
-            (candidate.type === "select" && candidate.role === "reasoning"),
+            (candidate.type === "select" && isReasoningDescriptor(candidate)),
         );
       const efforts = Object.values(manifest.lists)
         .flat()

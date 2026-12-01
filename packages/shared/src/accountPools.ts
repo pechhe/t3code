@@ -1197,12 +1197,14 @@ export const pickAccount = (
 const REASONING_OPTION_IDS = new Set([
   "reasoningEffort",
   "reasoning_effort",
+  "reasoning",
   "effort",
   "thinking",
   "thought_level",
+  "thinking_level",
 ]);
 
-const isReasoningDescriptor = (descriptor: ProviderOptionDescriptor): boolean =>
+export const isReasoningDescriptor = (descriptor: ProviderOptionDescriptor): boolean =>
   (descriptor.type === "select" && descriptor.role === "reasoning") ||
   REASONING_OPTION_IDS.has(descriptor.id);
 

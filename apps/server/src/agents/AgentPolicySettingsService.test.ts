@@ -11,6 +11,7 @@ import * as Settings from "./AgentPolicySettingsService.ts";
 import * as Policy from "./AgentPolicyService.ts";
 import * as Processes from "../processRunner.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { snapshot, provider } from "./agentPolicy.testkit.ts";
 
 const decodeAgentPolicyManifest = Schema.decodeEffect(AgentPolicyManifest);
@@ -262,5 +263,116 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("policy settings"
       );
       expect(yield* fs.readFileString(`${f.root}/roles/policy.json`)).toBe(before);
     }),
+  );
+
+  it.effect(
+    "validates effort against another pooled account's reasoning option when the binding's driver is offline",
+    () =>
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        const fs = yield* FileSystem.FileSystem;
+        const manifest = yield* decodeAgentPolicyManifest({
+          ...f.manifest,
+          models: {
+            ...f.manifest.models,
+            neon: {
+              driverKind: "antigravity",
+              model: "gemini-4-neon",
+              effortOption: "thought_level",
+            },
+          },
+          lists: {
+            ...f.manifest.lists,
+            workhorse: [...f.manifest.lists["workhorse"]!, { model: "neon", effort: "high" }],
+          },
+        });
+        yield* fs.writeFileString(`${f.root}/roles/policy.json`, encode(manifest));
+        const catalog = [
+          ...f.catalog,
+          {
+            ...provider("antigravity", "antigravity-disabled", []),
+            enabled: false,
+            status: "disabled" as const,
+            models: [],
+          },
+          {
+            ...provider("pi", "pi-neon", []),
+            models: [
+              {
+                slug: "antigravity/gemini-4-neon",
+                name: "Gemini 4 Neon",
+                isCustom: false,
+                capabilities: {
+                  optionDescriptors: [
+                    {
+                      id: "thinking",
+                      label: "Thinking",
+                      type: "select" as const,
+                      options: [
+                        { id: "low", label: "Low" },
+                        { id: "medium", label: "Medium" },
+                        { id: "high", label: "High", isDefault: true },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ];
+        const run = <A, E, R>(
+          effect: Effect.Effect<A, E, Settings.AgentPolicySettingsService | R>,
+        ) =>
+          effect.pipe(
+            Effect.provide(
+              Layer.fresh(
+                Settings.layer.pipe(
+                  Layer.provide(
+                    Layer.mergeAll(
+                      Layer.mock(Providers.ProviderRegistry)({
+                        getProviders: Effect.succeed(catalog),
+                      }),
+                      ServerSettings.layerTest({ pooledModelKeys: ["gemini-4-neon"] }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Effect.provideService(HostProcess.Environment, { T3CODE_AGENT_POLICY_ROOT: f.root }),
+          );
+
+        yield* run(
+          Effect.gen(function* () {
+            const settings = yield* Settings.AgentPolicySettingsService;
+            const first = yield* settings.read();
+            const saved = yield* settings.save({
+              expectedHash: first.snapshot.hash,
+              manifest: {
+                ...manifest,
+                lists: {
+                  ...manifest.lists,
+                  workhorse: [{ model: "neon", effort: "high" }],
+                },
+              },
+            });
+            expect(saved.snapshot.manifest.lists["workhorse"]).toEqual([
+              { model: "neon", effort: "high" },
+            ]);
+            const refused = yield* settings
+              .save({
+                expectedHash: saved.snapshot.hash,
+                manifest: {
+                  ...manifest,
+                  lists: {
+                    ...manifest.lists,
+                    workhorse: [{ model: "neon", effort: "unsupported" }],
+                  },
+                },
+              })
+              .pipe(Effect.flip);
+            expect(refused.reason).toBe("unsupported-model");
+          }),
+        );
+      }),
   );
 });

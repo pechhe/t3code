@@ -7,6 +7,7 @@ import {
 } from "@t3tools/shared/accountPools";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
+import { msg } from "gt-react";
 import {
   AGENT_ROLE_TITLE_LABEL,
   AgentPolicyManifest,
@@ -20,7 +21,10 @@ import {
   type PooledModelKey,
   type ProviderOptionSelection,
   type ServerProvider,
+  type ServerProviderModel,
 } from "@t3tools/contracts";
+
+import { m } from "../../i18n/messages";
 
 type Manifest = AgentPolicyManifest;
 type RoutingSettings = Pick<
@@ -208,6 +212,54 @@ export function bindingInstance<E extends PickerEntry>(
     ofDriver.find((entry) => entry.isDefault) ??
     ofDriver[0]
   );
+}
+
+type EffortPickerEntry = {
+  readonly instanceId: string;
+  readonly driverKind: string;
+  readonly isDefault: boolean;
+  readonly models: ReadonlyArray<ServerProviderModel>;
+};
+
+export interface EffortPickerTarget<E extends EffortPickerEntry> {
+  readonly entry: E;
+  readonly model: string;
+  readonly effortOption: string;
+}
+
+/**
+ * The account, model slug and reasoning option id to show in the effort picker: uses the
+ * binding's own account when it lists the model, otherwise the first active account in its pool.
+ */
+export function effortPickerTarget<E extends EffortPickerEntry>(
+  entries: ReadonlyArray<E>,
+  binding: Binding | undefined,
+  pools: ReadonlyArray<PooledModel> = [],
+): EffortPickerTarget<E> | undefined {
+  if (binding === undefined || binding.effortOption === undefined) return undefined;
+  const direct = bindingInstance(entries, binding);
+  if (direct?.models.some((model) => model.slug === binding.model)) {
+    return { entry: direct, model: binding.model, effortOption: binding.effortOption };
+  }
+  const pool = pooledModelForBinding(binding, pools);
+  const active = pool?.accounts.find((account) => account.tier !== "off") ?? pool?.accounts[0];
+  if (active !== undefined) {
+    const pooledEntry = entries.find(
+      (candidate) => candidate.instanceId === active.provider.instanceId,
+    );
+    if (pooledEntry !== undefined) {
+      const model = pooledEntry.models.find((candidate) => candidate.slug === active.model);
+      const option = model?.capabilities?.optionDescriptors?.find(isReasoningSelect);
+      return {
+        entry: pooledEntry,
+        model: active.model,
+        effortOption: option?.id ?? binding.effortOption,
+      };
+    }
+  }
+  return direct === undefined
+    ? undefined
+    : { entry: direct, model: binding.model, effortOption: binding.effortOption };
 }
 
 /**
@@ -755,7 +807,11 @@ export function jobsFor(manifest: Manifest, groups: ReadonlyArray<RoleGroup>): J
       .find((group) => group.list === list)
       ?.roles.filter((role) => role !== "reviewer");
     return others?.length
-      ? `Also used by ${others.map((role) => AGENT_ROLE_TITLE_LABEL[role]).join(", ")}`
+      ? m(
+          msg("Also used by {roles}", {
+            roles: others.map((role) => AGENT_ROLE_TITLE_LABEL[role]).join(", "),
+          }),
+        )
       : undefined;
   };
   for (const group of groups) {

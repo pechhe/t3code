@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 
 import { routingSnapshot, type RoutedCandidate } from "./RoutingDecisions.ts";
 import {
+  isReasoningDescriptor,
   pooledKeyIn,
   pooledModelOfBinding,
   pooledModels,
@@ -312,18 +313,9 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
     eligible.push(entry);
     entryOf.set(verdict, entry);
   };
-  const REASONING_OPTION_IDS = new Set([
-    "reasoningEffort",
-    "reasoning_effort",
-    "effort",
-    "thinking",
-    "thought_level",
-  ]);
   const findReasoningOption = (descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined) =>
     descriptors?.find(
-      (candidate) =>
-        candidate.type === "select" &&
-        (candidate.role === "reasoning" || REASONING_OPTION_IDS.has(candidate.id)),
+      (candidate) => candidate.type === "select" && isReasoningDescriptor(candidate),
     );
   const routing = input.routing ?? {};
   const pools = pooledModels(input.providers, routing);

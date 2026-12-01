@@ -876,17 +876,16 @@ const make = Effect.gen(function* () {
     const registry = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
     const routing = yield* configuredRouting;
     if (Option.isNone(registry) || routing === undefined) return undefined;
-    const pool = pooledModels(yield* registry.value.getProviders, routing).find((candidate) =>
+    const pools = pooledModels(yield* registry.value.getProviders, routing);
+    const pool = pools.find((candidate) =>
       candidate.accounts.some(
         (account) =>
           account.provider.instanceId === selection.instanceId && account.model === selection.model,
       ),
     );
-    return defaults.find((binding) =>
-      pool?.accounts.some(
-        (account) =>
-          account.provider.driver === binding.driverKind && account.model === binding.model,
-      ),
+    if (pool === undefined) return undefined;
+    return defaults.find(
+      (binding) => pooledModelOfBinding(pools, routing, binding)?.key === pool.key,
     )?.defaultStance;
   });
   const resolveStance: ManagedAgentService["Service"]["resolveStance"] = Effect.fn(
