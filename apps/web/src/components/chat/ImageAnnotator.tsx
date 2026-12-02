@@ -629,8 +629,9 @@ export function ImageAnnotator(props: {
       maxLength={COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS}
       aria-label={gt("Annotation note")}
       onChange={(event) => {
+        const value = event.currentTarget.value;
         growNote(event.currentTarget);
-        setHistory((current) => setMarkNote(current, mark.id, event.currentTarget.value));
+        setHistory((current) => setMarkNote(current, mark.id, value));
       }}
       onFocus={() => setSelectedId(mark.id)}
     />
