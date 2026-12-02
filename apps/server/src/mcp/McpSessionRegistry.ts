@@ -40,6 +40,8 @@ export interface McpCredentialRequest {
   readonly webFetchTools?: boolean;
   readonly providerDriver?: import("@t3tools/contracts").ProviderDriverKind;
   readonly slipJay?: boolean;
+  /** The thread's directory is not a git repository. */
+  readonly nonGit?: boolean;
   /** The task's recorded source access is read-only, which decides its listing and its calls. */
   readonly readOnly?: boolean;
   /** A delegated child thread gets the child instructions. */
@@ -309,6 +311,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         webFetchTools: (request.webFetchTools ?? request.webResearchTools) === true,
         ...(request.providerDriver === undefined ? {} : { providerDriver: request.providerDriver }),
         ...(request.slipJay === undefined ? {} : { slipJay: request.slipJay }),
+        ...(request.nonGit === true ? { nonGit: true } : {}),
         environmentId,
         // A retry after a reconnect or server restart arrives on a fresh credential, so request
         // identity follows the thread, which both share.

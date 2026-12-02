@@ -194,6 +194,7 @@ export interface McpInvocationScope {
   readonly webFetchTools?: boolean;
   readonly providerDriver?: import("@t3tools/contracts").ProviderDriverKind;
   readonly slipJay?: boolean;
+  readonly nonGit?: boolean;
   readonly champion?: boolean;
   /**
    * Namespaces idempotency keys so two callers reusing a clientRequestId cannot collide. It names

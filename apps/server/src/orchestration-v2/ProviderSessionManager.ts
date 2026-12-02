@@ -65,6 +65,7 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import { findSlipJayProject } from "../vcs/SlipJayProject.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { isDefinitelyNonGit } from "./nonGitCwd.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -542,6 +543,14 @@ export const layerWithOptions = (
         },
         Effect.orElseSucceed(() => false),
       );
+      // Decided when the thread's credential is issued; a live credential keeps its answer.
+      const isNonGitCwd = (cwd: string | undefined) =>
+        cwd === undefined || Option.isNone(fs) || Option.isNone(path)
+          ? Effect.succeed(false)
+          : isDefinitelyNonGit(cwd).pipe(
+              Effect.provideService(FileSystem.FileSystem, fs.value),
+              Effect.provideService(Path.Path, path.value),
+            );
       const eventSink = yield* EventSink.EventSinkV2;
       const commandOutput = yield* CommandOutputHub.CommandOutputHub;
       const promptSuggestionStore = yield* SubscriptionRef.make<
@@ -879,6 +888,7 @@ export const layerWithOptions = (
                   dropMcpCredentialReservation(threadId, existing.providerSessionId);
                 }
                 yield* mcpSessionRegistry.revokeThread(threadId);
+                const nonGit = slipJay || delegated ? false : yield* isNonGitCwd(cwd);
                 const credential = yield* mcpSessionRegistry.issue({
                   threadId,
                   providerInstanceId,
@@ -886,6 +896,7 @@ export const layerWithOptions = (
                   webResearchTools,
                   webFetchTools,
                   slipJay,
+                  ...(nonGit ? { nonGit: true } : {}),
                   ...(providerDriver === undefined ? {} : { providerDriver }),
                   capabilities,
                   ...(toolProfile === undefined ? {} : { toolProfile }),

@@ -23,6 +23,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { HttpServer } from "effect/http";
 
@@ -948,4 +950,68 @@ it.effect(
         assert.match(captured?.endpoint ?? "", /\/mcp\/editor$/);
       }
     }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 keeps non-git PR-linking suppression until the thread's credential is next issued",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-psm-nongit-" });
+      const scratchCwd = path.join(root, "scratch");
+      yield* fs.makeDirectory(scratchCwd);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const sessions = yield* McpProviderSessions.McpProviderSessions;
+        const now = yield* DateTime.now;
+        const open = (threadId: ThreadId, providerSessionId: ProviderSessionId, cwd: string) =>
+          Effect.gen(function* () {
+            yield* manager.open({
+              threadId,
+              providerSessionId,
+              modelSelection,
+              runtimePolicy: { ...runtimePolicy, cwd },
+            });
+            const config = yield* sessions.read(threadId);
+            assert.isDefined(config);
+            return config!;
+          });
+        const newThread = (name: string) =>
+          Effect.gen(function* () {
+            const threadId = ThreadId.make(name);
+            yield* eventSink.write({
+              events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+            });
+            const providerSessionId = yield* idAllocator.allocate.providerSession({
+              providerInstanceId: modelSelection.instanceId,
+              threadId,
+            });
+            return { threadId, providerSessionId };
+          });
+
+        const scratch = yield* newThread("thread-psm-scratch-linking");
+        const first = yield* open(scratch.threadId, scratch.providerSessionId, scratchCwd);
+        assert.isFalse(first.pullRequestLinking);
+
+        // The directory becomes a repository while the credential is live: it is kept.
+        yield* fs.makeDirectory(path.join(scratchCwd, ".git"));
+        const second = yield* open(scratch.threadId, scratch.providerSessionId, scratchCwd);
+        assert.equal(second.authorizationHeader, first.authorizationHeader);
+        assert.isFalse(second.pullRequestLinking);
+        assert.isDefined(
+          yield* registry.resolve(first.authorizationHeader.replace(/^Bearer\s+/, "")),
+        );
+
+        // A repository keeps linking on a fresh credential.
+        const repo = yield* newThread("thread-psm-repo-linking");
+        assert.isTrue(
+          (yield* open(repo.threadId, repo.providerSessionId, scratchCwd)).pullRequestLinking,
+        );
+      }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

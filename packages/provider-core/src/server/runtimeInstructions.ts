@@ -19,7 +19,9 @@ If available, call link_issue for each issue you take on or file, even via CLI; 
 export const listsPullRequestLinking = (context: {
   readonly delegated?: boolean | undefined;
   readonly slipJay?: boolean | undefined;
-}): boolean => context.delegated !== true && context.slipJay !== true;
+  /** A scratch thread's directory is not a git repository, so it never opens or babysits PRs. */
+  readonly nonGit?: boolean | undefined;
+}): boolean => context.delegated !== true && context.slipJay !== true && context.nonGit !== true;
 
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
