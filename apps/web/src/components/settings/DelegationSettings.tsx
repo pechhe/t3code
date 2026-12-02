@@ -1180,10 +1180,9 @@ function ModelsSection({
   return (
     <SettingsSection id="delegation-models" title="Models">
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
-        One note and one default stance per model. Agents read the note when choosing a model. A new
-        thread starts on its model&apos;s default stance, or Auto when it has none. When every model
-        on a job&apos;s list is unavailable, an agent may fall back to another model, never to one
-        marked Never off-list.
+        Agents read each note when choosing a model. A new thread starts on its model&apos;s stance,
+        or Auto. When a job&apos;s listed models are all unavailable, agents may fall back to any
+        model not marked Never off-list.
       </p>
       {listedModels(manifest, jobs, pools, { providers, routing, favorites }).map(
         ({ alias, inManifest, binding, model, pooledModel, roles, resolved }) => {
@@ -1206,71 +1205,74 @@ function ModelsSection({
               : (pooledNote(manifest, pooledModel.key, pools) ??
                 modelNote(manifest, binding.model))) ?? "";
           return (
-            <div
-              key={model}
-              className="grid grid-cols-1 items-start gap-x-4 gap-y-1.5 border-t border-border/60 px-3 py-2.5 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:px-4"
-            >
-              <div className="flex min-w-0 flex-col gap-1.5">
+            <div key={model} className="border-t border-border/60 px-3 py-3 sm:px-4">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <ModelLabel
                   environmentId={environmentId}
                   driverKind={binding.driverKind}
                   model={binding.model}
                   name={showPooled ? pooledModel.displayName : undefined}
                   hideSource={showPooled}
-                  className="text-sm"
+                  className="text-sm font-medium"
                 />
-                <div className="flex flex-wrap gap-1">
-                  {roles.map((role) => (
-                    <AgentRoleChip key={role} role={role} />
-                  ))}
+                {roles.length > 0 ? (
+                  <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground">
+                    {roles.map((role) => {
+                      const { label, icon: Icon } = AGENT_ROLE_PRESENTATION[role];
+                      return (
+                        <span key={role} className="inline-flex items-center gap-1">
+                          <Icon aria-hidden className="size-3 shrink-0 opacity-70" />
+                          {label}
+                        </span>
+                      );
+                    })}
+                  </span>
+                ) : null}
+                <div className="ms-auto flex shrink-0 items-center gap-0.5">
+                  <div className="flex w-40 justify-end">
+                    <Choice
+                      variant="ghost"
+                      label={`Default stance for ${name}`}
+                      value={defaultStance}
+                      values={[
+                        { value: "unset", label: "No default (Auto)" },
+                        { value: "orchestrate", label: "Orchestrate" },
+                        { value: "auto", label: "Auto" },
+                        { value: "implement", label: "Implement" },
+                      ]}
+                      onChange={(value) =>
+                        onChange(
+                          setModelDefaultStance(
+                            ensureReady(),
+                            model,
+                            value === "unset" ? undefined : (value as DelegationStance),
+                            pools,
+                          ),
+                        )
+                      }
+                    />
+                  </div>
+                  <div className="flex w-36 justify-end">
+                    <Choice
+                      variant="ghost"
+                      label={`Off-list use of ${name}`}
+                      value={modelListedOnly(manifest, model, pools) ? "never" : "fallback"}
+                      values={[
+                        { value: "fallback", label: "Off-list fallback" },
+                        { value: "never", label: "Never off-list" },
+                      ]}
+                      onChange={(value) =>
+                        onChange(setModelListedOnly(ensureReady(), model, value === "never", pools))
+                      }
+                    />
+                  </div>
                 </div>
               </div>
-              <div className="flex min-w-0 flex-wrap items-start gap-2 sm:flex-nowrap">
-                <div className="min-w-0 flex-1">
-                  <NoteField
-                    name={name}
-                    note={note}
-                    onSave={(nextNote) =>
-                      onChange(setModelNote(ensureReady(), model, nextNote, pools))
-                    }
-                  />
-                </div>
-                <div className="shrink-0">
-                  <Choice
-                    label={`Default stance for ${name}`}
-                    value={defaultStance}
-                    values={[
-                      { value: "unset", label: "No default (Auto)" },
-                      { value: "orchestrate", label: "Orchestrate" },
-                      { value: "auto", label: "Auto" },
-                      { value: "implement", label: "Implement" },
-                    ]}
-                    onChange={(value) =>
-                      onChange(
-                        setModelDefaultStance(
-                          ensureReady(),
-                          model,
-                          value === "unset" ? undefined : (value as DelegationStance),
-                          pools,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div className="shrink-0">
-                  <Choice
-                    label={`Off-list use of ${name}`}
-                    value={modelListedOnly(manifest, model, pools) ? "never" : "fallback"}
-                    values={[
-                      { value: "fallback", label: "Off-list fallback" },
-                      { value: "never", label: "Never off-list" },
-                    ]}
-                    onChange={(value) =>
-                      onChange(setModelListedOnly(ensureReady(), model, value === "never", pools))
-                    }
-                  />
-                </div>
-              </div>
+              <NoteField
+                name={name}
+                note={note}
+                onSave={(nextNote) => onChange(setModelNote(ensureReady(), model, nextNote, pools))}
+              />
             </div>
           );
         },
@@ -1281,7 +1283,10 @@ function ModelsSection({
 
 const NOTE_SAVE_DELAY_MS = 700;
 
-/** A one-line note that saves shortly after typing stops, and at once on Enter or leaving it. */
+/**
+ * A note shown as plain text until clicked. While editing it saves shortly after typing stops,
+ * and at once on Enter or leaving it; Escape drops unsaved typing.
+ */
 function NoteField({
   name,
   note,
@@ -1292,7 +1297,7 @@ function NoteField({
   onSave: (note: string) => void;
 }) {
   const [value, setValue] = useState(note);
-  const [focused, setFocused] = useState(false);
+  const [editing, setEditing] = useState(false);
   // A note saved elsewhere replaces this one unless it has unsaved typing.
   const [shownNote, setShownNote] = useState(note);
   if (shownNote !== note) {
@@ -1310,50 +1315,72 @@ function NoteField({
     const timer = setTimeout(() => save(value), NOTE_SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [unsaved, value]);
+  if (!editing && !tooLong) {
+    return (
+      <button
+        type="button"
+        aria-label={`Edit what ${name} is good at`}
+        className={cn(
+          "-mx-1.5 mt-1 block w-[calc(100%+--spacing(3))] cursor-text rounded-md px-1.5 py-0.5 text-left text-xs/relaxed transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+          value.trim() === ""
+            ? "text-warning-foreground"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+        onClick={() => setEditing(true)}
+      >
+        {value.trim() === "" ? `Add a note to help agents judge when to use ${name}.` : value}
+      </button>
+    );
+  }
   return (
-    <div className="flex min-w-0 flex-col gap-1">
+    <div className="mt-1.5 flex min-w-0 flex-col gap-1">
       <Textarea
         size="sm"
         rows={1}
+        autoFocus
         value={value}
         aria-invalid={tooLong || undefined}
         aria-describedby={tooLong ? messageId : undefined}
         aria-label={`What ${name} is good at`}
         placeholder="What is it good at? e.g. Cheap and fast; bounded code"
-        onFocus={() => setFocused(true)}
+        onFocus={(event) => {
+          const end = event.currentTarget.value.length;
+          event.currentTarget.setSelectionRange(end, end);
+        }}
         onChange={(event) => setValue(event.target.value.replace(/\n/g, " "))}
         onBlur={() => {
-          setFocused(false);
+          setEditing(false);
           if (unsaved) onSave(value);
         }}
         onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            // Escape leaves the note, not the settings dialog around it.
+            event.preventDefault();
+            event.stopPropagation();
+            setValue(note);
+            setEditing(false);
+            return;
+          }
           if (event.key !== "Enter") return;
           event.preventDefault();
           event.currentTarget.blur();
         }}
       />
-      {focused || tooLong ? (
-        <div className="flex items-baseline justify-between gap-2 text-xs">
-          <span id={messageId} className="text-destructive">
-            {tooLong
-              ? `Notes can be up to ${MODEL_NOTE_MAX_LENGTH} characters, so this one is not saved.`
-              : null}
-          </span>
-          <span
-            className={cn(
-              "shrink-0 text-2xs tabular-nums",
-              tooLong ? "text-destructive" : "text-muted-foreground",
-            )}
-          >
-            {value.trim().length}/{MODEL_NOTE_MAX_LENGTH}
-          </span>
-        </div>
-      ) : null}
-      {note === "" && !unsaved && !tooLong ? (
-        <span className="text-xs text-warning-foreground">
-          Add a note to help agents judge when to use {name}.
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <span id={messageId} className="text-destructive">
+          {tooLong
+            ? `Notes can be up to ${MODEL_NOTE_MAX_LENGTH} characters, so this one is not saved.`
+            : null}
         </span>
-      ) : null}
+        <span
+          className={cn(
+            "shrink-0 text-2xs tabular-nums",
+            tooLong ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {value.trim().length}/{MODEL_NOTE_MAX_LENGTH}
+        </span>
+      </div>
     </div>
   );
 }

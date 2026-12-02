@@ -5,12 +5,14 @@ export function SettingsChoice({
   value,
   values,
   disabled,
+  variant,
   onChange,
 }: {
   label: string;
   value: string;
   values: ReadonlyArray<{ value: string; label: string }>;
   disabled?: boolean;
+  variant?: "default" | "ghost";
   onChange: (value: string) => void;
 }) {
   return (
@@ -21,7 +23,7 @@ export function SettingsChoice({
         if (next !== null) onChange(next);
       }}
     >
-      <SelectTrigger size="sm" aria-label={label}>
+      <SelectTrigger size={variant === "ghost" ? "xs" : "sm"} variant={variant} aria-label={label}>
         <SelectValue>{values.find((item) => item.value === value)?.label ?? value}</SelectValue>
       </SelectTrigger>
       <SelectPopup>
