@@ -519,24 +519,27 @@ it.effect.each(["provider-session", "thread", "all"] as const)(
 );
 
 it.effect.each([
-  { toolProfile: "web-research" as const, webResearchTools: true, expected: true },
-  { toolProfile: "web-research" as const, webResearchTools: false, expected: false },
+  { webResearchTools: true, webFetchTools: undefined, expectedFetch: true },
+  { webResearchTools: false, webFetchTools: undefined, expectedFetch: false },
+  { webResearchTools: true, webFetchTools: false, expectedFetch: false },
 ])(
-  "binds supplied web tools to the credential ($toolProfile, $webResearchTools)",
-  ({ toolProfile, webResearchTools, expected }) =>
+  "binds supplied web tools to the credential (web=$webResearchTools, fetch=$webFetchTools)",
+  ({ webResearchTools, webFetchTools, expectedFetch }) =>
     Effect.gen(function* () {
       const registry = yield* makeRegistry(() => 1000);
       const issued = yield* registry.issue({
         threadId: ThreadId.make("web"),
         providerInstanceId: ProviderInstanceId.make("pi"),
         delegated: true,
-        toolProfile,
+        toolProfile: "web-research",
         webResearchTools,
+        ...(webFetchTools === undefined ? {} : { webFetchTools }),
       });
       const invocation = yield* registry.resolve(
         issued.config.authorizationHeader.replace(/^Bearer\s+/, ""),
       );
-      expect(invocation?.webResearchTools).toBe(expected);
+      expect(invocation?.webResearchTools).toBe(webResearchTools);
+      expect(invocation?.webFetchTools).toBe(expectedFetch);
       expect(invocation?.endpointKey).toBe("research");
     }),
 );

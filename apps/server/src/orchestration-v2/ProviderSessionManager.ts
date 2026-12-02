@@ -1,5 +1,6 @@
 import * as AgentMcpServers from "@t3tools/provider-core/server/AgentMcpServers";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -94,6 +95,7 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { usesT3WebFetchTools } from "./piWebFetch.ts";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
 // Without native resume, a released session comes back as a summary of the thread, so it stays longer.
@@ -504,6 +506,9 @@ export const layerWithOptions = (
       const registry = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
       const providerSnapshots = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
       const fileSystem = yield* FileSystem.FileSystem;
+      const providerInstances = yield* Effect.serviceOption(
+        ProviderInstanceRegistry.ProviderInstanceRegistry,
+      );
       const mcpSessionRegistry = yield* McpSessionRegistry.McpSessionRegistry;
       const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
       /** Unreadable settings must preserve explicit browser-access opt-outs. */
@@ -737,6 +742,7 @@ export const layerWithOptions = (
       const prepareMcpSession = (
         threadId: ThreadId,
         providerInstanceId: ProviderInstanceId,
+        cwd: string | undefined,
       ): Effect.Effect<PreparedMcpCredential> =>
         options.configureMcp === false
           ? mcpSessions
@@ -808,6 +814,25 @@ export const layerWithOptions = (
                     Effect.orElseSucceed(() => undefined),
                   ));
                 const webResearchTools = usesT3WebTools(toolProfile, readOnly, provider);
+                const piEnvironment =
+                  webResearchTools && providerDriver === "pi" && Option.isSome(providerInstances)
+                    ? (yield* providerInstances.value.getInstance(providerInstanceId))
+                        ?.piCredentials?.environment
+                    : undefined;
+                const webFetchTools = yield* usesT3WebFetchTools(
+                  webResearchTools,
+                  providerDriver,
+                  piEnvironment,
+                  cwd,
+                  (file) =>
+                    fileSystem
+                      .readFileString(file)
+                      .pipe(
+                        Effect.catch((error) =>
+                          Effect.succeed(error.reason._tag === "NotFound" ? undefined : null),
+                        ),
+                      ),
+                );
                 const existing = yield* mcpSessions.read(threadId);
                 if (existing !== undefined) {
                   // Reserve before async validation so release cannot revoke between validation and reservation.
@@ -839,6 +864,7 @@ export const layerWithOptions = (
                     resolved.endpointKey ===
                       sessionEndpointKey({ toolProfile, agentRole, readOnly }) &&
                     resolved.webResearchTools === webResearchTools &&
+                    (resolved.webFetchTools ?? resolved.webResearchTools) === webFetchTools &&
                     resolved.providerDriver === providerDriver &&
                     resolved.slipJay === slipJay &&
                     (resolved.boundedBrowser === true) === boundedBrowser &&
@@ -858,6 +884,7 @@ export const layerWithOptions = (
                   providerInstanceId,
                   browserToolsAvailable,
                   webResearchTools,
+                  webFetchTools,
                   slipJay,
                   ...(providerDriver === undefined ? {} : { providerDriver }),
                   capabilities,
@@ -2162,7 +2189,14 @@ export const layerWithOptions = (
               attached !== undefined ||
               mcpConfig?.providerInstanceId !== input.providerInstanceId
             ) {
-              const prepared = yield* prepareMcpSession(input.threadId, input.providerInstanceId);
+              const runtime =
+                attached ??
+                (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId))?.runtime;
+              const prepared = yield* prepareMcpSession(
+                input.threadId,
+                input.providerInstanceId,
+                runtime?.providerSession.cwd,
+              );
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
                 const mcpCredentialId = prepared.mcpCredentialId;
@@ -3546,6 +3580,7 @@ export const layerWithOptions = (
               const prepared = yield* prepareMcpSession(
                 input.threadId,
                 input.modelSelection.instanceId,
+                cwd ?? undefined,
               );
               const mcpCredentialId = prepared.mcpCredentialId;
               let reservationDropped = mcpCredentialId === undefined;

@@ -85,9 +85,23 @@ it.effect.each([scope(false)])("refuses a credential without the web tools", (in
   }),
 );
 
-it.effect.each([true, false])(
-  "lists supplied web tools only when the credential enables them (%s)",
-  (available) =>
+it.effect("keeps search but refuses direct fetch when only fetch is disabled", () =>
+  Effect.gen(function* () {
+    const invocation = { ...scope(), webFetchTools: false };
+    const fetch = yield* run(invocation, {}, "web_fetch");
+    expect(fetch.at(-1)?.result).toMatchObject({ code: "capability_denied" });
+    const search = yield* run(invocation, { results: [] }, "web_search");
+    expect(search.at(-1)?.result).toEqual([]);
+  }),
+);
+
+it.effect.each([
+  { available: true, fetch: undefined },
+  { available: false, fetch: undefined },
+  { available: true, fetch: false },
+])(
+  "lists supplied web tools only when enabled (web=$available, fetch=$fetch)",
+  ({ available, fetch }) =>
     Effect.gen(function* () {
       for (const tool of Object.values(WebToolkit.tools)) {
         const enabled = EffectContext.getOrUndefined(tool.annotations, McpSchema.EnabledWhen);
@@ -97,8 +111,13 @@ it.effect.each([true, false])(
             capabilities: {},
             clientInfo: { name: "test", version: "1" },
           }),
-        ).pipe(Effect.provideService(Context.McpInvocationContext, scope(available)));
-        expect(listed).toBe(available);
+        ).pipe(
+          Effect.provideService(Context.McpInvocationContext, {
+            ...scope(available),
+            ...(fetch === undefined ? {} : { webFetchTools: fetch }),
+          }),
+        );
+        expect(listed).toBe(available && (tool.name !== "web_fetch" || fetch !== false));
       }
     }),
 );

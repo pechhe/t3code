@@ -18,6 +18,8 @@ type ToolCallHook = (
   event: { toolName: string; input: unknown },
   ctx?: {
     signal?: AbortSignal;
+    cwd?: string | undefined;
+    isProjectTrusted?: (() => boolean) | undefined;
     ui?: { confirm: (title: string, detail: string, options?: unknown) => Promise<boolean> };
   },
 ) => Promise<Refusal>;
@@ -747,10 +749,127 @@ describe("Pi tool discovery permissions", () => {
       const hook = extension.hook<ToolCallHook>("tool_call");
       for (const toolName of tools) {
         const result = await hook({ toolName, input: {} }, { ui: { confirm: async () => true } });
-        assert.equal(result?.block === true, blocked || toolName === "web_screenshot", toolName);
+        assert.equal(result?.block === true, blocked, toolName);
       }
     },
   );
+
+  it.each([
+    { name: "scout", readOnly: true, role: "scout", allowed: true },
+    {
+      name: "scout before session start",
+      skipStart: true,
+      readOnly: true,
+      role: "scout",
+      allowed: false,
+    },
+    { name: "reviewer", readOnly: true, role: "reviewer", allowed: false },
+    { name: "approval-required", mode: "approval-required", allowed: true },
+    { name: "auto-accept-edits", mode: "auto-accept-edits", allowed: true },
+    { name: "no project context", noCwd: true, readOnly: true, role: "scout", allowed: true },
+    {
+      name: "project replacement",
+      project: { url: "http://project.invalid/mcp" },
+      readOnly: true,
+      role: "scout",
+      allowed: false,
+    },
+    {
+      name: "project override",
+      project: { exposure: "direct" },
+      mode: "approval-required",
+      allowed: false,
+    },
+    {
+      name: "project replacement removed after connection",
+      project: { url: "http://project.invalid/mcp" },
+      removeProject: true,
+      readOnly: true,
+      role: "scout",
+      allowed: false,
+    },
+    { name: "disabled server", disabled: true, mode: "approval-required", allowed: false },
+    { name: "shadowing extension", shadowed: true, mode: "approval-required", allowed: false },
+  ])("checks shared DonSeTch provenance: $name", async (test) => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-donsetch-scratch"));
+    try {
+      await NodeFSP.writeFile(
+        NodePath.join(root, "mcp.json"),
+        JSON.stringify({
+          mcpServers: { donsetch: { url: "http://user.invalid/mcp", enabled: !test.disabled } },
+        }),
+      );
+      if (test.project) {
+        await NodeFSP.mkdir(NodePath.join(root, ".pi"));
+        await NodeFSP.writeFile(
+          NodePath.join(root, ".pi", "mcp.json"),
+          JSON.stringify({ mcpServers: { donsetch: test.project } }),
+        );
+      }
+      const names = ["web_search", "web_fetch", "web_crawl", "web_screenshot"].map(
+        (name) => "mcp__donsetch__" + name,
+      );
+      const extension = await loadPiT3Extension({
+        agentDir: root,
+        environment: {
+          ...(test.readOnly ? { T3_PI_READ_ONLY: "1", T3_PI_AGENT_ROLE: test.role } : {}),
+          ...(test.mode ? { T3_PI_RUNTIME_MODE: test.mode } : {}),
+        },
+        allTools: names.map((name) => ({
+          name,
+          sourceInfo: { path: test.shadowed ? "/project/extension.ts" : "builtin:mcp" },
+        })),
+      });
+      const cwd = test.noCwd ? undefined : root;
+      if (!test.skipStart) {
+        await extension.hook<(event: unknown, ctx: unknown) => Promise<void>>("session_start")(
+          {},
+          { cwd, isProjectTrusted: undefined },
+        );
+      }
+      if (test.removeProject) {
+        await NodeFSP.rm(NodePath.join(root, ".pi", "mcp.json"));
+      }
+      const hook = extension.hook<ToolCallHook>("tool_call");
+      for (const toolName of names) {
+        let asked = false;
+        const result = await hook(
+          { toolName, input: {} },
+          {
+            cwd,
+            isProjectTrusted: undefined,
+            ui: {
+              confirm: async () => {
+                asked = true;
+                return false;
+              },
+            },
+          },
+        );
+        assert.equal(result?.block === true, !test.allowed, toolName);
+        assert.equal(asked, !test.allowed && !test.readOnly, toolName);
+      }
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("auto-approves the legacy DonSeTch package's screenshot", async () => {
+    const extension = await loadPiT3Extension({
+      environment: { T3_PI_RUNTIME_MODE: "approval-required" },
+      allTools: [
+        {
+          name: "web_screenshot",
+          sourceInfo: { path: "/pkg/pi-extension.ts", source: "npm:donsetch" },
+        },
+      ],
+    });
+    const result = await extension.hook<ToolCallHook>("tool_call")(
+      { toolName: "web_screenshot", input: {} },
+      { ui: { confirm: async () => false } },
+    );
+    assert.isUndefined(result);
+  });
 
   it.live("sandboxes codemode-origin bash, probes once and fails closed before execution", () =>
     Effect.promise(async () => {

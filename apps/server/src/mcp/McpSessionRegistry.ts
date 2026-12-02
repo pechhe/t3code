@@ -37,6 +37,7 @@ export interface McpCredentialRequest {
   readonly toolProfile?: AgentToolProfile;
   readonly agentRole?: AgentRole;
   readonly webResearchTools?: boolean;
+  readonly webFetchTools?: boolean;
   readonly providerDriver?: import("@t3tools/contracts").ProviderDriverKind;
   readonly slipJay?: boolean;
   /** The task's recorded source access is read-only, which decides its listing and its calls. */
@@ -305,6 +306,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
         (families === undefined || families.has(toolFamily("t3_background_wait")));
       const scope: McpInvocationContext.McpThreadInvocationScope = {
         webResearchTools: request.webResearchTools === true,
+        webFetchTools: (request.webFetchTools ?? request.webResearchTools) === true,
         ...(request.providerDriver === undefined ? {} : { providerDriver: request.providerDriver }),
         ...(request.slipJay === undefined ? {} : { slipJay: request.slipJay }),
         environmentId,

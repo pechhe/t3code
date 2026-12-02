@@ -73,7 +73,18 @@ describe("pi T3 MCP injection", () => {
         readOnlyTools: true,
       });
       const allowed = listed.args[listed.args.indexOf("--tools") + 1]!.split(",");
-      for (const tool of ["web_search", "web_fetch", "web_crawl", "google_search"]) {
+      for (const tool of [
+        "google_search",
+        "read_url_content",
+        "web_search",
+        "web_fetch",
+        "web_crawl",
+        "web_screenshot",
+        "mcp__donsetch__web_search",
+        "mcp__donsetch__web_fetch",
+        "mcp__donsetch__web_crawl",
+        "mcp__donsetch__web_screenshot",
+      ]) {
         assert.equal(allowed.includes(tool), current === "scout", tool);
       }
       assert.equal(launch.env[T3_PI_AGENT_CONFIG_ROOT_ENV], "/config");

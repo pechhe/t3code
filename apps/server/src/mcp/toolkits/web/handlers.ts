@@ -5,12 +5,18 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as WebResearch from "../../WebResearch.ts";
 import { WebToolkit } from "./tools.ts";
 
-const service = Effect.gen(function* () {
+const service = Effect.fn("WebToolkit.service")(function* (fetch: boolean) {
   const scope = yield* McpInvocationContext.McpInvocationContext;
   if (scope.webResearchTools !== true) {
     return yield* new OrchestratorMcpFailure({
       code: "capability_denied",
       message: "Web tools require an editor or a web-research session without native web tools.",
+    });
+  }
+  if (fetch && scope.webFetchTools === false) {
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "T3 web fetch is not enabled for this session.",
     });
   }
   return yield* WebResearch.WebResearch;
@@ -22,13 +28,13 @@ const failure = (error: WebResearch.WebResearchError) =>
   });
 export const layer = McpToolAccess.toLayer(WebToolkit, {
   web_search: McpToolAccess.reads((input) =>
-    service.pipe(
+    service(false).pipe(
       Effect.flatMap((web) => web.search(input)),
       Effect.catchTags({ WebResearchError: (error) => Effect.fail(failure(error)) }),
     ),
   ),
   web_fetch: McpToolAccess.reads((input) =>
-    service.pipe(
+    service(true).pipe(
       Effect.flatMap((web) => web.fetch(input)),
       Effect.catchTags({ WebResearchError: (error) => Effect.fail(failure(error)) }),
     ),

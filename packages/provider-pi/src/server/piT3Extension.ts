@@ -466,16 +466,50 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
 
   const isCodemodeContainer = (name: string) => name === "codemode" && hasBuiltinCodemode();
 
-  // The launch lists these for a scout only; they read public pages and change nothing locally.
-  // donsetch's names are generic, so only the donsetch package's own registration passes.
-  const DONSETCH_TOOLS = new Set(["web_search", "web_fetch", "web_crawl"]);
-  const isScoutWebTool = (name: string) =>
+  const DONSETCH_TOOLS = new Set(["web_search", "web_fetch", "web_crawl", "web_screenshot"]);
+  const DONSETCH_MCP_TOOLS = new Set([
+    "mcp__donsetch__web_search",
+    "mcp__donsetch__web_fetch",
+    "mcp__donsetch__web_crawl",
+    "mcp__donsetch__web_screenshot",
+  ]);
+  const readMcpServers = (file: string) => {
+    try {
+      const config = JSON.parse(NodeFS.readFileSync(file, "utf8").replace(/^\\uFEFF/, "")) as {
+        readonly mcpServers?: Record<string, unknown>;
+      };
+      return config.mcpServers ?? {};
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw error;
+    }
+  };
+  const hasUserDonsetch = (cwd: string | undefined) => {
+    try {
+      const entry = readMcpServers(NodePath.join(getAgentDir(), "mcp.json")).donsetch;
+      if (typeof entry !== "object" || entry === null ||
+          !("url" in entry || "command" in entry || "type" in entry) ||
+          ("enabled" in entry && entry.enabled === false)) return false;
+      return !cwd || !Object.keys(readMcpServers(NodePath.join(cwd, ".pi", "mcp.json")))
+        .some((name) => mcpNamespace(name) === "donsetch");
+    } catch {
+      return false;
+    }
+  };
+  // A connection can outlive its config file. Removing a project override must not approve it.
+  let donsetchAllowedAtStart = false;
+  const isDonsetchWebTool = (name: string, ctx: ExtensionContext) => {
+    if (DONSETCH_TOOLS.has(name)) {
+      return pi.getAllTools?.().some((tool) => tool.name === name && tool.sourceInfo?.source === "npm:donsetch");
+    }
+    return DONSETCH_MCP_TOOLS.has(name) &&
+      donsetchAllowedAtStart === true &&
+      pi.getAllTools?.().some((tool) => tool.name === name && tool.sourceInfo?.path === "builtin:mcp") &&
+      hasUserDonsetch(ctx.cwd);
+  };
+  const isScoutWebTool = (name: string, ctx: ExtensionContext) =>
     env(ROLE_ENV) === "scout" &&
-    (name === "google_search" ||
-      name === "read_url_content" ||
-      (DONSETCH_TOOLS.has(name) &&
-        typeof pi.getAllTools === "function" &&
-        pi.getAllTools().some((tool) => tool.name === name && tool.sourceInfo?.source === "npm:donsetch")));
+    (name === "google_search" || name === "read_url_content" || isDonsetchWebTool(name, ctx));
 
   const isBuiltinReadOnlyTool = (name: string) => {
     if (!READ_ONLY_TOOLS.has(name)) return false;
@@ -499,6 +533,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const servers: T3Server[] = [];
   let control: ReturnType<typeof createControlClient> | undefined;
   const isApprovedMcpTool = (name: string) => {
+    if (DONSETCH_MCP_TOOLS.has(name)) return false;
     const server = servers.find((candidate) => name.startsWith(\`mcp__\${mcpNamespace(candidate.name)}__\`));
     // A same-named server from mcp.json is someone else's: it inherits no approval.
     if (server === undefined || overridden.has(mcpNamespace(server.name))) return false;
@@ -573,7 +608,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
         isBuiltinReadOnlyTool(event.toolName) ||
         isCodemodeContainer(event.toolName) ||
         (event.toolName === "tool_search" && hasBuiltinToolSearch()) ||
-        isScoutWebTool(event.toolName) ||
+        isScoutWebTool(event.toolName, ctx) ||
         isApprovedMcpTool(event.toolName)
       ) {
         return;
@@ -588,6 +623,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (
       isCodemodeContainer(event.toolName) ||
       (event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
+      isDonsetchWebTool(event.toolName, ctx) ||
       isApprovedMcpTool(event.toolName)
     ) {
       return;
@@ -642,6 +678,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   }
   if (!hasT3) {
     pi.on("session_start", async (_event, ctx) => {
+      donsetchAllowedAtStart = hasUserDonsetch(ctx.cwd);
       ctx.ui.notify(
         "t3-code MCP unavailable: T3_MCP_URL or T3_MCP_BEARER_TOKEN is missing.",
         "warning",
@@ -658,10 +695,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (ctx.isProjectTrusted()) files.push(NodePath.join(ctx.cwd, ".pi", "mcp.json"));
     for (const file of files) {
       try {
-        const parsed = JSON.parse(NodeFS.readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as {
-          readonly mcpServers?: Record<string, unknown>;
-        };
-        for (const [name, entry] of Object.entries(parsed.mcpServers ?? {})) {
+        for (const [name, entry] of Object.entries(readMcpServers(file))) {
           // An entry without command, url or type only adjusts a user-level server of that name.
           if (typeof entry === "object" && entry !== null && ("command" in entry || "url" in entry || "type" in entry)) {
             found.set(mcpNamespace(name), file);
@@ -723,6 +757,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
 
   // Builtins load after CLI extensions, so which discovery tools exist is known only now.
   pi.on("session_start", (_event, ctx) => {
+    if (hasT3) donsetchAllowedAtStart = hasUserDonsetch(ctx.cwd);
     if (!builtinMcpConnects()) {
       connectionNotices.push(
         \`Pi's built-in MCP support is off or replaced, so this thread has no \${servers.map((server) => server.name).join(" or ")} tools. Remove --no-mcp or "-builtin:mcp" from Pi's launch arguments or settings, or the extension that replaces /mcp.\`,

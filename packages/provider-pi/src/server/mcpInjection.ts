@@ -234,13 +234,18 @@ const PI_MUTATING_BUILTIN_TOOLS = [
 /** Plain names form an explicit --tools allowlist so user extensions cannot add tools. */
 const PI_READ_ONLY_TOOLS = ["read", "grep", "find", "ls", "tool_search", "codemode"] as const;
 
-/** Web tools a Pi scout may list: Antigravity's own search, and the donsetch package's reads. */
+/** Web tools a Pi scout may list: Antigravity search and DonSeTch reads. */
 const PI_SCOUT_WEB_TOOLS = [
   "google_search",
   "read_url_content",
   "web_search",
   "web_fetch",
   "web_crawl",
+  "web_screenshot",
+  "mcp__donsetch__web_search",
+  "mcp__donsetch__web_fetch",
+  "mcp__donsetch__web_crawl",
+  "mcp__donsetch__web_screenshot",
 ] as const;
 
 export const PI_PROJECT_TRUST_ARGUMENTS = new Set(["--approve", "-a", "--no-approve", "-na"]);

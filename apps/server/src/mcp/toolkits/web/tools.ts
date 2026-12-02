@@ -6,11 +6,11 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as WebResearch from "../../WebResearch.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
-const enabled = () => {
+const enabled = (fetch: boolean) => () => {
   const fiber = Fiber.getCurrent();
   const scope =
     fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-  return scope?.webResearchTools === true;
+  return scope?.webResearchTools === true && (!fetch || scope.webFetchTools !== false);
 };
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -37,7 +37,7 @@ const search = Tool.make("web_search", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, enabled);
+  .annotate(McpSchema.EnabledWhen, enabled(false));
 const fetch = Tool.make("web_fetch", {
   ...shared,
   description: "Read a public web page as Markdown, optionally focused on a query.",
@@ -49,5 +49,5 @@ const fetch = Tool.make("web_fetch", {
 })
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, enabled);
+  .annotate(McpSchema.EnabledWhen, enabled(true));
 export const WebToolkit = Toolkit.make(search, fetch);

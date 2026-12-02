@@ -191,6 +191,7 @@ export interface McpInvocationScope {
   readonly toolProfile?: AgentToolProfile;
   readonly agentRole?: AgentRole;
   readonly webResearchTools?: boolean;
+  readonly webFetchTools?: boolean;
   readonly providerDriver?: import("@t3tools/contracts").ProviderDriverKind;
   readonly slipJay?: boolean;
   readonly champion?: boolean;
