@@ -21,11 +21,8 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { projectEnvironment } from "~/state/projects";
-import { isSidebarSubagentThread } from "~/components/Sidebar.logic";
-import { readThreadShells } from "~/state/entities";
 import { useUiStateStore } from "~/uiStateStore";
 import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
-import { resolveNewThreadEnvironmentId } from "./newThreadEnvironment.logic";
 
 function reportScratchFailure(title: string, error: unknown) {
   toastManager.add(
@@ -44,6 +41,7 @@ type ScratchEnvironment = Pick<EnvironmentPresentation, "connection" | "serverCo
 export function createScratchProjectActions(input: {
   readonly environments: () => Iterable<ScratchEnvironment>;
   readonly primaryEnvironmentId: () => EnvironmentId | null;
+  readonly rememberedEnvironmentId: () => EnvironmentId | null;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly handleNewThread: NewThreadHandler;
 }) {
@@ -66,29 +64,12 @@ export function createScratchProjectActions(input: {
     return offering.length === 1 ? (offering[0]?.environmentId ?? null) : null;
   };
 
-  // Where the newest thread was started, not where the user last looked: a new thread
-  // goes where the last one did, however many others were opened since. Read at call time
-  // so users of this hook do not re-render on every thread update.
-  const lastStartedEnvironmentId = (): EnvironmentId | null => {
-    let latest: ReturnType<typeof readThreadShells>[number] | undefined;
-    for (const thread of readThreadShells()) {
-      if (isSidebarSubagentThread(thread)) continue;
-      if (latest === undefined || thread.createdAt > latest.createdAt) latest = thread;
-    }
-    return latest?.environmentId ?? null;
-  };
-
-  // Where the composer's switch was last left, so a new thread opens on the machine the
-  // user chose rather than wherever the newest thread happened to start.
+  // Where the composer's machine switch was last left, while that machine offers a scratch
+  // folder. New threads try it before `scratchEnvironmentId`, whose primary rule would
+  // otherwise put the switch back on this device every time.
   const newThreadEnvironmentId = (): EnvironmentId | null => {
-    const remembered = useUiStateStore.getState().newThreadEnvironmentId;
-    return resolveNewThreadEnvironmentId({
-      remembered: remembered === null ? null : EnvironmentId.make(remembered),
-      lastStarted: lastStartedEnvironmentId(),
-      scratchEnvironmentIds: Array.from(input.environments())
-        .filter((entry) => scratchWorkspaceRootFor(entry.environmentId) !== null)
-        .map((entry) => entry.environmentId),
-    });
+    const remembered = input.rememberedEnvironmentId();
+    return scratchWorkspaceRootFor(remembered) !== null ? remembered : null;
   };
 
   const openScratchProject = async (
@@ -135,6 +116,12 @@ export function createScratchProjectActions(input: {
   };
 }
 
+// Read at call time, so users of this hook do not re-render when the switch moves.
+export function readRememberedEnvironmentId(): EnvironmentId | null {
+  const remembered = useUiStateStore.getState().newThreadEnvironmentId;
+  return remembered === null ? null : EnvironmentId.make(remembered);
+}
+
 export function useScratchProject() {
   const { environments } = useEnvironments();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -143,6 +130,7 @@ export function useScratchProject() {
   return createScratchProjectActions({
     environments: () => environments,
     primaryEnvironmentId: () => primaryEnvironmentId,
+    rememberedEnvironmentId: readRememberedEnvironmentId,
     registry,
     handleNewThread,
   });

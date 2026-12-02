@@ -16,7 +16,10 @@ import {
   readLastUsedProjectKey,
   resolveDefaultProjectRef,
 } from "../hooks/useHandleNewThread";
-import { createScratchProjectActions } from "../hooks/useScratchProject";
+import {
+  createScratchProjectActions,
+  readRememberedEnvironmentId,
+} from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
@@ -49,6 +52,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         ([environmentId, presentation]) => ({ ...presentation, environmentId }),
       ),
     primaryEnvironmentId: () => appAtomRegistry.get(primaryEnvironmentIdAtom),
+    rememberedEnvironmentId: readRememberedEnvironmentId,
     registry: appAtomRegistry,
     handleNewThread,
   });
@@ -141,9 +145,11 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
       "chat.newLocal": startNewLocal,
       "chat.newWithoutProject": (event) => {
         const { activeThread, activeDraftThread } = readThreadContext();
-        const environmentId = scratch.scratchEnvironmentId(
-          activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
-        );
+        const environmentId =
+          scratch.newThreadEnvironmentId() ??
+          scratch.scratchEnvironmentId(
+            activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null,
+          );
         if (environmentId === null) return;
         claim(event);
         void scratch.startScratchThread(environmentId);

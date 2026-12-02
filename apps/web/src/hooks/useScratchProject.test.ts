@@ -20,6 +20,7 @@ function actions(
   primary: EnvironmentId | null,
   localRoot: string | null,
   remoteRoot: string | null = "/remote/scratch",
+  remembered: EnvironmentId | null = null,
 ) {
   const environments = [
     scratchEnvironment(local, localRoot),
@@ -29,6 +30,7 @@ function actions(
   return createScratchProjectActions({
     environments: () => environments,
     primaryEnvironmentId: () => primary,
+    rememberedEnvironmentId: () => remembered,
     registry: AtomRegistry.make(),
     handleNewThread: async () => null,
   });
@@ -45,5 +47,21 @@ describe("scratchEnvironmentId", () => {
     expect(actions(null, null).scratchEnvironmentId(remote)).toBe(remote);
     expect(actions(null, null, null).scratchEnvironmentId(remote)).toBe(other);
     expect(actions(local, null).scratchEnvironmentId(null)).toBeNull();
+  });
+});
+
+describe("newThreadEnvironmentId", () => {
+  it("starts on the machine the switch was last left on, over the primary environment", () => {
+    expect(
+      actions(local, "/local/scratch", "/remote/scratch", remote).newThreadEnvironmentId(),
+    ).toBe(remote);
+  });
+
+  it("leaves the choice to the primary rule when the switch was never moved", () => {
+    expect(actions(local, "/local/scratch").newThreadEnvironmentId()).toBeNull();
+  });
+
+  it("ignores a remembered machine that offers no scratch folder", () => {
+    expect(actions(local, "/local/scratch", null, remote).newThreadEnvironmentId()).toBeNull();
   });
 });

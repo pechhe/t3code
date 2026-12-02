@@ -45,7 +45,7 @@ asks you to pick one first: the composer stays locked until you pick a project c
 sending starts the agent at once. To go back to no project after picking one, pick the
 **No project** chip on the new-thread screen, or press `mod+alt+n`. On mobile, pick **No project** from the project
 list. On web and desktop it starts on the machine the composer's machine switch was
-last left on, which is the newest thread's machine until you move it; move that
+last left on, which is this device until you move it; move that
 switch before sending to run the draft somewhere else. On mobile it starts on the
 machine of the project you picked it from. To move a draft into a project, pick its
 chip.

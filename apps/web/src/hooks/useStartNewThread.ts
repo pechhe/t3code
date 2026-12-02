@@ -1,5 +1,4 @@
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
-import { usePrimaryEnvironmentId } from "../state/environments";
 import { useHandleNewThread } from "./useHandleNewThread";
 import { useScratchProject } from "./useScratchProject";
 
@@ -11,10 +10,11 @@ export function useStartNewThread() {
   const { activeDraftThread, activeThread, defaultProjectRef, handleNewThread } =
     useHandleNewThread();
   const { scratchEnvironmentId, newThreadEnvironmentId, startScratchThread } = useScratchProject();
-  const primaryEnvironmentId = usePrimaryEnvironmentId();
 
   return async () => {
-    const environmentId = scratchEnvironmentId(newThreadEnvironmentId() ?? primaryEnvironmentId);
+    const environmentId =
+      newThreadEnvironmentId() ??
+      scratchEnvironmentId(activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null);
     if (environmentId !== null) {
       await startScratchThread(environmentId, { projectUnchosen: true });
       return;

@@ -186,7 +186,7 @@ export function NewThreadLinkView({ link }: { readonly link: NewThreadLink }) {
   };
 
   const openScratchDraft = async () => {
-    const environmentId = scratchEnvironmentId(lastActiveEnvironmentId());
+    const environmentId = newThreadEnvironmentId() ?? scratchEnvironmentId(null);
     const project = environmentId === null ? null : await openScratchProject(environmentId);
     if (project === null) {
       setState({

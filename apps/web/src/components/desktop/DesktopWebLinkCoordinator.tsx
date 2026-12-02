@@ -157,11 +157,9 @@ export function DesktopWebLinkCoordinator() {
   ): Promise<ScopedThreadRef | null> => {
     // A local path lives on the machine running the app, so its fallback thread runs
     // there; only a remote target follows the composer's remembered machine.
-    const environmentId = scratchEnvironmentId(
-      isLocalPath
-        ? (primaryEnvironment?.environmentId ?? null)
-        : (newThreadEnvironmentId() ?? primaryEnvironment?.environmentId ?? null),
-    );
+    const environmentId = isLocalPath
+      ? scratchEnvironmentId(primaryEnvironment?.environmentId ?? null)
+      : (newThreadEnvironmentId() ?? scratchEnvironmentId(null));
     if (environmentId === null) {
       reportFailure(url);
       return null;
