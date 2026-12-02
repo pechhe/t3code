@@ -2224,6 +2224,18 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
           const notifyType = recordString(event, "notifyType");
           // Routine Blackhole info progress is surfaced in the context bar via setStatus.
           if (notifyType === "info" && message.startsWith("Observational memory:")) return;
+          // Antigravity bridge preempts a parked turn before compaction; its expected recycle toasts are noise.
+          if (
+            notifyType === "warning" &&
+            (turn.activeCompaction !== null || state?.idleCompaction !== null) &&
+            (message ===
+              "Compaction interrupted a parked agy turn; its tool results will be re-sent to the next agy conversation." ||
+              message === "Antigravity warning: turn-end" ||
+              (message.startsWith("Bridge tool call failed: ") &&
+                message.endsWith(" (antigravity turn ended with an unresolved pi tool call)")))
+          ) {
+            return;
+          }
           yield* emitSystemNotice(
             turn,
             `notify:${turn.providerTurn.id}:${turn.nextItemOrdinal}`,

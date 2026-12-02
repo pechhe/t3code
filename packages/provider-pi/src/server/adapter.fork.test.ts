@@ -1460,4 +1460,95 @@ describe("PiAdapterV2", () => {
         );
       }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
+
+  it.effect(
+    "suppresses benign Antigravity preemption warnings only while compaction is active",
+    () =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const { runtime, takeEvent } = yield* openRuntime(fake);
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "compaction_start", reason: "threshold" });
+        yield* takeEvent(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "compaction",
+        );
+
+        // Expected parked-turn preemption warnings during compaction stay silent.
+        yield* fake.emit({
+          type: "extension_ui_request",
+          method: "notify",
+          notifyType: "warning",
+          message: "Antigravity warning: turn-end",
+        });
+        yield* fake.emit({
+          type: "extension_ui_request",
+          method: "notify",
+          notifyType: "warning",
+          message:
+            "Bridge tool call failed: codemode (antigravity turn ended with an unresolved pi tool call)",
+        });
+        yield* fake.emit({
+          type: "extension_ui_request",
+          method: "notify",
+          notifyType: "warning",
+          message:
+            "Compaction interrupted a parked agy turn; its tool results will be re-sent to the next agy conversation.",
+        });
+        // Real non-preemption warnings during compaction still surface.
+        yield* fake.emit({
+          type: "extension_ui_request",
+          method: "notify",
+          notifyType: "warning",
+          message: "Antigravity turn timed out",
+        });
+        const duringCompaction = yield* takeEvent(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
+        );
+        assert.equal(
+          duringCompaction.type === "turn_item.updated" &&
+            duringCompaction.turnItem.type === "system_notice"
+            ? duringCompaction.turnItem.message
+            : null,
+          "Antigravity turn timed out",
+        );
+
+        // Once compaction ends, genuine turn-end / bridge-fail warnings surface again.
+        yield* fake.emit({
+          type: "compaction_end",
+          reason: "threshold",
+          result: { summary: "ok", tokensBefore: 160_000, estimatedTokensAfter: 30_000 },
+          aborted: false,
+          willRetry: false,
+        });
+        yield* takeEvent(
+          (event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.type === "compaction" &&
+            event.turnItem.status === "completed",
+        );
+        yield* fake.emit({
+          type: "extension_ui_request",
+          method: "notify",
+          notifyType: "warning",
+          message: "Antigravity warning: turn-end",
+        });
+        const afterCompaction = yield* takeEvent(
+          (event) => event.type === "turn_item.updated" && event.turnItem.type === "system_notice",
+        );
+        assert.equal(
+          afterCompaction.type === "turn_item.updated" &&
+            afterCompaction.turnItem.type === "system_notice"
+            ? afterCompaction.turnItem.message
+            : null,
+          "Antigravity warning: turn-end",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
 });

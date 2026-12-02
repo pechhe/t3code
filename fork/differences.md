@@ -1689,6 +1689,18 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Decision:** `retain` (new, 2026-11-16).
 - **Owner:** none.
 
+### pi-antigravity-compaction-warnings
+
+- **Kind:** behaviour change (subtractive)
+- **Why:** `@estebanforge/pi-antigravity-bridge` preempts a parked turn before compaction so the summarizer cannot deadlock, emitting three `warn`-level toasts (`Antigravity warning: turn-end`, `Bridge tool call failed: <tool> (antigravity turn ended with an unresolved pi tool call)`, and `Compaction interrupted a parked agy turn; its tool results will be re-sent to the next agy conversation.`) that look like failures in the timeline.
+- **Requirements:** suppress only those three `warning` notifications while compaction is active (`turn.activeCompaction` or `state.idleCompaction`); other warnings during compaction and the same warnings outside compaction continue to surface.
+- **Integration points:** `handleExtensionUiRequest` (`method === "notify"`) in `packages/provider-pi/src/server/adapter.ts`.
+- **Proof:** `packages/provider-pi/src/server/adapter.fork.test.ts` ("suppresses benign Antigravity preemption warnings only while compaction is active").
+- **Upstream:** third-party Pi extension noise; not proposed upstream.
+- **Retire when:** `@estebanforge/pi-antigravity-bridge` stops emitting `warn` toasts for expected compaction preemption.
+- **Decision:** `retain` (new, 2026-12-02).
+- **Owner:** none.
+
 ### pi-extension-status-banner-removed
 
 - **Kind:** behaviour change (subtractive)
