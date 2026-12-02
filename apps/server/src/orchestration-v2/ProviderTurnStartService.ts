@@ -3,6 +3,7 @@ import { resolveUnattendedTurnNote } from "./arcRun.ts";
 import * as AgentMcpServers from "@t3tools/provider-core/server/AgentMcpServers";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { activeWorkRadarNote } from "./ActiveWorkRadar.ts";
 import { managedWorkspaceInvalid, turnWorkspaceNotes } from "./ProviderTurnWorkspaceNotes.ts";
 import * as VideoFrames from "../videoFrames/VideoFrames.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
@@ -2714,19 +2715,20 @@ export const layer: Layer.Layer<
         });
         // The notes this turn adds to the user's message. A turn with any of them goes through
         // context delivery, which writes them.
+        const isNoProject = yield* projects.getById(projection.thread.projectId).pipe(
+          Effect.map(
+            Option.exists(
+              (project) =>
+                path.resolve(project.workspaceRoot) ===
+                ManagedProjectFolders.scratchFolder(path, serverConfig.baseDir),
+            ),
+          ),
+          Effect.orElseSucceed(() => null),
+        );
         const offersProjectSuggestion =
           projection.thread.lineage.sideChat !== true &&
           projection.thread.projectSuggestion == null &&
-          (yield* projects.getById(projection.thread.projectId).pipe(
-            Effect.map(
-              Option.exists(
-                (project) =>
-                  path.resolve(project.workspaceRoot) ===
-                  ManagedProjectFolders.scratchFolder(path, serverConfig.baseDir),
-              ),
-            ),
-            Effect.orElseSucceed(() => false),
-          ));
+          isNoProject === true;
         const scheduled = message.scheduledTaskId !== undefined;
         const replaced = replacedWorkspace(
           projection.thread,
@@ -2774,6 +2776,13 @@ export const layer: Layer.Layer<
           slashCommand || workItem === null
             ? ""
             : linkedForgeItemNote(workItem.number, workItemSummary);
+        const radarNote =
+          slashCommand || goalCommand
+            ? ""
+            : yield* activeWorkRadarNote(projectionStore, projection.thread, {
+                isNoProject: isNoProject !== false,
+                managedAgent: resolvedRuntimePolicy.managedAgent === true,
+              });
         const arcRunNote = yield* resolveUnattendedTurnNote({
           thread: projection.thread,
           slashCommand,
@@ -2854,6 +2863,7 @@ export const layer: Layer.Layer<
               compact ? "" : stanceNote,
               roleRecovery.note,
               compact ? "" : workItemNote,
+              compact ? "" : radarNote,
               delivery.context,
               sideChatContext,
               restartNote,
@@ -2969,6 +2979,7 @@ export const layer: Layer.Layer<
           stanceNote === "" &&
           turnRoleRecovery.note === "" &&
           workItemNote === "" &&
+          radarNote === "" &&
           effectiveHandoffs.length === 0 &&
           retryHandoff.handoffs.length === 0 &&
           retryHandoff.attachments.length === 0 &&

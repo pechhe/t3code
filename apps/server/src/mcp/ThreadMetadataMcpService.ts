@@ -76,6 +76,13 @@ function metadataCommand(input: {
   };
 }): Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }> {
   switch (input.update.action) {
+    case "set_focus":
+      return {
+        type: "thread.metadata.update",
+        commandId: input.commandId,
+        threadId: input.threadId,
+        workFocus: input.update.focus?.trim() || null,
+      };
     case "rename":
       return {
         type: "thread.metadata.update",

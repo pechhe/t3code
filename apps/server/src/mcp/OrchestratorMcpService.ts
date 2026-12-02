@@ -151,6 +151,7 @@ import {
   threadWatchRefusal,
   watchedThreadRecords,
 } from "../orchestration-v2/threadWatch.ts";
+import { isLiveRadarStatus, visibleWorkFocus } from "../orchestration-v2/ActiveWorkRadar.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
@@ -1094,14 +1095,6 @@ function threadStatus(
   return backgroundWorkHoldsCompletion(pendingBackgroundTasks ?? []) ? "waiting" : settledStatus;
 }
 
-const LIVE_LISTED_THREAD_STATUSES: ReadonlySet<OrchestratorMcpThreadListItem["status"]> = new Set([
-  "queued",
-  "preparing",
-  "starting",
-  "running",
-  "waiting",
-]);
-
 function listedThreadStatus(shell: OrchestrationV2ThreadShell) {
   return threadStatus(shell.activityRunStatus, shell.status, shell.pendingBackgroundTasks);
 }
@@ -1111,6 +1104,8 @@ function listItemFromShell(
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
 ): OrchestratorMcpThreadListItem {
+  const status = listedThreadStatus(shell);
+  const focus = visibleWorkFocus(shell, isLiveRadarStatus(status), nowMs);
   return {
     threadId: shell.id,
     environmentId: scope.environmentId,
@@ -1119,7 +1114,10 @@ function listItemFromShell(
     link: threadLinkFor(scope, shell.id, shell.title),
     createdBy: shell.createdBy,
     creationSource: shell.creationSource,
-    status: listedThreadStatus(shell),
+    status,
+    ...(focus === null
+      ? {}
+      : { workFocus: { note: focus.note, updatedAt: DateTime.formatIso(focus.updatedAt) } }),
     ...(shell.standing === undefined ? {} : { standing: shell.standing }),
     latestRunId: shell.latestRunId,
     providerInstanceId: shell.modelSelection.instanceId,
@@ -3844,8 +3842,7 @@ const make = Effect.gen(function* () {
       // A live status needs a source the index's mayBeLive covers, so a live-only filter
       // skips building shells for every thread that cannot match.
       const mayBeLiveIds =
-        statuses !== null &&
-        [...statuses].every((status) => LIVE_LISTED_THREAD_STATUSES.has(status))
+        statuses !== null && [...statuses].every(isLiveRadarStatus)
           ? new Set(
               (yield* threadManagement
                 .listActiveShellIndex()

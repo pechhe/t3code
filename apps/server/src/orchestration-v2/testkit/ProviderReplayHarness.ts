@@ -49,6 +49,7 @@ import * as Orchestrator from "../Orchestrator.ts";
 import * as ProjectionMaintenance from "../ProjectionMaintenance.ts";
 import * as ProjectionStore from "../ProjectionStore.ts";
 import * as ProjectStore from "../ProjectStore.ts";
+import type * as ProjectService from "../../project/ProjectService.ts";
 import * as ProviderAdapterRegistry from "../ProviderAdapterRegistry.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAuthService from "../../provider/ProviderAuthService.ts";
@@ -311,6 +312,11 @@ export function layerWithRegistry<Error>(
     readonly recoverOnStartup?: boolean;
     readonly continueThreadsAfterServerUpdate?: boolean;
     readonly advisorIdleCloseMinutes?: number | null;
+    readonly projectServiceLayer?: Layer.Layer<
+      ProjectService.ProjectService,
+      never,
+      ServerConfig.ServerConfig
+    >;
     /** Lets a test hold a projection read open to order concurrent dispatches. */
     readonly wrapProjectionStore?: (
       store: ProjectionStore.ProjectionStoreV2Shape,
@@ -510,6 +516,7 @@ export function layerWithRegistry<Error>(
     ),
   );
   const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pipe(
+    Layer.provide(options.projectServiceLayer ?? Layer.empty),
     Layer.provide(
       Layer.mock(VideoFrames.VideoFrames)({
         framesForMessage: () => Effect.succeed({ frames: [], guide: "" }),

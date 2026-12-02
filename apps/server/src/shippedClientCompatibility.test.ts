@@ -943,12 +943,13 @@ it.effect("a shipped client decodes the items of a thread whose detail expired",
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it("a client that predates autonomousRun and decisionLog still decodes a thread shell carrying them", () => {
+it("a shipped client ignores additive autonomous run, decision log and focus metadata", () => {
   const { id, title, arcRun } = OrchestrationV2ThreadShell.fields;
   const shippedShell = Schema.Struct({ id, title, arcRun });
   const decoded = Schema.decodeUnknownSync(shippedShell)({
     id: "thread-auto-1",
     title: "Autonomous",
+    workFocus: { note: "Editing parser", updatedAt: "2026-11-22T12:00:00.000Z" },
     autonomousRun: {
       kind: "spec",
       spec: { number: 8708, ref: "T3-858" },

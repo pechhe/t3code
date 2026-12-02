@@ -615,6 +615,18 @@ export type OrchestrationV2ReplacedWorkspaceOutcome = Exclude<
   "unavailable"
 >;
 
+export const OrchestrationV2ThreadWorkFocus = Schema.Struct({
+  note: TrimmedNonEmptyString.check(
+    Schema.isMaxLength(140),
+    Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u),
+  ),
+  updatedAt: Schema.DateTimeUtc,
+});
+const OrchestrationV2ThreadWorkFocusJson = OrchestrationV2ThreadWorkFocus.mapFields((fields) => ({
+  ...fields,
+  updatedAt: Schema.DateTimeUtcFromString,
+}));
+
 /**
  * A project an agent suggested for its own No project chat. The user moves the
  * chat there or keeps it; a dismissed suggestion stays recorded so the chat is
@@ -1006,6 +1018,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
    * when its checkout could not be attached to the item or none could be allocated.
    */
   workspaceIssue: Schema.optional(Schema.NullOr(PositiveInt)),
+  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocus)),
   projectSuggestion: Schema.optional(Schema.NullOr(OrchestrationV2ThreadProjectSuggestion)),
   /** This thread's compact-at point, in context tokens; absent or null follows the provider's setting. */
   compactAt: Schema.optional(Schema.NullOr(PositiveInt)),
@@ -3159,6 +3172,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   workItem: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkItem)),
+  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocus)),
   projectSuggestion: Schema.optional(Schema.NullOr(OrchestrationV2ThreadProjectSuggestion)),
   compactAt: Schema.optional(Schema.NullOr(PositiveInt)),
   /** Slot in the user-arranged pinned order; omitted by pre-reorder servers. */
@@ -3363,6 +3377,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
       })),
     ),
   ),
+  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocusJson)),
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
 export type OrchestrationV2AppThreadJson = typeof OrchestrationV2AppThreadJson.Type;
@@ -3839,6 +3854,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
       })),
     ),
   ),
+  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocusJson)),
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
 export type OrchestrationV2ThreadShellJson = typeof OrchestrationV2ThreadShellJson.Type;
@@ -4235,6 +4251,7 @@ export const OrchestrationV2Command = Schema.Union([
     workspaceReplaced: Schema.optional(OrchestrationV2WorkspaceReplacement),
     /** The Forge item the new worktreePath belongs to; a new worktreePath without one clears it. */
     workspaceIssue: Schema.optional(PositiveInt),
+    workFocus: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
     /** Record a suggested project, or dismiss the recorded one; absent leaves it unchanged. */
     projectSuggestion: Schema.optional(
       Schema.Union([

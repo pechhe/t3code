@@ -1996,3 +1996,13 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Proof:** headless screenshots of the worktree and main-checkout rows (merge of v0.1.13-nightly.20261125.5258); `Sidebar.logic.test.ts`.
 - **Upstream:** environment label on the row (same slot); decision `retain` with the label moved to the hover.
 - **Retire when:** upstream's row shows branch and worktree on its meta line and the machine icon only across environments.
+
+### active-work-radar
+
+- **Kind:** durable extension
+- **Why:** Parallel threads need to know what else is in flight in their project without making workspaces or files exclusive.
+- **Requirements:** Prompted top-level project turns get an advisory list of up to ten active siblings, live first; idle siblings age out after 24 hours. Scratch, child, and command turns omit the note, and a failed read never blocks a turn. The optional one-line focus note clears on settlement or archive, does not follow a fork, and is hidden after six quiet hours unless the thread is live.
+- **Integration points:** `ActiveWorkRadar.ts` uses project-scoped projection reads and the provider turn's inline context. Optional `workFocus` is stored as thread metadata and surfaced through additive shell fields and MCP `t3_thread_update` / `t3_thread_list`.
+- **Proof:** `ActiveWorkRadar.test.ts`, `ProviderTurnStartService.activeWorkRadar.test.ts`, `ThreadForkService.fork.test.ts`, and the MCP focus cases.
+- **Upstream:** no equivalent in the current baseline.
+- **Retire when:** upstream provides equivalent project-scoped turn context and focus lifecycle.
