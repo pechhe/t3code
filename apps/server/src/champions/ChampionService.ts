@@ -3252,7 +3252,11 @@ const make = Effect.gen(function* () {
     alarm
       ? `This case started at once because its finding reached an alarm. Work it as unattended work, whether or not Henry is at his desk: decide reversible choices yourself from evidence and testing, and hold only hard-to-reverse actions (${HARD_STOP_BOUNDARY}) for Henry with watch {kind: "owner"}.`
       : "Henry is away, so this case started on its own. Work it from the brief.";
-  /** Starts an idle case that has never had a run: its first message, with the brief, on the thread it has. */
+  /**
+   * Starts an idle case that has never had a run: its first message, with the brief, on the thread it
+   * has. A case Henry settled stays idle; `runEscalation` unsettles it first when its finding
+   * reopens or alarms, and that dispatch commits the projection this shell read sees.
+   */
   const startCase: (
     doc: Document,
     threadId: ThreadId,
@@ -3267,6 +3271,7 @@ const make = Effect.gen(function* () {
       shell === null ||
       shell.deletedAt !== null ||
       shell.archivedAt !== null ||
+      shell.settledOverride === "settled" ||
       shell.latestRunId != null
     )
       return;

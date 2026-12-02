@@ -7374,6 +7374,59 @@ describe("observe and score (T3-928)", () => {
       ),
   );
 
+  it.effect("switching to Away leaves a never-run case Henry settled in the Inbox idle", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const finding = yield* caseFinding(f, service);
+        const caseThread = finding.escalationThreadId!;
+        f.updateCase(caseThread, { settledOverride: "settled" } as never);
+        yield* f.settings.setAway(true).pipe(Effect.orDie);
+        yield* service.runDue;
+        assert.isFalse(f.sent.some((message) => message.threadId === caseThread));
+        assert.isFalse(
+          f.commands.some(
+            (command) => command.type === "thread.unsettle" && command.threadId === caseThread,
+          ),
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "unsettles and starts a settled never-run case while Away when its finding reopens",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const finding = yield* caseFinding(f, service);
+          const caseThread = finding.escalationThreadId!;
+          const act = (action: "verify" | "reopen") =>
+            service.findingAction(
+              { id: config.id, findingId: finding.id, action, reason: `${action} it` },
+              "user",
+            );
+          yield* act("verify");
+          assert.isTrue(
+            f.commands.some(
+              (command) => command.type === "thread.settle" && command.threadId === caseThread,
+            ),
+          );
+          yield* f.settings.setAway(true).pipe(Effect.orDie);
+          yield* service.runDue;
+          assert.isFalse(f.sent.some((message) => message.threadId === caseThread));
+          const reopened = (yield* act("reopen")).findings.find((x) => x.id === finding.id)!;
+          assert.equal(reopened.escalationThreadId, caseThread);
+          assert.isTrue(
+            f.commands.some(
+              (command) => command.type === "thread.unsettle" && command.threadId === caseThread,
+            ),
+          );
+          const started = f.sent.filter((message) => message.threadId === caseThread);
+          assert.equal(started.length, 1);
+          assert.include(started[0]!.text, "Henry is away");
+        }),
+      ),
+  );
+
   it.effect("opens an upgraded finding's case once and lets it be dismissed", () =>
     withFixture((f, service) =>
       Effect.gen(function* () {
