@@ -148,11 +148,12 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
         const result = get(
           options.getSearchAtom(environmentId, {
             query,
+            // Message hits too, so other projects' stronger hits never fill the cap.
+            ...(scope.projectIds === undefined ? {} : { projectIds: scope.projectIds }),
             ...(before === null
               ? {}
               : {
                   olderSettledBefore: before,
-                  ...(scope.projectIds === undefined ? {} : { projectIds: scope.projectIds }),
                   ...(label === undefined ? {} : { environmentLabel: label }),
                   ...(searchMessages ? {} : { titlesOnly: true }),
                 }),

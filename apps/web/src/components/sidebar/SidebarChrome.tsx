@@ -22,7 +22,6 @@ import {
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
-import { NextThemeKey } from "../NextThemeKey";
 import { T3Wordmark } from "../T3Wordmark";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -45,6 +44,7 @@ import { readPullRequestListPreferences } from "../pullRequest/pullRequestListPr
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { IssueGlyph } from "../issue/issuePresentation";
 import { isSidebarUtilityPage, useNavigateToMainApp } from "./mainAppLocation";
+import { SidebarSpaceSwitcherProbe } from "./spaces/SidebarSpaceSwitcher";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
@@ -56,8 +56,11 @@ import { groupScheduledTasks, scheduledSignal } from "../scheduled/scheduledTask
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
   isElectron,
+  spaceSwitcher,
 }: {
   isElectron: boolean;
+  /** The separate spaces' tiles, right-aligned in the header; null while no space is on. */
+  spaceSwitcher?: ReactNode;
 }) {
   const stageLabel = useEnvironmentStageLabel();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -96,7 +99,6 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
             </div>
           ) : null}
         </div>
-        <NextThemeKey />
         {pillLabel ? (
           <div className="ml-1 flex h-7 items-center">
             <Badge data-environment-identification="pill" size="sm" variant="secondary">
@@ -105,15 +107,23 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
           </div>
         ) : null}
       </div>
+      {spaceSwitcher ? (
+        <div className="relative z-10 ml-auto flex shrink-0 items-center [-webkit-app-region:no-drag]">
+          {spaceSwitcher}
+        </div>
+      ) : null}
     </div>
   );
 });
 
 export function SidebarBrandWidthProbe({
   isElectron,
+  spaceTileCount,
   onWidthChange,
 }: {
   isElectron: boolean;
+  /** Tiles the header's space switcher shows, so the sidebar never clips it; 0 without one. */
+  spaceTileCount: number;
   onWidthChange: (width: number) => void;
 }) {
   const observeWidth = (probe: HTMLDivElement) => {
@@ -132,6 +142,7 @@ export function SidebarBrandWidthProbe({
         <SidebarBrandMark onBackdrop={false} />
         {isElectron ? <div className="w-[calc(2*var(--workspace-titlebar-control-size))]" /> : null}
       </div>
+      {spaceTileCount > 0 ? <SidebarSpaceSwitcherProbe tileCount={spaceTileCount} /> : null}
     </div>
   );
 }

@@ -99,6 +99,7 @@ import { resolveShortcutCommand, shortcutLabelForCommand } from "~/keybindings";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
+import { useNextThemeKeyShown } from "../NextThemeKey";
 import { Button } from "../ui/button";
 import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
@@ -1112,6 +1113,7 @@ export function PullRequestsPage() {
   );
   const rightPanelAvailable = selectedPullRequestSurface !== null;
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
+  const themeKeyShown = useNextThemeKeyShown();
   const [maximized, setMaximized] = useState(false);
   const rightPanelMaximized = rightPanelState.isOpen && maximized;
   if (!rightPanelState.isOpen && maximized) setMaximized(false);
@@ -1447,7 +1449,8 @@ export function PullRequestsPage() {
         aria-hidden
         className={cn(
           "shrink-0",
-          rightPanelState.isOpen ? "-ml-3 w-0" : "w-7 sm:w-5",
+          // Room for the floating strip: the panel toggle, plus the theme button.
+          rightPanelState.isOpen ? "-ml-3 w-0" : themeKeyShown ? "w-15 sm:w-13" : "w-7 sm:w-5",
           panelAnimationsActive && "transition-[width,margin] ease-out",
         )}
         style={

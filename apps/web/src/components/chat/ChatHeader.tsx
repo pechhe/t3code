@@ -34,6 +34,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { ProjectChip } from "../ProjectChip";
+import { useNextThemeKeyShown } from "../NextThemeKey";
 import { ForgeWorkItemSegment } from "../forgeItem/ForgeWorkItemSegment";
 import { ArcRunChip } from "../arcRun/ArcRunChip";
 import { ThreadUnattendedButton } from "./ThreadUnattendedButton";
@@ -98,6 +99,7 @@ export const ChatHeader = memo(function ChatHeader({
   onFindInThread,
 }: ChatHeaderProps) {
   const gt = useGT();
+  const themeKeyShown = useNextThemeKeyShown();
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
@@ -296,7 +298,8 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? "pr-10" : "pr-24",
+        // Clears the fixed top-right controls: three panel toggles, plus the theme button.
+        rightPanelOpen ? "pr-10" : themeKeyShown ? "pr-32" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >

@@ -1,0 +1,168 @@
+/*
+ * Separate space tiles (fork: sidebar-separate-spaces): icon-only Sculpted tiles in a milled
+ * tray on the machined rail. The chosen tile lifts as a card lit by its space's accent, Coding
+ * cool steel-indigo and a separate space warm peach. Vanilla UI flattens them to a segmented
+ * control.
+ */
+[data-space-switcher] {
+  --space-coding-lamp: oklch(0.55 0.17 258);
+  --space-coding-tint: oklch(0.58 0.14 258 / 0.12);
+  --space-home-lamp: oklch(0.62 0.175 44);
+  --space-home-tint: oklch(0.68 0.15 44 / 0.14);
+  --space-tray-well: oklch(0.86 0.004 250 / 0.7);
+  --space-tray-inset: oklch(0 0 0 / 0.13);
+  --space-tray-rim: oklch(0 0 0 / 0.08);
+  --space-tray-lip: oklch(1 0 0 / 0.6);
+  --space-tile-hover: oklch(1 0 0 / 0.45);
+  --space-tile-drop: oklch(0 0 0 / 0.14);
+  --space-tile-edge: oklch(0 0 0 / 0.12);
+
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--space-tray-well);
+  box-shadow:
+    inset 0 1px 2px var(--space-tray-inset),
+    inset 0 0 0 1px var(--space-tray-rim),
+    0 1px 0 var(--space-tray-lip);
+}
+
+/* Dark tiles follow the rail's metal, which a composer chassis can flip. */
+:root:is(.dark:not([data-composer-chassis="light"]), [data-composer-chassis="dark"])
+  [data-space-switcher] {
+  --space-coding-lamp: oklch(0.72 0.16 254);
+  --space-coding-tint: oklch(0.68 0.15 254 / 0.16);
+  --space-home-lamp: oklch(0.76 0.165 48);
+  --space-home-tint: oklch(0.74 0.15 48 / 0.17);
+  --space-tray-well: oklch(0.145 0.005 265 / 0.8);
+  --space-tray-inset: oklch(0 0 0 / 0.55);
+  --space-tray-rim: oklch(1 0 0 / 0.04);
+  --space-tray-lip: oklch(1 0 0 / 0.06);
+  --space-tile-hover: oklch(1 0 0 / 0.06);
+  --space-tile-drop: oklch(0 0 0 / 0.45);
+  --space-tile-edge: oklch(1 0 0 / 0.12);
+}
+
+[data-space-tile] {
+  --tile-accent: var(--space-home-lamp);
+  --tile-tint: var(--space-home-tint);
+
+  position: relative;
+  display: inline-flex;
+  width: 29px;
+  height: 24px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6.5px;
+  user-select: none;
+  color: var(--rail-ink-muted, var(--muted-foreground));
+  background: transparent;
+  transition:
+    transform 80ms ease,
+    box-shadow 120ms ease,
+    background 140ms ease,
+    color 140ms ease;
+}
+
+[data-space-tile][data-space-kind="coding"] {
+  --tile-accent: var(--space-coding-lamp);
+  --tile-tint: var(--space-coding-tint);
+}
+
+[data-space-switcher][data-compact="true"] [data-space-tile] {
+  width: 26px;
+  height: 22px;
+  border-radius: 6px;
+}
+
+[data-space-tile]:active {
+  transform: translateY(1px);
+}
+
+[data-space-tile]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+[data-space-tile]:hover:not([aria-selected="true"]) {
+  color: var(--rail-ink, var(--foreground));
+  background: var(--space-tile-hover);
+}
+
+[data-space-tile][aria-selected="true"] {
+  color: var(--tile-accent);
+  background:
+    linear-gradient(var(--tile-tint), var(--tile-tint)), var(--rail-card, var(--background));
+  box-shadow:
+    inset 0 1px 0 var(--rail-card-catch, oklch(1 0 0 / 0.5)),
+    0 0 0 1px color-mix(in oklch, var(--tile-accent) 40%, var(--space-tile-edge)),
+    0 1px 2px var(--space-tile-drop),
+    0 3px 6px -3px var(--space-tile-drop);
+}
+
+[data-space-tile-part="icon"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Favicons and coloured project icons stay quiet until their tile is chosen or hovered. */
+[data-space-tile]:not([aria-selected="true"]):not(:hover) [data-space-tile-part="icon"] {
+  opacity: 0.78;
+}
+
+/* A jewel lamp in the corner, lit only when an inactive space needs the user. */
+[data-space-tile-part="led"] {
+  --led: var(--warning, oklch(0.77 0.16 70));
+
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 38% 32%,
+    color-mix(in oklch, var(--led) 28%, white),
+    var(--led) 65%,
+    color-mix(in oklch, var(--led) 82%, black)
+  );
+  box-shadow:
+    0 0 0 0.5px color-mix(in oklch, var(--led) 75%, black),
+    0 0 4px color-mix(in oklch, var(--led) 70%, transparent);
+}
+
+[data-space-tile][data-space-kind="coding"] [data-space-tile-part="led"] {
+  --led: var(--info, oklch(0.62 0.19 260));
+}
+
+/* Vanilla UI: a flat segmented icon control, like the stock sidebar chrome. */
+:root[data-vanilla-ui="true"] [data-space-switcher] {
+  gap: 2px;
+  background: var(--muted);
+  box-shadow: none;
+}
+
+:root[data-vanilla-ui="true"] [data-space-tile] {
+  color: var(--muted-foreground);
+}
+
+:root[data-vanilla-ui="true"] [data-space-tile]:hover:not([aria-selected="true"]) {
+  color: var(--foreground);
+  background: transparent;
+}
+
+:root[data-vanilla-ui="true"] [data-space-tile][aria-selected="true"] {
+  color: var(--foreground);
+  background: var(--background);
+  box-shadow: 0 1px 2px oklch(0 0 0 / 0.08);
+}
+
+:root[data-vanilla-ui="true"] [data-space-tile-part="led"] {
+  background: var(--led);
+  box-shadow: none;
+}

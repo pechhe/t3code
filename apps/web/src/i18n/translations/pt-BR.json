@@ -2657,6 +2657,7 @@
   "165511761be2855c": "Pesquisar projetos",
   "a46a6467883575a4": "Pesquisar projetos...",
   "fdc0e086438a3045": "Configurações do projeto {project}",
+  "603497149084b0a3": "Pesquisar em {space}",
   "d98c4fbe36dd7cd0": "Filtrar threads da caixa de entrada",
   "4c1197b422538300": "Resultados da pesquisa de threads",
   "792fd010fcd31023": "Não foi possível pesquisar nas mensagens das threads",
@@ -13821,5 +13822,27 @@
   "27d76249d09eb69f": "Guia de revisão pronto",
   "faa3bb26abb39c93": "O guia de revisão falhou",
   "b7df38b7d8792d78": "Abrir guia",
-  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão"
+  "9e91e9a77b664e4e": "Não foi possível iniciar um guia de revisão",
+  "31830222102c8f1b": "Espaço separado",
+  "eeae7a0c1e66155f": "Dá a este projeto uma aba própria na barra lateral neste dispositivo e o mantém fora de Coding e dos seletores de projeto. Na primeira vez, desativa a conclusão automática deste projeto.",
+  "c23a007caab9f65a": "A conclusão automática continua ativa em {checkouts}. Conecte-os e desative em Threads, ou deixe assim.",
+  "fd67df27d904d1dd": "Ocultar controles de Git e worktree",
+  "05f9d8c4fae7dee8": "Oculta os controles de branch, worktree e landing neste espaço. O seletor de máquina continua, e as novas threads trabalham no local.",
+  "c785d0174dac41b9": "Espaços da barra lateral",
+  "bafe2bb0cf0c94c5": "{label}, precisa de atenção",
+  "999c699cfe343562": "Coding",
+  "3f029b96e515020a": "Como posso ajudar?",
+  "b5119b6f88d42f20": [
+    "Em",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    }
+  ]
 }

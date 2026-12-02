@@ -71,6 +71,7 @@ import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
 import type { RightPanelSurface } from "~/rightPanelStore";
+import { useNextThemeKeyShown } from "./NextThemeKey";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
 import { issueEnvironment } from "~/state/issues";
@@ -1124,6 +1125,7 @@ function RightPanelTab(
 
 export function RightPanelTabs(props: RightPanelTabsProps) {
   const gt = useGT();
+  const themeKeyShown = useNextThemeKeyShown();
   const messages = useMessages();
   const focusedSurface = props.surfaces.find((surface) => surface.id === props.activeSurfaceId);
   const ownsDesktopTitleBar = isElectron && props.mode === "inline";
@@ -1487,7 +1489,11 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
       <div
         className={cn(
           "flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center gap-1 pl-2",
-          props.mode === "inline" && !props.layoutControls ? "pr-28" : "pr-3",
+          props.mode === "inline" && !props.layoutControls
+            ? themeKeyShown
+              ? "pr-36"
+              : "pr-28"
+            : "pr-3",
           ownsDesktopTitleBar && "drag-region",
           ownsDesktopTitleBar && "wco:pr-(--workspace-native-controls-inset)",
           props.mode === "inline" && props.maximized && COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS,
@@ -1682,7 +1688,10 @@ export function RightPanelTabs(props: RightPanelTabsProps) {
         {ownsDesktopTitleBar ? (
           <span
             aria-hidden
-            className="pointer-events-none fixed top-[calc(var(--workspace-controls-top)+var(--workspace-card-inset,0px))] right-[calc(var(--workspace-controls-right)+var(--workspace-card-inset,0px))] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+            className={cn(
+              "pointer-events-none fixed top-[calc(var(--workspace-controls-top)+var(--workspace-card-inset,0px))] right-[calc(var(--workspace-controls-right)+var(--workspace-card-inset,0px))] h-[var(--workspace-topbar-height)] [-webkit-app-region:no-drag]",
+              themeKeyShown ? "w-36" : "w-28",
+            )}
           />
         ) : null}
       </div>

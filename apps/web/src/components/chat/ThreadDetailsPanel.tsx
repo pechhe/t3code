@@ -51,6 +51,8 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
+import { spaceHidesGitControls } from "../sidebar/spaces/sidebarSpaces.logic";
+import { useProjectSpaceConfig } from "../sidebar/spaces/useProjectSpaceConfig";
 
 const GitActionsControl = memo(BaseGitActionsControl);
 
@@ -114,6 +116,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const serverConfig = useServerConfigs().get(props.environmentId);
+  // A separate space can hide Git, worktrees and landing; the machine picker stays.
+  const hidesGitControls = spaceHidesGitControls(useProjectSpaceConfig(project));
+  const slipJayStatus = hidesGitControls ? null : props.slipJayStatus;
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
   // A worktree thread reaches tracked repositories only through its own task folder.
   const taskFolderQuery = useEnvironmentQuery(
@@ -131,12 +136,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
   // A No project thread's folder sits inside the shared scratch root, so it must never get git.
   // Until the config and project load, a No project thread looks like any other folder.
   const offersGit =
+    !hidesGitControls &&
     props.gitCwd !== null &&
     serverConfig !== undefined &&
     project !== null &&
     !isScratchProject(project, serverConfig.scratchWorkspaceRoot);
   const branchToolbarProps = {
-    slipJayStatus: props.slipJayStatus,
+    slipJayStatus,
     showGitControls: folderIsRepo,
     environmentId: props.environmentId,
     threadId: props.threadId,
@@ -191,15 +197,14 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     >
       {(density) => {
         // Section flags follow the rows that will render, so no empty section steals the divider rule.
-        const showsBranch =
-          offersGit && (folderIsRepo || props.slipJayStatus !== null) && visible.branch;
+        const showsBranch = offersGit && (folderIsRepo || slipJayStatus !== null) && visible.branch;
         const show = {
           environment: density === "full" && visible.environment,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: showsBranch,
           // Without a branch selector, linked pull requests still need somewhere to show.
-          pullRequests: !showsBranch && visible.branch,
+          pullRequests: !hidesGitControls && !showsBranch && visible.branch,
           git:
             offersGit &&
             props.activeProjectName !== undefined &&
@@ -232,7 +237,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                         onAutoEnvironment={props.onAutoEnvironment}
                         {...branchToolbarProps}
                         // Workspace modes follow the composer's rule, not this folder's own status.
-                        showGitControls={props.offersWorkspaceModes}
+                        showGitControls={props.offersWorkspaceModes && !hidesGitControls}
                       />
                     ) : null}
 
@@ -269,7 +274,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               show.pullRequests ||
               show.git ||
               show.repositories ||
-              props.slipJayStatus !== null ? (
+              slipJayStatus !== null ? (
                 <ThreadDetailsSection
                   headingId="thread-details-version-control-heading"
                   title={gt("Version Control")}
@@ -280,11 +285,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                     {show.branch ? (
                       <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
                     ) : null}
-                    {props.slipJayStatus ? (
+                    {slipJayStatus ? (
                       <SlipJayLandControl
                         environmentId={props.environmentId}
                         threadRef={activeThreadRef}
-                        status={props.slipJayStatus}
+                        status={slipJayStatus}
                         isDraft={props.draftId !== undefined}
                         onComposerFocusRequest={props.onComposerFocusRequest}
                       />

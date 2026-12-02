@@ -664,6 +664,10 @@ type SidebarThreadRowProps = {
   showsEnvironmentMachines: boolean;
   project: EnvironmentProject | null;
   projectDisplayName: string | null;
+  /** In a separate space every row shares its project, so the chip is redundant. */
+  hideProjectChip?: boolean;
+  /** The row's project hides Git controls, so its branch stays out of the row. */
+  hideBranch?: boolean;
   providerEntryByInstanceId: ReadonlyMap<string, SidebarProviderEntry>;
   timestampFormat: TimestampFormat;
   onThreadClick: (event: ReactMouseEvent, threadRef: ScopedThreadRef) => void;
@@ -1283,19 +1287,21 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   ) : null;
   const diff = latestRunDiff(thread);
   // Only the trailing icons would remain, so the row moves them to the title line instead.
+  // A separate space with Git controls hidden keeps its rows free of branch names.
+  const rowBranch = props.hideBranch ? null : checkoutThread.branch;
   const metaLineEmpty =
-    !checkoutThread.branch &&
+    !rowBranch &&
     prBadge === null &&
     issueBadge === null &&
     diff === null &&
     runningTerminalIds.length === 0;
   const metaLine = metaLineEmpty ? null : (
     <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-secondary-label text-xs">
-      {checkoutThread.branch ? (
+      {rowBranch ? (
         <>
           <ThreadWorktreeIndicator thread={checkoutThread} />
           <span className="flex min-w-0 flex-1">
-            <MiddleTruncate value={checkoutThread.branch} showTitle={false} />
+            <MiddleTruncate value={rowBranch} showTitle={false} />
           </span>
         </>
       ) : (
@@ -1643,7 +1649,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
               {/* Left of the status slot, the pin would slide when hover swaps the
                 label for the wider row controls. */}
               {pinIndicator}
-              {props.project && props.projectDisplayName ? (
+              {props.hideProjectChip ? null : props.project && props.projectDisplayName ? (
                 <ProjectChip
                   project={props.project}
                   label={props.projectDisplayName}

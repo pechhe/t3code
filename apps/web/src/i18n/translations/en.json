@@ -2657,6 +2657,7 @@
   "165511761be2855c": "Search projects",
   "a46a6467883575a4": "Search projects...",
   "fdc0e086438a3045": "Project settings for {project}",
+  "603497149084b0a3": "Search {space}",
   "d98c4fbe36dd7cd0": "Filter inbox threads",
   "4c1197b422538300": "Thread search results",
   "792fd010fcd31023": "Couldn't search thread messages",
@@ -13830,5 +13831,27 @@
   "27d76249d09eb69f": "Review guide ready",
   "faa3bb26abb39c93": "Review guide failed",
   "b7df38b7d8792d78": "Open guide",
-  "9e91e9a77b664e4e": "Could not start a review guide"
+  "9e91e9a77b664e4e": "Could not start a review guide",
+  "31830222102c8f1b": "Separate space",
+  "eeae7a0c1e66155f": "Gives this project its own sidebar tab on this device and keeps it out of Coding and project pickers. The first time, it turns auto-settlement off for this project.",
+  "c23a007caab9f65a": "Auto-settlement is still on for {checkouts}. Connect them and turn it off under Threads, or leave it.",
+  "fd67df27d904d1dd": "Hide Git and worktree controls",
+  "05f9d8c4fae7dee8": "Tucks away branch, worktree and landing controls in this space. The machine picker stays, and new threads work in place.",
+  "c785d0174dac41b9": "Sidebar spaces",
+  "bafe2bb0cf0c94c5": "{label}, needs attention",
+  "999c699cfe343562": "Coding",
+  "3f029b96e515020a": "What can I help with?",
+  "b5119b6f88d42f20": [
+    "In",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    }
+  ]
 }

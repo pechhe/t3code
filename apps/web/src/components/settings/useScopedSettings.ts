@@ -68,7 +68,7 @@ export function useScopedSettingSource(keys: readonly (keyof ServerSettings)[]) 
   return scopedSettingsSource(targets, keys);
 }
 
-function useRunScopedPlan() {
+export function useRunScopedPlan() {
   const persistServer = useAtomCommand(serverEnvironment.updateSettings, { reportFailure: false });
   return (
     environments: Parameters<typeof writeScopedSettings>[0],
@@ -83,7 +83,7 @@ function useRunScopedPlan() {
         description: plan.unavailableReason,
       });
       onFailed?.();
-      return;
+      return undefined;
     }
     const save = {};
     const settle = (environmentId: EnvironmentId, saved?: ServerSettings) =>
@@ -99,7 +99,7 @@ function useRunScopedPlan() {
       ...writes,
       ...plan.serverWrites.map(({ environmentId, patch }) => ({ save, environmentId, patch })),
     ]);
-    void writeScopedSettings(
+    return writeScopedSettings(
       environments,
       planner,
       async (request) => {
@@ -123,8 +123,9 @@ function useRunScopedPlan() {
         return result;
       },
       persistClientSettingsPatch,
-    ).then(({ failedEnvironments, savedEnvironments, savedEnvironmentCount }) => {
-      if (failedEnvironments.length === 0) return;
+    ).then((outcome) => {
+      const { failedEnvironments, savedEnvironments, savedEnvironmentCount } = outcome;
+      if (failedEnvironments.length === 0) return outcome;
       onFailed?.();
       toastManager.add({
         type: "error",
@@ -147,6 +148,7 @@ function useRunScopedPlan() {
             : []),
         ].join("\n"),
       });
+      return outcome;
     });
   };
 }
@@ -155,12 +157,13 @@ export function useUpdateScopedSettings() {
   const { scope, environments, deviceOnly } = useSettingsScope();
   const run = useRunScopedPlan();
   /** `onFailed` runs when any target rejects or drops the patch, so a draft can fall back. */
-  return (patch: ScopedSettingsPatch, options?: { readonly onFailed?: () => void }) =>
-    run(
+  return (patch: ScopedSettingsPatch, options?: { readonly onFailed?: () => void }) => {
+    void run(
       environments,
       (current) => planScopedSettingsPatch(scope, current, patch, { deviceOnly }),
       options?.onFailed,
     );
+  };
 }
 
 /**
@@ -176,7 +179,9 @@ export function useUpdateEnvironmentScopedSettings(environmentId: EnvironmentId)
     if (context === null || context.scope.kind === "project" || context.scope.kind === "checkout") {
       return updateEnvironmentSettings(patch);
     }
-    run(context.environments, (current) => planScopedSettingsPatch(context.scope, current, patch));
+    void run(context.environments, (current) =>
+      planScopedSettingsPatch(context.scope, current, patch),
+    );
     return undefined;
   };
 }
@@ -194,7 +199,7 @@ export function useUpdateModelCompactAt(environmentId: EnvironmentId) {
       void updateEnvironmentSettings({ modelCompactAt });
       return;
     }
-    run(context.environments, (current) =>
+    void run(context.environments, (current) =>
       planScopedSettingsPatch(context.scope, current, { modelCompactAt }),
     );
   };
@@ -307,7 +312,9 @@ export function useClearScopedSettings() {
   const run = useRunScopedPlan();
   return (keys: readonly ProjectScopedServerSettingKey[]) => {
     if (context === null) return;
-    run(context.environments, (current) => planScopedSettingsClear(context.scope, current, keys));
+    void run(context.environments, (current) =>
+      planScopedSettingsClear(context.scope, current, keys),
+    );
   };
 }
 
@@ -319,7 +326,7 @@ export function useClearProjectOverrides() {
     keys: readonly ProjectScopedServerSettingKey[],
   ) => {
     if (context === null) return;
-    run(context.environments, (current) => planProjectOverridesClear(current, entries, keys));
+    void run(context.environments, (current) => planProjectOverridesClear(current, entries, keys));
   };
 }
 

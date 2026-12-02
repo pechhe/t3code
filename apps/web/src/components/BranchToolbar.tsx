@@ -877,7 +877,8 @@ export const BranchToolbar = memo(function BranchToolbar({
             onAddToMachine={onAddToMachine}
           />
         ) : null}
-        {panelSection !== "branch" && workspaceChips.length > 0 ? (
+        {/* Attachments name branches and worktrees and offer to detach them. */}
+        {showGitControls && panelSection !== "branch" && workspaceChips.length > 0 ? (
           <WorkspaceAttachmentChips
             environmentId={environmentId}
             threadId={threadId}

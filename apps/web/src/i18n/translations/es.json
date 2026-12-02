@@ -2657,6 +2657,7 @@
   "165511761be2855c": "Buscar proyectos",
   "a46a6467883575a4": "Buscar proyectos...",
   "fdc0e086438a3045": "Ajustes del proyecto {project}",
+  "603497149084b0a3": "Buscar en {space}",
   "d98c4fbe36dd7cd0": "Filtrar hilos de la bandeja",
   "4c1197b422538300": "Resultados de búsqueda de hilos",
   "792fd010fcd31023": "No se pudo buscar en los mensajes de los hilos",
@@ -13816,5 +13817,27 @@
   "27d76249d09eb69f": "Guía de revisión lista",
   "faa3bb26abb39c93": "Falló la guía de revisión",
   "b7df38b7d8792d78": "Abrir guía",
-  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión"
+  "9e91e9a77b664e4e": "No se pudo iniciar una guía de revisión",
+  "31830222102c8f1b": "Espacio separado",
+  "eeae7a0c1e66155f": "Da a este proyecto su propia pestaña en la barra lateral en este dispositivo y lo mantiene fuera de Coding y de los selectores de proyecto. La primera vez, desactiva la resolución automática para este proyecto.",
+  "c23a007caab9f65a": "La resolución automática sigue activa en {checkouts}. Conéctalos y desactívala en Hilos, o déjala así.",
+  "fd67df27d904d1dd": "Ocultar controles de Git y worktrees",
+  "05f9d8c4fae7dee8": "Oculta los controles de rama, worktree y aterrizaje en este espacio. El selector de máquina se mantiene y los hilos nuevos trabajan en el sitio.",
+  "c785d0174dac41b9": "Espacios de la barra lateral",
+  "bafe2bb0cf0c94c5": "{label}, requiere atención",
+  "999c699cfe343562": "Coding",
+  "3f029b96e515020a": "¿En qué puedo ayudarte?",
+  "b5119b6f88d42f20": [
+    "En",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    }
+  ]
 }

@@ -53,6 +53,8 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentSummaries } from "../state/presentation";
 import { environmentServerConfigsAtom } from "../state/server";
 import { resolveThreadRouteTarget } from "../threadRoutes";
+import { resolveSpaceDraftEnvMode } from "../components/sidebar/spaces/sidebarSpaces.logic";
+import { readProjectSpaceConfig } from "../components/sidebar/spaces/useProjectSpaceConfig";
 import { legacyProjectCwdPreferenceKey, useUiStateStore } from "../uiStateStore";
 import { getClientSettings, mergeEnvironmentSettings, useClientSettings } from "./useSettings";
 import { getLocalStorageItem, useLocalStorage } from "./useLocalStorage";
@@ -259,27 +261,31 @@ export function createNewThreadHandler(router: AnyRouter) {
       (automaticDefaultModelSelection === null
         ? null
         : startAtModelDefaults(automaticDefaultModelSelection));
+    const spaceConfig = readProjectSpaceConfig(project);
     const envModeFor = (projectFile: T3ProjectFile | null): DraftThreadEnvMode =>
-      resolveNewThreadEnvMode({
-        projectSettings: resolveProjectSettings(
-          targetServerSettings,
-          project?.id ?? null,
-          project,
-          projectFile,
-        ),
-        workspaceRoot: project?.workspaceRoot ?? null,
-        newProjectsRoot: environmentServerConfigs.get(projectRef.environmentId)?.newProjectsRoot,
-        projectHasThreads:
-          readThreadShells().some(
-            (thread) =>
-              thread.environmentId === projectRef.environmentId &&
-              thread.projectId === projectRef.projectId,
-          ) ||
-          readUnloadedThreadCount(
-            [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
-            [],
-          ) > 0,
-      });
+      resolveSpaceDraftEnvMode(
+        spaceConfig,
+        resolveNewThreadEnvMode({
+          projectSettings: resolveProjectSettings(
+            targetServerSettings,
+            project?.id ?? null,
+            project,
+            projectFile,
+          ),
+          workspaceRoot: project?.workspaceRoot ?? null,
+          newProjectsRoot: environmentServerConfigs.get(projectRef.environmentId)?.newProjectsRoot,
+          projectHasThreads:
+            readThreadShells().some(
+              (thread) =>
+                thread.environmentId === projectRef.environmentId &&
+                thread.projectId === projectRef.projectId,
+            ) ||
+            readUnloadedThreadCount(
+              [{ environmentId: projectRef.environmentId, id: projectRef.projectId }],
+              [],
+            ) > 0,
+        }),
+      );
     const startFromOriginFor = (envMode: DraftThreadEnvMode) =>
       resolveNewDraftStartFromOrigin({
         envMode,

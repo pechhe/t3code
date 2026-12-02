@@ -2,9 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
 import { visibilityParentKey } from "@t3tools/client-runtime/state/threads";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { T } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -16,6 +16,9 @@ import { SidebarInset } from "./ui/sidebar";
 import { SnapShotOverlayFrame } from "./snapShot/SnapShotOverlay";
 import { isSnapShotOverlaySurface } from "../lib/appSurface";
 import { useComposerDraftStore } from "../composerDraftStore";
+import { createNewThreadHandler } from "../hooks/useHandleNewThread";
+import { resolveMissingThreadFallback } from "./sidebar/spaces/sidebarSpaces.logic";
+import { openMissingThreadSpace } from "./sidebar/spaces/useSidebarSpaces";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
 import {
   useEnvironmentThreadRefs,
@@ -65,6 +68,7 @@ export function ThreadRouteView({
   background?: boolean;
 }) {
   const navigate = useNavigate();
+  const router = useRouter();
   // The SnapShot overlay has no home page; its start route opens a fresh chat.
   const homePath = isSnapShotOverlaySurface ? "/snap-shot" : "/";
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -160,7 +164,13 @@ export function ThreadRouteView({
     if (renderState === "missing") {
       const { clearPendingFileDropsForThread } = useSidebarPendingFileDropStore.getState();
       clearPendingFileDropsForThread(target.threadRef);
-      if (environmentHasAnyThreads && !background) {
+      const fallback = resolveMissingThreadFallback({ background, environmentHasAnyThreads });
+      // Fork (sidebar-separate-spaces): a separate space's missing thread opens a fresh draft there.
+      const startSpaceDraft = fallback.launchesSpaceDraft
+        ? (projectRef: ScopedProjectRef) =>
+            createNewThreadHandler(router)(projectRef, { replace: true })
+        : null;
+      if (!openMissingThreadSpace(target.threadRef, startSpaceDraft) && fallback.goesHome) {
         void navigate({ to: homePath, replace: true });
       }
     }
@@ -171,6 +181,7 @@ export function ThreadRouteView({
     homePath,
     navigate,
     renderState,
+    router,
     target,
   ]);
 

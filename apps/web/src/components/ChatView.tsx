@@ -348,6 +348,10 @@ import {
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { SpaceDraftHeadline } from "./sidebar/spaces/SpaceDraftHeadline";
+import { useNextThemeKeyShown } from "./NextThemeKey";
+import { spaceHidesGitControls } from "./sidebar/spaces/sidebarSpaces.logic";
+import { useProjectSpaceConfig } from "./sidebar/spaces/useProjectSpaceConfig";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import {
   BranchRestoreConfirmHost,
@@ -1279,6 +1283,7 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelMaximized =
     !embedded && canMaximizeRightPanel && rightPanelState.maximized === true;
   const inlineRightPanelOwnsTitleBar = rightPanelOpen && !shouldUsePlanSidebarSheet;
+  const themeKeyShown = useNextThemeKeyShown();
   const [threadPanelPopoverHandle] = useState(PopoverCreateHandle);
   const [chatCanvasStore] = useState(createChatCanvasStore);
 
@@ -2022,8 +2027,9 @@ export default function ChatView(props: ChatViewProps) {
   const slipJayCheckout = useAtomValue(
     gitStatusAtom === null ? NO_CHAT_SLIPJAY_CHECKOUT_ATOM : chatSlipJayCheckoutAtom(gitStatusAtom),
   );
+  const activeSpaceConfig = useProjectSpaceConfig(activeProject);
   const slipJayStatus =
-    slipJayCheckout === null || gitStatusCwd === null
+    slipJayCheckout === null || gitStatusCwd === null || spaceHidesGitControls(activeSpaceConfig)
       ? null
       : { ...slipJayCheckout, cwd: gitStatusCwd };
   // The project's SlipJay-ness and the Git warning describe its primary checkout, not an
@@ -3931,7 +3937,10 @@ export default function ChatView(props: ChatViewProps) {
             {isElectron && rightPanelControlsAtRoot ? (
               <span
                 aria-hidden
-                className="pointer-events-none fixed top-[calc(var(--workspace-controls-top)+var(--workspace-card-inset,0px))] right-[calc(var(--workspace-controls-right)+var(--workspace-card-inset,0px))] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                className={cn(
+                  "pointer-events-none fixed top-[calc(var(--workspace-controls-top)+var(--workspace-card-inset,0px))] right-[calc(var(--workspace-controls-right)+var(--workspace-card-inset,0px))] h-[var(--workspace-topbar-height)] [-webkit-app-region:no-drag]",
+                  themeKeyShown ? "w-36" : "w-28",
+                )}
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
@@ -4220,11 +4229,15 @@ export default function ChatView(props: ChatViewProps) {
                             : undefined
                         }
                       >
-                        <DraftHeroHeadline
-                          draftId={draftId}
-                          activeProjectRef={activeProjectRef}
-                          activeProjectTitle={activeProject?.title ?? null}
-                        />
+                        {activeSpaceConfig && activeProject ? (
+                          <SpaceDraftHeadline projectTitle={activeProject.title} />
+                        ) : (
+                          <DraftHeroHeadline
+                            draftId={draftId}
+                            activeProjectRef={activeProjectRef}
+                            activeProjectTitle={activeProject?.title ?? null}
+                          />
+                        )}
                       </div>
                     </div>
                   ) : null}

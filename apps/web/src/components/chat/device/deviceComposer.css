@@ -43,8 +43,8 @@
   --metal-dye-eff: oklch(from var(--metal-dye) var(--metal-dye-l) min(c, 0.07) h);
 }
 
-/* The shell, docked strips and the sidebar's theme key share the device palette. */
-:is([data-slot="composer-shell"]:has(.composer-device), .app-device-key) {
+/* The shell and docked strips share the device palette. */
+[data-slot="composer-shell"]:has(.composer-device) {
   --crt-metal-top: oklch(0.985 0.002 250);
   --crt-metal: oklch(0.9 0.003 250);
   --crt-metal-bottom: oklch(0.79 0.003 250);
@@ -162,7 +162,7 @@
 }
 
 :root:is(.dark:not([data-composer-chassis="light"]), [data-composer-chassis="dark"])
-  :is([data-slot="composer-shell"]:has(.composer-device), .app-device-key) {
+  [data-slot="composer-shell"]:has(.composer-device) {
   --crt-metal-top: oklch(0.235 0.004 265);
   --crt-metal: oklch(0.17 0.004 265);
   --crt-metal-bottom: oklch(0.115 0.004 265);
@@ -1907,17 +1907,4 @@
   box-shadow: inset 0 1px 2px oklch(0 0 0 / 0.4);
   outline: none;
   cursor: text;
-}
-
-/* The sidebar header's theme key: a smaller cap that sits on the title's centre line. */
-.app-device-key .device-key {
-  width: 30px;
-  height: 19px;
-  margin-bottom: 0;
-  border-radius: 4px;
-}
-.app-device-key .device-key svg {
-  width: 13px;
-  height: 13px;
-  stroke-width: 2.25;
 }

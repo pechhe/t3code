@@ -2657,6 +2657,7 @@
   "165511761be2855c": "Rechercher des projets",
   "a46a6467883575a4": "Rechercher des projets...",
   "fdc0e086438a3045": "Paramètres du projet {project}",
+  "603497149084b0a3": "Rechercher dans {space}",
   "d98c4fbe36dd7cd0": "Filtrer les fils de la boîte de réception",
   "4c1197b422538300": "Résultats de la recherche de fils",
   "792fd010fcd31023": "Impossible de rechercher dans les messages des fils",
@@ -13821,5 +13822,27 @@
   "27d76249d09eb69f": "Guide de revue prêt",
   "faa3bb26abb39c93": "Échec du guide de revue",
   "b7df38b7d8792d78": "Ouvrir le guide",
-  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue"
+  "9e91e9a77b664e4e": "Impossible de démarrer un guide de revue",
+  "31830222102c8f1b": "Espace séparé",
+  "eeae7a0c1e66155f": "Donne à ce projet son propre onglet dans la barre latérale sur cet appareil et le tient à l’écart de Coding et des sélecteurs de projet. La première fois, désactive la clôture automatique pour ce projet.",
+  "c23a007caab9f65a": "La clôture automatique est toujours active sur {checkouts}. Connectez-les et désactivez-la dans Conversations, ou laissez-la.",
+  "fd67df27d904d1dd": "Masquer les contrôles Git et worktree",
+  "05f9d8c4fae7dee8": "Masque les contrôles de branche, de worktree et d’atterrissage dans cet espace. Le sélecteur de machine reste, et les nouveaux fils travaillent sur place.",
+  "c785d0174dac41b9": "Espaces de la barre latérale",
+  "bafe2bb0cf0c94c5": "{label}, requiert votre attention",
+  "999c699cfe343562": "Coding",
+  "3f029b96e515020a": "Comment puis-je vous aider ?",
+  "b5119b6f88d42f20": [
+    "Dans",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    }
+  ]
 }

@@ -57,6 +57,7 @@ import { ProjectActionsSettings } from "./ProjectActionsSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
 import { SlipJayPolicySettings } from "./SlipJayPolicySettings";
 import { ProjectThemeSetting } from "./ProjectThemeSetting";
+import { ProjectSpaceSetting } from "../sidebar/spaces/ProjectSpaceSetting";
 import { ProjectRepositoriesSettings } from "./ProjectRepositoriesSettings";
 import { ProjectWorktreeLayoutSettings } from "./ProjectWorktreeLayoutSettings";
 import {
@@ -731,6 +732,11 @@ function ProjectDetail({
                   />
                 }
               />
+            </>
+          ) : null}
+          <ProjectSpaceSetting group={group} members={allMembers} />
+          {canOrganize ? (
+            <>
               <SettingsRow
                 title={gt("Archive")}
                 description={

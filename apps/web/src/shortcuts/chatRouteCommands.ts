@@ -11,6 +11,7 @@ import { dispatchPreviewAction, type PreviewAction } from "../components/preview
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { isBrowserSurfaceFocused } from "../lib/previewFocus";
 import { shouldCreateNewThreadInCurrentProject } from "../components/Sidebar.logic";
+import { readNewThreadSpaceLaunch } from "../components/sidebar/spaces/useSidebarSpaces";
 import {
   createNewThreadHandler,
   readLastUsedProjectKey,
@@ -117,10 +118,24 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
     event.stopPropagation();
   };
 
+  // One launch rule with the sidebar's New thread: a separate space starts in its own project.
+  const readSpaceLaunch = () => {
+    const context = readThreadContext();
+    const launch = readNewThreadSpaceLaunch(readProjectGroups(), context);
+    return { launch, context: launch?.kind === "coding" ? launch.context : context };
+  };
   const startNewLocal: CommandHandler = (event) => {
     claim(event);
+    const { launch, context } = readSpaceLaunch();
+    if (launch?.kind === "space") {
+      void handleNewThread(launch.projectRef);
+      return;
+    }
     // With no current or open project, such as when every project is archived, pick one.
-    void startNewThreadFromContext(readThreadContext()).then((started) => {
+    void startNewThreadFromContext({
+      ...context,
+      activeThread: context.activeThread ?? undefined,
+    }).then((started) => {
       if (!started) openCommandPalette({ open: "new-thread-in" });
     });
   };
@@ -155,13 +170,10 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
         void scratch.startScratchThread(environmentId);
       },
       "chat.new": (event) => {
-        const groups = readProjectGroups();
+        const { launch } = readSpaceLaunch();
         if (
-          !shouldCreateNewThreadInCurrentProject(
-            false,
-            groups.filter((group) => !group.archived).length,
-            groups.length,
-          )
+          launch?.kind === "coding" &&
+          !shouldCreateNewThreadInCurrentProject(false, launch.openGroupCount, launch.groupCount)
         ) {
           claim(event);
           openCommandPalette({ open: "new-thread-in" });

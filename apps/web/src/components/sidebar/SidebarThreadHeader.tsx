@@ -21,6 +21,8 @@ export interface SidebarThreadHeaderProps {
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
   showNewThreadInProjectHint: boolean;
+  /** Names the separate space being searched; plain "Search" in Coding. */
+  searchPlaceholder?: string | undefined;
   searchInputRef: RefObject<HTMLInputElement | null>;
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
@@ -39,6 +41,7 @@ export function SidebarThreadHeader({
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
   showNewThreadInProjectHint,
+  searchPlaceholder,
   searchInputRef,
   searchQuery,
   onSearchQueryChange,
@@ -67,7 +70,7 @@ export function SidebarThreadHeader({
           value={searchQuery}
           onChange={(event) => onSearchQueryChange(event.currentTarget.value)}
           onKeyDown={onSearchKeyDown}
-          placeholder={gt("Search", { $context: "search field placeholder" })}
+          placeholder={searchPlaceholder ?? gt("Search", { $context: "search field placeholder" })}
           aria-label={gt("Search threads")}
           role="combobox"
           aria-autocomplete="list"

@@ -2657,6 +2657,7 @@
   "165511761be2855c": "Projekte durchsuchen",
   "a46a6467883575a4": "Projekte durchsuchen...",
   "fdc0e086438a3045": "Projekteinstellungen für {project}",
+  "603497149084b0a3": "{space} durchsuchen",
   "d98c4fbe36dd7cd0": "Posteingang-Threads filtern",
   "4c1197b422538300": "Suchergebnisse für Threads",
   "792fd010fcd31023": "Thread-Nachrichten konnten nicht durchsucht werden",
@@ -13820,5 +13821,27 @@
   "27d76249d09eb69f": "Review-Leitfaden bereit",
   "faa3bb26abb39c93": "Review-Leitfaden fehlgeschlagen",
   "b7df38b7d8792d78": "Leitfaden öffnen",
-  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden"
+  "9e91e9a77b664e4e": "Review-Leitfaden konnte nicht gestartet werden",
+  "31830222102c8f1b": "Eigener Bereich",
+  "eeae7a0c1e66155f": "Gibt diesem Projekt auf diesem Gerät einen eigenen Seitenleisten-Tab und hält es aus Coding und Projektauswahlen heraus. Beim ersten Mal schaltet es das automatische Erledigen für dieses Projekt aus.",
+  "c23a007caab9f65a": "Automatisches Erledigen ist noch aktiv für {checkouts}. Verbinde sie und schalte es unter Threads aus, oder lass es so.",
+  "fd67df27d904d1dd": "Git- und Worktree-Steuerung ausblenden",
+  "05f9d8c4fae7dee8": "Blendet Branch-, Worktree- und Landing-Steuerung in diesem Bereich aus. Die Rechnerauswahl bleibt, und neue Threads arbeiten direkt im Ordner.",
+  "c785d0174dac41b9": "Seitenleisten-Bereiche",
+  "bafe2bb0cf0c94c5": "{label}, braucht Aufmerksamkeit",
+  "999c699cfe343562": "Coding",
+  "3f029b96e515020a": "Wobei kann ich helfen?",
+  "b5119b6f88d42f20": [
+    "In",
+    " ",
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    }
+  ]
 }

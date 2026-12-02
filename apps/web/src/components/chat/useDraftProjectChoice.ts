@@ -33,6 +33,7 @@ import {
 import { readThreadShell, useProjects, useThreadShells } from "~/state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { sortLogicalProjectsByRecentUse } from "../Sidebar.logic";
+import { useSeparateSpaceKeys } from "../sidebar/spaces/useProjectSpaceConfig";
 
 /**
  * The projects a new chat can start in, in the order they were last used, and the ways to
@@ -69,6 +70,8 @@ export function useDraftProjectChoice({
     ))();
   // The 30-day window is measured from when the screen opened, so the order holds still.
   const [openedAt] = useState(() => Date.now());
+  // A separate space's project starts from its own tab, so Coding never offers it.
+  const separateSpaceKeys = useSeparateSpaceKeys();
   const projectGroups = (() =>
     sortLogicalProjectsByRecentUse(
       buildSidebarProjectSnapshots({
@@ -76,7 +79,7 @@ export function useDraftProjectChoice({
         settings: projectGroupingSettings,
         primaryEnvironmentId,
         resolveEnvironmentLabel: (environmentId) => environmentLabelById.get(environmentId) ?? null,
-      }),
+      }).filter((group) => !separateSpaceKeys.has(group.projectKey)),
       threads,
       openedAt,
     ))();
