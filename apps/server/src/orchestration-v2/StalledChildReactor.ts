@@ -170,7 +170,16 @@ const make = Effect.gen(function* () {
           WHERE run.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
         ) OR EXISTS (
           SELECT 1 FROM descendants d JOIN orchestration_v2_effect_outbox effect ON effect.thread_id = d.id
-          WHERE effect.effect_type = 'delegated-task.recover' AND effect.status IN ('pending', 'running')
+          WHERE effect.effect_type IN (
+            'delegated-task.recover',
+            'provider-runtime.continue',
+            'delegated-tasks.resume'
+          ) AND effect.status IN ('pending', 'running')
+        ) OR EXISTS (
+          SELECT 1 FROM orchestration_v2_effect_outbox effect
+          WHERE effect.thread_id = ${threadId}
+            AND effect.effect_type IN ('provider-runtime.continue', 'delegated-tasks.resume')
+            AND effect.status IN ('pending', 'running')
         ) AS busy`;
       if (busy[0]?.busy === 1) continue;
       const projection = yield* projections.getThreadRecords(threadId, [

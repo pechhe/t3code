@@ -3527,6 +3527,172 @@ it.layer(layerTest)("parked waits", (it) => {
       }),
   );
 
+  it.effect(
+    "does not mark a parent stalled while a child or parent restart continuation is pending",
+    () =>
+      Effect.gen(function* () {
+        const engine = yield* Orchestrator.OrchestratorV2;
+        const sink = yield* EventSink.EventSinkV2;
+        const sql = yield* SqlClient.SqlClient;
+        const reactor = yield* Effect.service(StalledChildReactor.StalledChildReactor).pipe(
+          Effect.provide(StalledChildReactor.layer.pipe(Layer.provide(ProjectionStore.layer))),
+        );
+        const parent = yield* createThread("restart-continuation-parent");
+        const child = yield* createThread("restart-continuation-child", "Reviewer");
+        const started = yield* DateTime.now;
+        const parentRun = {
+          ...run(parent, 1, "completed"),
+          requestedAt: started,
+          startedAt: started,
+          completedAt: started,
+        };
+        const childRun = {
+          ...run(child, 1, "cancelled"),
+          requestedAt: started,
+          startedAt: started,
+          completedAt: started,
+        };
+        const parentRunId = parentRun.id;
+        const childRunId = childRun.id;
+        yield* sink.write({
+          commandId: CommandId.make("command:restart-continuation-runs"),
+          events: [
+            {
+              id: EventId.make("event:restart-continuation-parent-run"),
+              type: "run.updated",
+              threadId: parent,
+              runId: parentRunId,
+              nodeId: rootNodeId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: started,
+              payload: parentRun,
+            },
+            {
+              id: EventId.make("event:restart-continuation-child-run"),
+              type: "run.updated",
+              threadId: child,
+              runId: childRunId,
+              nodeId: rootNodeId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: started,
+              payload: childRun,
+            },
+          ],
+        });
+        const nodeId = NodeId.make("node:restart-continuation-child");
+        yield* sink.writeWithEffects({
+          commandId: CommandId.make("command:restart-continuation-child-setup"),
+          events: [
+            {
+              id: EventId.make("event:restart-continuation-child-subagent"),
+              type: "subagent.updated",
+              threadId: parent,
+              providerInstanceId: modelSelection.instanceId,
+              driver,
+              occurredAt: started,
+              payload: {
+                id: nodeId,
+                threadId: parent,
+                runId: parentRunId,
+                parentNodeId: rootNodeId,
+                origin: "app_owned",
+                createdBy: "agent",
+                driver,
+                providerInstanceId: modelSelection.instanceId,
+                providerThreadId: null,
+                childThreadId: child,
+                nativeTaskRef: null,
+                prompt: "Review",
+                title: "Reviewer",
+                model: null,
+                status: "running",
+                result: null,
+                startedAt: started,
+                completedAt: null,
+                updatedAt: started,
+              },
+            },
+            {
+              id: EventId.make("event:restart-continuation-child-roster"),
+              type: "provider-thread.updated",
+              threadId: parent,
+              driver,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: started,
+              payload: {
+                id: ProviderThreadId.make("provider-thread:restart-continuation-parent"),
+                driver,
+                providerInstanceId: modelSelection.instanceId,
+                providerSessionId: null,
+                appThreadId: parent,
+                ownerNodeId: null,
+                nativeThreadRef: null,
+                nativeConversationHeadRef: null,
+                status: "active",
+                firstRunOrdinal: 1,
+                lastRunOrdinal: 1,
+                handoffIds: [],
+                forkedFrom: null,
+                createdAt: started,
+                updatedAt: started,
+                pendingBackgroundTasks: [
+                  { kind: "subagent", taskId: nodeId, childThreadId: child },
+                ],
+              },
+            },
+          ],
+          effects: [
+            {
+              id: `effect:restart-continuation:${childRunId}`,
+              commandId: CommandId.make(`command:restart-prepare:${childRunId}`),
+              threadId: child,
+              request: {
+                type: "provider-runtime.continue",
+                sourceRunId: childRunId,
+                processLossCount: 0,
+              },
+            },
+          ],
+        });
+
+        // A server restart sweeps immediately while provider-runtime.continue is still pending.
+        yield* TestClock.adjust("5 minutes");
+        yield* reactor.sweep;
+        assert.equal((yield* engine.getThreadShell(parent))?.standing?.state, "working");
+
+        // If the continuation settles without starting a new run, the orphaned child still surfaces.
+        yield* sql`
+          UPDATE orchestration_v2_effect_outbox
+          SET status = 'failed'
+          WHERE effect_id = ${`effect:restart-continuation:${childRunId}`}
+        `;
+        yield* reactor.sweep;
+        const stalled = (yield* engine.getThreadShell(parent))?.standing;
+        assert.equal(stalled?.state, "stalled");
+        assert.equal(stalled?.stalled?.childThreadId, child);
+
+        // A pending continuation on the parent itself also holds off a completion stall.
+        yield* sink.writeWithEffects({
+          commandId: CommandId.make("command:restart-continuation-parent-setup"),
+          events: [],
+          effects: [
+            {
+              id: `effect:restart-continuation:${parentRunId}`,
+              commandId: CommandId.make(`command:restart-prepare:${parentRunId}`),
+              threadId: parent,
+              request: {
+                type: "provider-runtime.continue",
+                sourceRunId: parentRunId,
+                processLossCount: 0,
+              },
+            },
+          ],
+        });
+        yield* reactor.sweep;
+        assert.equal((yield* engine.getThreadShell(parent))?.standing?.state, "working");
+      }),
+  );
+
   it.effect("a waiting thread holds no background work and wakes on its thread target", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
