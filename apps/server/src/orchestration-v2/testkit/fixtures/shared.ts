@@ -374,7 +374,7 @@ export const OPENCODE2_MODEL_SELECTION = {
 
 export const PI_MODEL_SELECTION = {
   instanceId: ProviderInstanceId.make("pi"),
-  model: "openrouter/deepseek/deepseek-v4-flash",
+  model: "openai-codex/gpt-6-luna",
 } satisfies ModelSelection;
 
 export const ACP_REGISTRY_MODEL_SELECTION = {

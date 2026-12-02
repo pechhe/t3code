@@ -35,7 +35,7 @@ import {
 const HERMETIC_LAUNCH_ARGS =
   "--no-extensions --no-skills --no-prompt-templates --no-context-files --approve";
 // Pi excludes ~20k recent tokens from compaction; lower the budget for this short fixture.
-const WORKSPACE_PI_SETTINGS = { compaction: { keepRecentTokens: 50 } };
+const WORKSPACE_PI_SETTINGS = { compaction: { keepRecentTokens: 30 } };
 const CLOCK_TICK = Duration.millis(20);
 
 function readArgValue(name: string): string | undefined {
@@ -57,6 +57,7 @@ const piBinary = process.env.T3_PI_BIN ?? "pi";
 const [modelProvider, ...modelId] = variant.modelSelection.model.split("/");
 const launchArgs = `--provider ${modelProvider} --model ${modelId.join("/")} ${HERMETIC_LAUNCH_ARGS}`;
 const home = process.env.HOME ?? "";
+const userAgentDir = process.env.PI_CODING_AGENT_DIR || `${home}/.pi/agent`;
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu;
 const ISO_TIMESTAMP_PATTERN = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\b/gu;
@@ -220,10 +221,13 @@ const record = Effect.gen(function* () {
     encodeJson(WORKSPACE_PI_SETTINGS),
   );
   const sessionDir = yield* fs.makeTempDirectory({ prefix: `t3-pi-record-sessions-` });
+  const agentDir = yield* fs.makeTempDirectory({ prefix: `t3-pi-record-agent-` });
+  yield* fs.symlink(path.join(userAgentDir, "auth.json"), path.join(agentDir, "auth.json"));
   yield* Effect.addFinalizer(() =>
     Effect.all([
       fs.remove(workspace, { recursive: true, force: true }),
       fs.remove(sessionDir, { recursive: true, force: true }),
+      fs.remove(agentDir, { recursive: true, force: true }),
     ]).pipe(Effect.ignore),
   );
 
@@ -238,7 +242,14 @@ const record = Effect.gen(function* () {
   const layerRecordingSpawner = Layer.effect(
     ChildProcessSpawner.ChildProcessSpawner,
     Effect.map(Effect.service(ChildProcessSpawner.ChildProcessSpawner), (live) =>
-      makePiRecordingSpawner(live, entries),
+      // The adapter sees no home directory, as in replay, so it leaves Pi's settings alone. The
+      // Pi process gets the real home and an agent directory holding only the user's auth.
+      makePiRecordingSpawner(
+        ChildProcessSpawner.make((command) =>
+          live.spawn(ChildProcess.setEnv(command, { HOME: home, PI_CODING_AGENT_DIR: agentDir })),
+        ),
+        entries,
+      ),
     ),
   ).pipe(Layer.provide(NodeServices.layer));
 
@@ -272,6 +283,8 @@ const record = Effect.gen(function* () {
             binaryPath: piBinary,
             launchArgs,
             environment: [
+              { name: "HOME", value: "", sensitive: false },
+              { name: "PI_CODING_AGENT_DIR", value: "", sensitive: false },
               { name: "PI_CODING_AGENT_SESSION_DIR", value: sessionDir, sensitive: false },
               { name: "PI_SKIP_VERSION_CHECK", value: "1", sensitive: false },
             ],

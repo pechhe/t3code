@@ -40,7 +40,8 @@ export function assertPiThreadRollbackOutput(
   const projection = projectionFor(result, transcript.scenario);
   assertSemanticProjectionIntegrity(projection);
   assertRunOrdinals(projection, [1, 2, 3]);
-  const turn = ["user_message", "reasoning", "assistant_message", "checkpoint"] as const;
+  // Codex Luna streams no thinking for these prompts, so a turn has no reasoning item.
+  const turn = ["user_message", "assistant_message", "checkpoint"] as const;
   assertTurnItemTypeSequence(projection, [...turn, ...turn, ...turn]);
   assertVisibleTurnItemTypeSequence(projection, [...turn, ...turn]);
   assertUserMessagesInclude(projection, [

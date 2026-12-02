@@ -46,12 +46,17 @@ export function assertPiSettledTokenUsage(
     ) {
       const contextUsage = field(field(entry.frame, "data"), "contextUsage");
       const count = (key: string) => Number(field(messageUsage, key));
+      // Codex streams zero usage until the message ends, so there is no breakdown to settle on.
       expected.push({
         usedTokens: field(contextUsage, "tokens"),
         maxTokens: field(contextUsage, "contextWindow"),
-        inputTokens: count("input") + count("cacheRead") + count("cacheWrite"),
-        cachedInputTokens: count("cacheRead"),
-        outputTokens: count("output"),
+        ...(messageUsage === undefined
+          ? {}
+          : {
+              inputTokens: count("input") + count("cacheRead") + count("cacheWrite"),
+              cachedInputTokens: count("cacheRead"),
+              outputTokens: count("output"),
+            }),
       });
     }
   }
@@ -79,7 +84,12 @@ export function assertPiSimpleOutput(
     );
     return field(update, "type") === "thinking_end" ? [field(update, "content")] : [];
   });
-  assert.lengthOf(recordedThinking, 1, "the recording must stream one thinking block");
+  // Codex Luna does not think about this prompt, so the recording may hold no thinking block.
+  assert.isAtMost(
+    recordedThinking.length,
+    1,
+    "the recording must stream at most one thinking block",
+  );
   assert.deepEqual(
     projection.turnItems.flatMap((item) => (item.type === "reasoning" ? [item.text] : [])),
     recordedThinking,

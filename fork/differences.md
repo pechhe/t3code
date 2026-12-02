@@ -2052,3 +2052,13 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Proof:** `sidebarSpaces.logic.test.ts`, `sidebarSpacesStore.logic.test.ts`, `applySettlementDefaults.logic.test.ts`, `ThreadSearch.spaces.test.ts` (scoped message hits), `threadSearch.spaces.test.ts` (client forwarding); integrated browser pass.
 - **Upstream:** no equivalent.
 - **Retire when:** upstream ships per-project sidebar spaces.
+
+### pi-replay-fixtures-luna
+
+- **Kind:** deliberate behaviour change (test-only)
+- **Why:** This machine has no OpenRouter key, so upstream's Pi replay fixtures (recorded with `openrouter/deepseek/deepseek-v4-flash`) cannot be re-recorded here; the fork records them with the Codex subscription instead.
+- **Requirements:** `PI_MODEL_SELECTION` is `openai-codex/gpt-6-luna`, and every `pi_transcript.ndjson` is recorded live by `apps/server/scripts/record-pi-rpc-replay-fixture.ts`. The recorder gives Pi an agent directory holding only the user's `auth.json`, so global Pi settings never reach a recording. Luna streams zero usage until a message ends and no thinking for these prompts, so the Pi output assertions in `simple/` and `thread_rollback/` accept a recording without a thinking block or a streamed token breakdown. `keepRecentTokens` is 30 so Luna's short replies still compact.
+- **Integration points:** `testkit/fixtures/shared.ts`, the Pi `pi_transcript.ndjson` files, `simple/pi_output.ts`, `thread_rollback/pi_output.ts`, the recorder script.
+- **Proof:** `PiReplayFixtures.integration.test.ts`.
+- **Upstream:** upstream's fixtures use DeepSeek via OpenRouter. On a merge conflict in these files, take upstream's change, then re-run the recorder for each Pi scenario (`vp exec node scripts/record-pi-rpc-replay-fixture.ts --scenario <name>`) and re-apply the Luna model and assertion tolerances if the merge reverted them.
+- **Retire when:** upstream records its Pi fixtures with a model that streams thinking and usage the way these assertions expect, or the fork has an OpenRouter key.
