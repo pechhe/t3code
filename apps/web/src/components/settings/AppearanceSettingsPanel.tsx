@@ -112,6 +112,22 @@ export function AppearanceSettingsPanel() {
 
   return (
     <SettingsPageContainer>
+      <SettingsSection id="appearance-vanilla" title={gt("Vanilla T3 Code UI")} hideTitle>
+        <SettingsRow
+          {...searchableSetting("vanilla-ui")}
+          description={gt(
+            "Use upstream T3 Code's default look: the stock Light and Dark palette, the standard composer, a flat sidebar, and no interface sounds or send motion. Your T3 Peach themes, fonts and interface feel are kept and come back when you turn this off. Light, Dark and System still apply.",
+          )}
+          control={
+            <Switch
+              checked={settings.vanillaUi}
+              onCheckedChange={(checked) => updateSettings({ vanillaUi: Boolean(checked) })}
+              aria-label={gt("Vanilla T3 Code UI")}
+            />
+          }
+        />
+      </SettingsSection>
+
       <SettingsSection id="appearance" title={gt("Colors & themes")} variant="plain" hideTitle>
         <ThemeModeSetting />
         <div id={searchableSetting("theme").id}>

@@ -72,6 +72,14 @@ export const AWAY_SCHEDULE_SETTINGS_SEARCH_ITEMS = [
 
 export const APPEARANCE_FEEL_SETTINGS_SEARCH_ITEMS = [
   {
+    id: "vanilla-ui",
+    title: msg("Vanilla T3 Code UI"),
+    to: "/settings/appearance",
+    searchTerms: [
+      "vanilla stock upstream default ui t3 code t3 peach custom ui classic original plain theme composer sidebar",
+    ],
+  },
+  {
     id: "interface-sounds",
     title: msg("Interface sounds"),
     to: "/settings/appearance",

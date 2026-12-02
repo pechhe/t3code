@@ -19,6 +19,11 @@ describe("shouldUseDeviceComposer", () => {
     expect(shouldUseDeviceComposer({ ...wide, isMobileViewport: true })).toBe(false);
     expect(shouldUseDeviceComposer({ ...wide, embedded: true, composerWidth: null })).toBe(false);
   });
+  it("never uses the device in Vanilla T3 Code UI", () => {
+    expect(shouldUseDeviceComposer({ ...wide, vanillaUi: true })).toBe(false);
+    expect(shouldUseDeviceComposer({ ...wide, composerWidth: null, vanillaUi: true })).toBe(false);
+    expect(shouldUseDeviceComposer({ ...wide, vanillaUi: false })).toBe(true);
+  });
   it("drops the device below the minimum width", () => {
     expect(
       shouldUseDeviceComposer({ ...wide, composerWidth: DEVICE_COMPOSER_MIN_WIDTH_PX - 1 }),

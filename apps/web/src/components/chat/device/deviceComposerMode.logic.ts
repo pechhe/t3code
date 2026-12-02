@@ -6,8 +6,9 @@ export function shouldUseDeviceComposer(input: {
   embedded: boolean;
   composerWidth: number | null;
   hasEnvironmentSwitch?: boolean;
+  vanillaUi?: boolean;
 }): boolean {
-  if (input.isMobileViewport || input.embedded) return false;
+  if (input.isMobileViewport || input.embedded || input.vanillaUi) return false;
   if (input.composerWidth === null) return true;
   const minWidth = input.hasEnvironmentSwitch
     ? DEVICE_COMPOSER_MIN_WIDTH_PX + DEVICE_COMPOSER_ENVIRONMENT_SWITCH_EXTRA_PX

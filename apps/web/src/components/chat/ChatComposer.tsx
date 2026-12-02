@@ -315,7 +315,7 @@ import {
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
-import { useEnvironmentSettings } from "../../hooks/useSettings";
+import { useClientSettings, useEnvironmentSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
@@ -1286,7 +1286,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
   const [composerWidth, setComposerWidth] = useState<number | null>(null);
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
   const deviceComposer = shouldUseDeviceComposer({
+    vanillaUi,
     isMobileViewport,
     embedded: props.embedded,
     composerWidth,

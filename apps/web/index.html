@@ -826,9 +826,14 @@
         };
 
         try {
-          let storedTheme = window.localStorage.getItem("t3code:theme");
+          // Vanilla T3 Code UI paints the stock palette and keeps the appearance mode.
+          const vanillaUi = window.localStorage.getItem("t3code:vanilla-ui") === "true";
+          if (vanillaUi) document.documentElement.dataset.vanillaUi = "true";
+          else delete document.documentElement.dataset.vanillaUi;
+          let storedTheme = vanillaUi ? "system" : window.localStorage.getItem("t3code:theme");
           let rotatedTheme = false;
           try {
+            if (vanillaUi) throw null;
             const today = rotationThemeToday();
             const candidate = today === "standard" ? "system" : today;
             if (
@@ -893,7 +898,7 @@
           let halfThemeId = null;
           let halfCustomTheme = null;
           try {
-            if (rotatedTheme) throw null;
+            if (rotatedTheme || vanillaUi) throw null;
             const halvesRaw = JSON.parse(
               window.localStorage.getItem(THEME_HALVES_STORAGE_KEY) ?? "null",
             );

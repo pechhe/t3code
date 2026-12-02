@@ -1,20 +1,17 @@
 /**
- * Composer finishes: the device composer's metal and screen, chosen apart from
- * the app theme (Settings → Appearance → Composer finish). The named finishes
- * are peach-pi's saved themes, reduced to the parts the composer wears.
- *
- * A finish is applied on <html>: `data-composer-chassis` forces the silver or
- * anodized body (absent, the chassis follows the theme), and the colour
- * variables below are read by `deviceComposer.css`. Under "Match theme" the
- * theme's own device colours, if it has any, fill the same variables.
+ * Composer finishes: the device composer's metal and screen, chosen apart from the app theme.
+ * Applied on <html>: `data-composer-chassis` forces the silver or anodized body (absent, the
+ * chassis follows the theme), and the colour variables are read by `deviceComposer.css`.
  */
+import { msg } from "gt-react";
 import { useEffect } from "react";
 
+import type { MessageResolver } from "~/i18n/messages";
 import { useClientSettings } from "~/hooks/useSettings";
 
 export interface ComposerFinish {
   id: string;
-  label: string;
+  label: Parameters<MessageResolver>[0];
   /** Absent: silver in light themes, anodized black in dark ones. */
   chassis?: "light" | "dark";
   /** Pigment mixed into the metal. */
@@ -27,12 +24,12 @@ export interface ComposerFinish {
 const DEFAULT_COMPOSER_FINISH_ID = "auto";
 
 export const COMPOSER_FINISHES: ReadonlyArray<ComposerFinish> = [
-  { id: DEFAULT_COMPOSER_FINISH_ID, label: "Match theme" },
-  { id: "silver", label: "Silver", chassis: "light" },
-  { id: "anodized", label: "Anodized black", chassis: "dark" },
+  { id: DEFAULT_COMPOSER_FINISH_ID, label: msg("Match theme") },
+  { id: "silver", label: msg("Silver"), chassis: "light" },
+  { id: "anodized", label: msg("Anodized black"), chassis: "dark" },
   {
     id: "ghost",
-    label: "Ghost",
+    label: msg("Ghost"),
     chassis: "light",
     metal: "#181b18",
     screen: "#000000",
@@ -40,7 +37,7 @@ export const COMPOSER_FINISHES: ReadonlyArray<ComposerFinish> = [
   },
   {
     id: "dawnfox",
-    label: "Dawnfox",
+    label: msg("Dawnfox"),
     chassis: "light",
     metal: "#e8e0e8",
     screen: "#f2e9f1",
@@ -48,7 +45,7 @@ export const COMPOSER_FINISHES: ReadonlyArray<ComposerFinish> = [
   },
   {
     id: "dayfox",
-    label: "Dayfox",
+    label: msg("Dayfox"),
     chassis: "light",
     metal: "#e8e8e8",
     screen: "#ebebeb",
@@ -56,7 +53,7 @@ export const COMPOSER_FINISHES: ReadonlyArray<ComposerFinish> = [
   },
   {
     id: "nord-light",
-    label: "Nord Light",
+    label: msg("Nord Light"),
     chassis: "light",
     metal: "#d8dee9",
     screen: "#e5e9f0",
@@ -92,10 +89,23 @@ function applyComposerFinish(finish: ComposerFinish): void {
   else root.style.removeProperty("--metal-tint-amount");
 }
 
+/** Vanilla T3 Code UI wears no finish; the saved choice is only unapplied. */
+function clearComposerFinish(): void {
+  const root = document.documentElement;
+  delete root.dataset.composerFinish;
+  delete root.dataset.composerChassis;
+  for (const variable of [...Object.values(FINISH_VARIABLES), "--metal-tint-amount"]) {
+    root.style.removeProperty(variable);
+  }
+}
+
 /** Keeps <html> wearing the chosen finish. Mount once, at the app root. */
 export function useComposerFinishSync(): void {
   const finishId = useClientSettings((settings) => settings.composerFinish);
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- syncs documentElement composer-finish dataset and CSS variables with client settings
   useEffect(() => {
-    applyComposerFinish(resolveComposerFinish(finishId));
-  }, [finishId]);
+    if (vanillaUi) clearComposerFinish();
+    else applyComposerFinish(resolveComposerFinish(finishId));
+  }, [finishId, vanillaUi]);
 }

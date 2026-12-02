@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { PaletteIcon } from "lucide-react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { useNextRotationTheme } from "~/hooks/useTheme";
 import { playKeyClick } from "~/lib/interfaceSounds";
 
@@ -12,8 +13,10 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./ui/tooltip";
  * Without a rotation of two or more favourites it opens Appearance, where they are chosen.
  */
 export function NextThemeKey() {
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
   const { next, cycle } = useNextRotationTheme();
   const navigate = useNavigate();
+  if (vanillaUi) return null;
   const label = next === null ? null : themeRotationLabel(next);
   const tip = label === null ? "Choose favourite themes to cycle through" : `Next theme: ${label}`;
   return (

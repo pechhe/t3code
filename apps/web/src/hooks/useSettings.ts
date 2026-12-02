@@ -426,6 +426,7 @@ function resolveEnvironmentIdentificationMode(input: {
 export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMode {
   const settingsHydrated = useClientSettingsHydrated();
   const mode = useClientSettings((settings) => settings.environmentIdentificationMode);
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
   const { activeTheme } = useTheme();
   const previewSidebarArtwork = useSyncExternalStore(
     subscribeToThemePreview,
@@ -440,7 +441,7 @@ export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMod
     paletteThemeAllowsArtwork: previewSidebarArtwork ?? themeAllowsSidebarArtwork(activeTheme),
   });
   // The fork's machined rail replaces the stage artwork; a saved "artwork" shows the pill.
-  return resolved === "artwork" ? "pill" : resolved;
+  return resolved === "artwork" && !vanillaUi ? "pill" : resolved;
 }
 
 export async function prepareModelPreferencesPatch(

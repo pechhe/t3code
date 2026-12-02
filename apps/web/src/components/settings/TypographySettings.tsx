@@ -15,7 +15,7 @@ import {
   MIN_TERMINAL_FONT_SIZE,
 } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { isMacPlatform } from "../../lib/utils";
@@ -602,6 +602,7 @@ function SendMotionRow() {
 
 function ComposerFinishRow() {
   const gt = useGT();
+  const m = useMessages();
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -628,12 +629,12 @@ function ComposerFinishRow() {
           }}
         >
           <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Composer finish")}>
-            <SelectValue>{finish.label}</SelectValue>
+            <SelectValue>{m(finish.label)}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
             {COMPOSER_FINISHES.map((option) => (
               <SelectItem hideIndicator key={option.id} value={option.id}>
-                {option.label}
+                {m(option.label)}
               </SelectItem>
             ))}
           </SelectPopup>

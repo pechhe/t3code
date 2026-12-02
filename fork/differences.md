@@ -2007,3 +2007,13 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Proof:** `ActiveWorkRadar.test.ts`, `ProviderTurnStartService.activeWorkRadar.test.ts`, `ThreadForkService.fork.test.ts`, and the MCP focus cases.
 - **Upstream:** no equivalent in the current baseline.
 - **Retire when:** upstream provides equivalent project-scoped turn context and focus lifecycle.
+
+### vanilla-ui
+
+- **Kind:** durable extension
+- **Why:** Henry wants to compare T3 Peach's custom look with stock T3 Code, and switch back and forth, without losing any saved appearance setting.
+- **Requirements:** `vanillaUi` (client setting, default false) paints upstream's look and writes nothing else: the stock Light/Dark/System palette (the saved appearance mode still applies; the saved theme, mix, rotation and project themes stay in storage and return when it is off), the standard composer instead of the device composer, no machine lever, flat sidebar and window edges (`sidebarDevice.css` rules are scoped to `:root:not([data-vanilla-ui="true"])`), no composer finish, no interface sounds or send motion, no theme typeface or separate Response font, no calm live streaming, and upstream's stage artwork. The setting is mirrored to `localStorage` `t3code:vanilla-ui` so the boot script in `index.html` and the theme painter read it before settings hydrate. Shipped clients ignore the field.
+- **Integration points:** `lib/vanillaUi.ts`; `paintedThemeChoice` in `hooks/useTheme.ts`; `startClientAppearance` in `appInit.tsx`; `shouldUseDeviceComposer`; `useComposerFinishSync`; `NextThemeKey`; `interfaceSounds.ts` and `sendMotion.ts`; `ChatView.tsx` (lever, calm streaming, send glide); Settings → Appearance, settings search and the command palette toggle.
+- **Proof:** `deviceComposerMode.logic.test.ts`, `useTheme.vanillaUi.test.ts`; integrated browser pass.
+- **Upstream:** no equivalent; upstream has no fork UI to switch off.
+- **Retire when:** the fork stops carrying a custom UI layer.

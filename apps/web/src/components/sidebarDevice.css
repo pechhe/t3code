@@ -8,7 +8,8 @@
  * On desktop the metal runs behind the whole window, as in peach-pi: the rail is
  * transparent over it and the main view floats on it as a raised card.
  */
-:is([data-slot="sidebar-wrapper"], [data-slot="sidebar-inner"]) {
+:where(:root:not([data-vanilla-ui="true"]))
+  :is([data-slot="sidebar-wrapper"], [data-slot="sidebar-inner"]) {
   --rail-metal-a: oklch(0.79 0.003 250);
   --rail-metal-b: oklch(0.85 0.003 250);
   --rail-metal-c: oklch(0.92 0.002 250);
@@ -22,7 +23,10 @@
   --rail-grain: oklch(0.35 0.004 250 / 0.06);
 }
 
-:root:is(.dark:not([data-composer-chassis="light"]), [data-composer-chassis="dark"])
+:root:not([data-vanilla-ui="true"]):is(
+    .dark:not([data-composer-chassis="light"]),
+    [data-composer-chassis="dark"]
+  )
   :is([data-slot="sidebar-wrapper"], [data-slot="sidebar-inner"]) {
   --rail-metal-a: oklch(0.135 0.004 265);
   --rail-metal-b: oklch(0.185 0.004 265);
@@ -37,7 +41,8 @@
   --rail-grain: oklch(0.7 0.004 265 / 0.04);
 }
 
-:is([data-slot="sidebar-wrapper"], [data-slot="sidebar-inner"][data-sidebar="sidebar"]) {
+:where(:root:not([data-vanilla-ui="true"]))
+  :is([data-slot="sidebar-wrapper"], [data-slot="sidebar-inner"][data-sidebar="sidebar"]) {
   /* Pigment from the composer finish, mixed into the metal. */
   --rail-a: color-mix(
     in srgb,
@@ -58,7 +63,7 @@
 
 /* Every sidebar text and icon colour reads from the rail's ink, so nothing on the
    metal fades to the theme's pale greys. */
-[data-slot="sidebar-inner"][data-sidebar="sidebar"] {
+:where(:root:not([data-vanilla-ui="true"])) [data-slot="sidebar-inner"][data-sidebar="sidebar"] {
   color: var(--rail-ink);
   /* Tailwind inlines these colours (@theme inline), so the contrast tokens are
      what the utilities actually read. */
@@ -73,21 +78,25 @@
 
 /* Faded row details (the branch line) stay legible on metal: muted ink, not a
    translucent wash of it. */
-[data-slot="sidebar-inner"][data-sidebar="sidebar"]
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
   :is([class*="text-muted-foreground/"], [class*="text-secondary-label/"]) {
   color: var(--rail-ink-muted);
 }
 
 /* Shelf headers are stamped into the metal like peach-pi's: bold capitals with an
    engraved groove running to the chevron. */
-[data-slot="sidebar-inner"][data-sidebar="sidebar"] :is([data-testid$="-shelf-toggle"]) {
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
+  :is([data-testid$="-shelf-toggle"]) {
   color: var(--rail-ink);
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
 }
-[data-slot="sidebar-inner"][data-sidebar="sidebar"]
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
   [data-testid$="-shelf-toggle"]
   > span[aria-hidden] {
   height: 2px;
@@ -96,8 +105,9 @@
   border-bottom: 1px solid var(--rail-catch);
 }
 
-[data-slot="sidebar-inner"][data-sidebar="sidebar"],
-[data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar"]) {
+:where(:root:not([data-vanilla-ui="true"])) [data-slot="sidebar-inner"][data-sidebar="sidebar"],
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-wrapper"]:has(> [data-slot="sidebar"]) {
   background:
     /* Overhead light: a faint sheen across the top and a shade at the foot. */
     linear-gradient(
@@ -119,22 +129,26 @@
 
 @media (min-width: 768px) {
   /* The window carries the metal, so the rail lets it show through without a seam. */
-  [data-slot="sidebar-container"] > [data-slot="sidebar-inner"][data-sidebar="sidebar"] {
+  :where(:root:not([data-vanilla-ui="true"]))
+    [data-slot="sidebar-container"]
+    > [data-slot="sidebar-inner"][data-sidebar="sidebar"] {
     background: transparent;
   }
 
-  [data-slot="sidebar-container"] {
+  :where(:root:not([data-vanilla-ui="true"])) [data-slot="sidebar-container"] {
     border: none;
   }
 
   /* Title-bar controls pinned to the window but drawn over the card offset by
      this, so they share the card header's row and gutter. */
-  :root {
+  :root:not([data-vanilla-ui="true"]) {
     --workspace-card-inset: 8px;
   }
 
   /* The main view floats off the metal like a card, as in peach-pi. */
-  [data-slot="sidebar-wrapper"] > [data-slot="sidebar-inset"] {
+  :where(:root:not([data-vanilla-ui="true"]))
+    [data-slot="sidebar-wrapper"]
+    > [data-slot="sidebar-inset"] {
     height: calc(100dvh - 2 * var(--workspace-card-inset));
     margin: var(--workspace-card-inset) var(--workspace-card-inset) var(--workspace-card-inset) 0;
     border-radius: 16px;
@@ -145,16 +159,22 @@
       -4px 6px 14px -4px rgb(0 0 0 / 0.2);
   }
 
-  [data-slot="sidebar"][data-state="collapsed"] ~ [data-slot="sidebar-inset"] {
+  :where(:root:not([data-vanilla-ui="true"]))
+    [data-slot="sidebar"][data-state="collapsed"]
+    ~ [data-slot="sidebar-inset"] {
     margin-left: var(--workspace-card-inset);
   }
 }
 
 /* Engraved ink: solid, with one crisp lip and no blur, so it reads as cut. */
-[data-slot="sidebar-inner"][data-sidebar="sidebar"] :is(span, a, button, h2, h3, p) {
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
+  :is(span, a, button, h2, h3, p) {
   text-shadow: var(--engrave-lip);
 }
-[data-slot="sidebar-inner"][data-sidebar="sidebar"] svg {
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
+  svg {
   filter: drop-shadow(var(--engrave-lip));
 }
 
@@ -163,12 +183,14 @@
    keep their own colours, so it reads on every theme and finish. The shadow
    stays within the row's 2px gutter: content-visibility clips anything past it,
    and gives way to the keyboard focus ring, which is also a box-shadow. */
-[data-slot="sidebar-inner"][data-sidebar="sidebar"]
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
   [data-thread-item]
   [aria-current]:not([aria-current="false"]) {
   background: color-mix(in oklab, var(--rail-card), var(--primary) var(--rail-card-tint));
 }
-[data-slot="sidebar-inner"][data-sidebar="sidebar"]
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
   [data-thread-item]
   [aria-current]:not([aria-current="false"]):not(:focus-visible) {
   box-shadow:
@@ -176,13 +198,15 @@
     0 1px 2px oklch(0 0 0 / 0.22),
     0 0 0 0.5px oklch(0 0 0 / 0.1);
 }
-[data-slot="sidebar-inner"][data-sidebar="sidebar"]
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
   [data-thread-item]
   [aria-current]:not([aria-current="false"])
   :is(span, a, button, p) {
   text-shadow: none;
 }
-[data-slot="sidebar-inner"][data-sidebar="sidebar"]
+:where(:root:not([data-vanilla-ui="true"]))
+  [data-slot="sidebar-inner"][data-sidebar="sidebar"]
   [data-thread-item]
   [aria-current]:not([aria-current="false"])
   svg {

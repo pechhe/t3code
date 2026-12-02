@@ -1863,8 +1863,9 @@ export default function ChatView(props: ChatViewProps) {
     });
   // The glide is part of the send motion: the first message lifts out as the composer docks.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const sendMotionActive =
-    useClientSettings((settings) => settings.sendMotion) !== "off" && !prefersReducedMotion;
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
+  const sendMotionSetting = useClientSettings((settings) => settings.sendMotion);
+  const sendMotionActive = !vanillaUi && sendMotionSetting !== "off" && !prefersReducedMotion;
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
@@ -3423,7 +3424,7 @@ export default function ChatView(props: ChatViewProps) {
   // when its project lives on one of the two machines only.
   const switchLocked = envLocked || !draftId;
   const switchEnvironments = (() => {
-    if (isMobileViewport || embedded) return null;
+    if (isMobileViewport || embedded || vanillaUi) return null;
     const candidates =
       logicalProjectEnvironments.length >= 2 || !switchLocked
         ? logicalProjectEnvironments
@@ -4119,7 +4120,9 @@ export default function ChatView(props: ChatViewProps) {
                   onImageExpand={onExpandTimelineImageStable}
                   onFileOpen={openFileAttachmentStable}
                   onFileDownload={downloadFileAttachmentStable}
-                  calmStreaming={activeProjectSettings.settings.responseStreamingMode === "live"}
+                  calmStreaming={
+                    !vanillaUi && activeProjectSettings.settings.responseStreamingMode === "live"
+                  }
                   markdownCwd={gitCwd ?? undefined}
                   resolvedTheme={resolvedTheme}
                   timestampFormat={timestampFormat}

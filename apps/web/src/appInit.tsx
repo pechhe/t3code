@@ -45,10 +45,13 @@ import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLoca
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
+  isClientSettingsHydrated,
   startModelPreferencesMigration,
   subscribeClientSettings,
+  subscribeClientSettingsHydration,
 } from "./hooks/useSettings";
-import { syncBrowserChromeTheme } from "./hooks/useTheme";
+import { refreshTheme, syncBrowserChromeTheme } from "./hooks/useTheme";
+import { mirrorVanillaUi, readVanillaUi } from "./lib/vanillaUi";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
 import { installDesktopPasteAsText } from "./lib/desktopPasteAsText";
 import {
@@ -76,6 +79,7 @@ function startClientAppearance(): void {
   const root = document.documentElement;
   let applied: ClientSettings | null = null;
   let appliedSeparateFonts: boolean | null = null;
+  let appliedVanillaUi: boolean | null = null;
   const apply = () => {
     const settings = getClientSettings();
     const previous = applied;
@@ -96,8 +100,14 @@ function startClientAppearance(): void {
     if (previous?.htmlPreviewWidth !== settings.htmlPreviewWidth) {
       root.dataset.htmlPreviewWidth = settings.htmlPreviewWidth;
     }
-    if (previous?.themeTypeface !== settings.themeTypeface) {
-      if (settings.themeTypeface) root.dataset.themeTypeface = "";
+    // Before hydration the settings are defaults and the boot script's mirror stands.
+    const hydrated = isClientSettingsHydrated();
+    if (hydrated && mirrorVanillaUi(settings.vanillaUi)) refreshTheme({ preservePreview: true });
+    const vanillaUi = hydrated ? settings.vanillaUi : readVanillaUi();
+    const previousVanillaUi = appliedVanillaUi;
+    appliedVanillaUi = vanillaUi;
+    if (previous?.themeTypeface !== settings.themeTypeface || previousVanillaUi !== vanillaUi) {
+      if (settings.themeTypeface && !vanillaUi) root.dataset.themeTypeface = "";
       else delete root.dataset.themeTypeface;
     }
     if (previous?.appearanceContrast !== settings.appearanceContrast) {
@@ -116,6 +126,7 @@ function startClientAppearance(): void {
       previous.fontFamilyCode !== settings.fontFamilyCode ||
       previous.fontFamilyComposer !== settings.fontFamilyComposer ||
       previous.fontFamilyResponse !== settings.fontFamilyResponse ||
+      previousVanillaUi !== vanillaUi ||
       previous.fontSizeInterface !== settings.fontSizeInterface ||
       previous.fontSizePrompt !== settings.fontSizePrompt ||
       previous.fontSizeCode !== settings.fontSizeCode ||
@@ -126,7 +137,7 @@ function startClientAppearance(): void {
         sans: settings.fontFamilySans,
         code: settings.fontFamilyCode,
         composer: settings.fontFamilyComposer,
-        response: settings.fontFamilyResponse,
+        response: vanillaUi ? "" : settings.fontFamilyResponse,
         sizeInterface: settings.fontSizeInterface,
         sizePrompt: settings.fontSizePrompt,
         sizeCode: settings.fontSizeCode,
@@ -136,6 +147,7 @@ function startClientAppearance(): void {
     }
   };
   subscribeClientSettings(apply);
+  subscribeClientSettingsHydration(apply);
   subscribeLocalStorageKey(TYPOGRAPHY_ADVANCED_STORAGE_KEY, apply);
   apply();
 }

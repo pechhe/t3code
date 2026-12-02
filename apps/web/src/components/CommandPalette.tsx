@@ -125,7 +125,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { useClientSettings } from "../hooks/useSettings";
+import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -623,6 +623,7 @@ function OpenCommandPaletteDialog(props: {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providersByEnvironment = useEnvironmentProviders();
   const { changeThemeItem, changeAppearanceItem, themeEditorItem } = useCommandPaletteThemeItems();
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
   const portForwardItem = useCommandPalettePortForwardItem({
     activeThread: activeThread ?? null,
     query: deferredQuery,
@@ -1827,6 +1828,29 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);
+  actionItems.push({
+    kind: "action",
+    value: "action:toggle-vanilla-ui",
+    searchTerms: [
+      "vanilla",
+      "stock",
+      "upstream",
+      "default ui",
+      "t3 code",
+      "t3 peach",
+      "custom ui",
+      "classic",
+      "appearance",
+    ],
+    title: vanillaUi ? gt("Use T3 Peach UI") : gt("Use Vanilla T3 Code UI"),
+    description: vanillaUi
+      ? gt("Bring back your themes, composer and sidebar")
+      : gt("Switch to upstream T3 Code's default look"),
+    icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await updateClientSettings({ vanillaUi: !vanillaUi });
+    },
+  });
 
   actionItems.push(themeEditorItem);
 

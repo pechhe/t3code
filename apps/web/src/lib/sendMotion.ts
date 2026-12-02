@@ -26,8 +26,9 @@ let pendingOrigin: SendOrigin | null = null;
 
 /** The motion to play, or null while it is off or the system asks for reduced motion. */
 function activeSendMotion(): ActiveMotion | null {
-  const motion = getClientSettings().sendMotion;
-  if (motion === "off") return null;
+  const settings = getClientSettings();
+  const motion = settings.sendMotion;
+  if (motion === "off" || settings.vanillaUi) return null;
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return null;
   return motion;
 }

@@ -40,7 +40,8 @@ let tickBuffer: AudioBuffer | null = null;
 const recordings = new Map<Recording, AudioBuffer>();
 
 function enabled(): boolean {
-  return getClientSettings().interfaceSounds;
+  const settings = getClientSettings();
+  return settings.interfaceSounds && !settings.vanillaUi;
 }
 
 /** Starts audio on the first gesture and decodes the recordings once. */

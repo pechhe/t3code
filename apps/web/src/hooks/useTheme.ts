@@ -27,6 +27,7 @@ import {
   type ThemeHalves,
   type ThemePreferenceMode,
 } from "../themePalette";
+import { readVanillaUi, VANILLA_UI_STORAGE_KEY } from "../lib/vanillaUi";
 import {
   DEFAULT_THEME_MODE,
   EMPTY_THEME_ROTATION,
@@ -206,6 +207,8 @@ function paintedThemeChoice(storedTheme: Theme): {
   projectTheme: ThemeChoice | null;
   themeHalves: ThemeHalves | null;
 } {
+  // Vanilla T3 Code UI paints the stock palette; the saved themes stay in storage untouched.
+  if (readVanillaUi()) return { theme: "system", projectTheme: null, themeHalves: null };
   const themeMode = readThemeMode();
   if (themeMode === "rotation") {
     const today = rotationDay(readThemeRotation(), new Date()).theme;
@@ -556,8 +559,8 @@ function getSnapshot(): ThemeSnapshot {
   const appearanceMode = readAppearanceModePreference(theme);
   const followSystem = appearanceMode === "system";
   const systemDark = followSystem ? getSystemDark() : false;
-  const themeHalves = readStoredThemeHalves();
   const painted = paintedThemeChoice(theme);
+  const themeHalves = readVanillaUi() ? null : readStoredThemeHalves();
   const projectTheme = painted.projectTheme;
   const themeMode = readThemeMode();
   const rotation = readThemeRotation();
@@ -627,6 +630,7 @@ function handleStorageChange(e: StorageEvent) {
     applyTheme(getStored(), { suppressTransitions: true });
     emitChange();
   } else if (
+    e.key === VANILLA_UI_STORAGE_KEY ||
     e.key === THEME_MODE_STORAGE_KEY ||
     e.key === THEME_ROTATION_STORAGE_KEY ||
     e.key === THEME_APPEARANCE_MODE_STORAGE_KEY ||
