@@ -69,9 +69,23 @@ import {
   repositoryStore,
   repositoryWriteRoots,
 } from "./workspaceIdentity.ts";
+import { isAbbreviatedRevision } from "./followup.ts";
 
-export const sourceRevisionGuidance =
-  "The workspace is not at the stated sourceRevision, or its git tree is not clean. Pass the full commit id of the checkout: `jj log -r @ --no-graph -T commit_id` in a jj workspace, or `git rev-parse HEAD` in a clean git checkout. To review a past commit such as a published one, make a fresh workspace and move it there first (`jj new <commit>`, or `git checkout --detach <commit>`).";
+const sourceRevisionHowTo =
+  "Pass the full commit id of the checkout: `jj log -r @ --no-graph -T commit_id` in a jj workspace, or `git rev-parse HEAD` in a clean git checkout. To review a past commit such as a published one, make a fresh workspace and move it there first (`jj new <commit>`, or `git checkout --detach <commit>`).";
+
+export const sourceRevisionGuidance = `The workspace is not at the stated sourceRevision, or its git tree is not clean. ${sourceRevisionHowTo}`;
+
+interface PinnableRevisionState {
+  readonly vcs: "jj" | "git";
+  readonly current?: string;
+  readonly emptyParent?: string;
+  readonly dirtyPaths?: ReadonlyArray<string>;
+  readonly readError?: string;
+}
+
+const revisionReadError = ({ code, stderr }: ProcessRunner.ProcessRunOutput) =>
+  stderr.split(/\r?\n/, 1)[0] || `process exited with code ${code}`;
 
 const isAgentRoleError = Schema.is(Resolver.AgentRoleError);
 const isPolicyLoadError = Schema.is(Policy.AgentPolicyLoadError);
@@ -118,7 +132,8 @@ export class ManagedAgentError extends Schema.TaggedError<ManagedAgentError>()(
     if (this.reason === "hard-link")
       return `Managed writer refused: regular file has multiple hard links: ${this.path}.`;
     const refusal = `Managed agent dispatch refused (${this.reason}${refusalDetail(this.cause, this.detail)}).`;
-    return this.reason === "source" ? `${refusal} ${sourceRevisionGuidance}` : refusal;
+    if (this.reason !== "source") return refusal;
+    return `${refusal} ${this.detail === undefined ? sourceRevisionGuidance : sourceRevisionHowTo}`;
   }
 }
 /** Only an isolated writer hands back source for the lead to adopt. */
@@ -618,20 +633,32 @@ const make = Effect.gen(function* () {
         ),
       );
     if (request.sourceRevision !== undefined) {
-      const revisions = yield* pinnableRevisions(actual);
-      if (!revisions.includes(request.sourceRevision))
-        return yield* new ManagedAgentError({ reason: "source" });
+      const stated = request.sourceRevision;
+      const state = yield* pinnableRevisions(actual);
+      const { current, emptyParent, readError, dirtyPaths } = state;
+      let detail: string;
+      if (isAbbreviatedRevision(stated)) {
+        const full = [current, emptyParent].find((revision) =>
+          revision?.startsWith(stated.toLowerCase()),
+        );
+        detail = `sourceRevision is abbreviated; state the full commit id${full === undefined ? "" : ` (${actual}'s working copy is ${full})`}`;
+      } else if (readError !== undefined) {
+        detail = `could not read the revision of ${actual}: ${readError}`;
+      } else if (dirtyPaths !== undefined) {
+        detail = `${actual} has uncommitted changes (${dirtyPaths.length} ${dirtyPaths.length === 1 ? "path" : "paths"}, e.g. ${dirtyPaths[0]})`;
+      } else {
+        if (yield* matchesSourceRevision(actual, state, stated)) return;
+        detail = `${actual} is at ${current}${emptyParent === undefined ? "" : `, an empty change on ${emptyParent}`}, not the stated sourceRevision`;
+      }
+      return yield* new ManagedAgentError({ reason: "source", detail });
     }
   });
-  /**
-   * The commits a pinned reader in this checkout sees: the working copy, or also the single
-   * parent of an empty jj working copy, the state `jj commit` leaves. A dirty git tree sees none.
-   */
   const pinnableRevisions = Effect.fn("ManagedAgentService.pinnableRevisions")(
     function* (actual: string) {
       const jj = yield* fs.exists(path.join(actual, ".jj"));
+      const state: PinnableRevisionState = { vcs: jj ? "jj" : "git" };
       const output = yield* processes.run({
-        command: jj ? "jj" : "git",
+        command: state.vcs,
         args: jj
           ? [
               "log",
@@ -646,7 +673,7 @@ const make = Effect.gen(function* () {
         timeout: "10 seconds",
         maxOutputBytes: 4096,
       });
-      if (output.code !== 0) return [];
+      if (output.code !== 0) return { ...state, readError: revisionReadError(output) };
       const [current = "", ...parents] = output.stdout.trim().split(" ");
       if (!jj) {
         const dirty = yield* processes.run({
@@ -656,9 +683,41 @@ const make = Effect.gen(function* () {
           timeout: "10 seconds",
           maxOutputBytes: 4096,
         });
-        if (dirty.code !== 0 || dirty.stdout.trim() !== "") return [];
+        if (dirty.code !== 0) return { ...state, current, readError: revisionReadError(dirty) };
+        if (dirty.stdout.trim() !== "") {
+          const dirtyPaths = dirty.stdout
+            .trimEnd()
+            .split(/\r?\n/)
+            .map((line) => line.slice(3));
+          return { ...state, current, dirtyPaths };
+        }
       }
-      return parents.length === 1 ? [current, parents[0]!] : [current];
+      const [emptyParent] = parents;
+      return {
+        ...state,
+        current,
+        ...(parents.length === 1 && emptyParent !== undefined ? { emptyParent } : {}),
+      };
+    },
+    Effect.mapError((cause) => new ManagedAgentError({ reason: "source", cause })),
+  );
+  const matchesSourceRevision = Effect.fn("ManagedAgentService.matchesSourceRevision")(
+    function* (actual: string, state: PinnableRevisionState, stated: string | undefined) {
+      if (stated === undefined || isAbbreviatedRevision(stated)) return false;
+      if (stated === state.current || stated === state.emptyParent) return true;
+      if (!/^[0-9a-f]+$/i.test(stated) || stated.length !== state.current?.length) return false;
+      const jj = state.vcs === "jj";
+      const diff = yield* processes.run({
+        command: state.vcs,
+        args: jj
+          ? ["diff", "--from", stated, "--to", "@", "--summary"]
+          : ["diff", "--quiet", `${stated}^{commit}`, "HEAD", "--"],
+        cwd: actual,
+        timeout: "10 seconds",
+        maxOutputBytes: 4096,
+        outputMode: "truncate",
+      });
+      return diff.code === 0 && (!jj || (!diff.stdoutTruncated && diff.stdout.trim() === ""));
     },
     Effect.mapError((cause) => new ManagedAgentError({ reason: "source", cause })),
   );
@@ -1019,14 +1078,14 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError((cause) => new ManagedAgentError({ reason: "source", cause })),
     ),
-    movedRevision: Effect.fn("ManagedAgentService.movedRevision")((binding) =>
-      pinnableRevisions(binding.workspacePath).pipe(
-        // An empty jj working copy's id changes on every snapshot; its parent is the commit.
-        Effect.map((revisions) =>
-          revisions.includes(binding.sourceRevision) ? undefined : revisions.at(-1),
-        ),
-      ),
-    ),
+    movedRevision: Effect.fn("ManagedAgentService.movedRevision")(function* (binding) {
+      const state = yield* pinnableRevisions(binding.workspacePath);
+      if (state.readError !== undefined || state.dirtyPaths !== undefined) return undefined;
+      if (yield* matchesSourceRevision(binding.workspacePath, state, binding.sourceRevision))
+        return undefined;
+      // An empty jj working copy's id changes on every snapshot; its parent is the commit.
+      return state.emptyParent ?? state.current;
+    }),
     resolveStance,
     assertDelegationAllowed: Effect.fn("ManagedAgentService.assertDelegationAllowed")(
       function* (input) {

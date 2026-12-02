@@ -52,7 +52,7 @@ import {
 
 const sourceRevision = "fixture-source-commit";
 // What `jj log -r @` / `git rev-parse HEAD` reports; a test may stand in another working copy.
-const workingCopy = { output: sourceRevision };
+const workingCopy = { output: sourceRevision, status: "", stderr: "" };
 // The diff output is keyed "<from>..<to>"; Jujutsu keys are prefixed with "jj:".
 const diffs: Record<string, string> = {};
 const processes = Layer.succeed(ProcessRunner.ProcessRunner, {
@@ -60,16 +60,28 @@ const processes = Layer.succeed(ProcessRunner.ProcessRunner, {
     const diffKey =
       input.command === "jj"
         ? `jj:${input.args[input.args.indexOf("--from") + 1]}..${input.args[input.args.indexOf("--to") + 1]}`
-        : input.args.slice(-2).join("..");
+        : input.args[1] === "--quiet"
+          ? input.args.slice(2, 4).join("..")
+          : input.args.slice(-2).join("..");
+    const code =
+      input.args[0] === "diff"
+        ? !(diffKey in diffs)
+          ? 128
+          : input.args[1] === "--quiet" && diffs[diffKey] !== ""
+            ? 1
+            : 0
+        : workingCopy.stderr && input.args[0] !== "status"
+          ? 128
+          : 0;
     return Effect.succeed({
       stdout:
         input.args[0] === "status"
-          ? ""
+          ? workingCopy.status
           : input.args[0] === "diff"
             ? (diffs[diffKey] ?? "")
             : workingCopy.output + "\n",
-      stderr: "",
-      code: ChildProcessSpawner.ExitCode(input.args[0] === "diff" && !(diffKey in diffs) ? 128 : 0),
+      stderr: workingCopy.stderr,
+      code: ChildProcessSpawner.ExitCode(code),
       timedOut: false,
       stdoutTruncated: false,
       stderrTruncated: false,
@@ -1067,8 +1079,125 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
       // The caller learns what to pass, not only that dispatch was refused.
       expect(refused.message).toContain("full commit id");
       expect(refused.message).toContain("jj log -r @");
+      expect(refused.message).toContain(
+        `Managed agent dispatch refused (source: ${f.workspacePath} is at ${sourceRevision}, not the stated sourceRevision).`,
+      );
       expect(refused.message).not.toContain("wrong-source");
+      expect(refused.message).not.toContain("The workspace is not at the stated sourceRevision");
     }),
+  );
+
+  it.effect("explains unreadable revisions and dirty git checkouts", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const reviewer = request({
+        workspacePath: f.workspacePath,
+        role: "reviewer",
+        sourceRevision,
+        review: changeReview,
+      });
+      const refused = f.prepare({ request: reviewer }).pipe(Effect.flip);
+      try {
+        workingCopy.stderr = "fatal: cannot resolve HEAD\nadditional diagnostics";
+        const unreadable = yield* refused;
+        expect(unreadable.message).toContain(
+          `Managed agent dispatch refused (source: could not read the revision of ${f.workspacePath}: fatal: cannot resolve HEAD).`,
+        );
+        expect(unreadable.message).not.toContain("additional diagnostics");
+        workingCopy.stderr = "";
+        workingCopy.status = " M file.ts\n?? new file.ts\n";
+        expect((yield* refused).message).toContain(
+          `Managed agent dispatch refused (source: ${f.workspacePath} has uncommitted changes (2 paths, e.g. file.ts)).`,
+        );
+      } finally {
+        workingCopy.stderr = "";
+        workingCopy.status = "";
+      }
+    }),
+  );
+
+  it.effect("refuses an abbreviated pin even when it names the jj working copy", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.fs.makeDirectory(`${f.workspacePath}/.jj`);
+      const full = "ab".repeat(20);
+      const short = full.slice(0, 8);
+      const reviewer = request({
+        workspacePath: f.workspacePath,
+        role: "reviewer",
+        sourceRevision: short,
+        review: changeReview,
+      });
+      try {
+        workingCopy.output = full;
+        diffs[`jj:${short}..@`] = "";
+        const refused = yield* f.prepare({ request: reviewer }).pipe(Effect.flip);
+        const detail = `Managed agent dispatch refused (source: sourceRevision is abbreviated; state the full commit id (${f.workspacePath}'s working copy is ${full})).`;
+        expect(refused.message).toContain(detail);
+        workingCopy.output = `${"cd".repeat(20)} ${full}`;
+        expect((yield* f.prepare({ request: reviewer }).pipe(Effect.flip)).message).toContain(
+          detail,
+        );
+        workingCopy.output = "cd".repeat(20);
+        const unrelated = yield* f.prepare({ request: reviewer }).pipe(Effect.flip);
+        expect(unrelated.message).toContain(
+          "Managed agent dispatch refused (source: sourceRevision is abbreviated; state the full commit id).",
+        );
+        expect(unrelated.message).not.toContain(short);
+      } finally {
+        workingCopy.output = sourceRevision;
+        delete diffs[`jj:${short}..@`];
+      }
+    }),
+  );
+
+  it.effect.each(["jj", "git"] as const)(
+    "accepts a full %s pin only while the files match",
+    (vcs) =>
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        if (vcs === "jj") yield* f.fs.makeDirectory(`${f.workspacePath}/.jj`);
+        const stated = "ab".repeat(20);
+        const current = "cd".repeat(20);
+        const parent = "ef".repeat(20);
+        const reviewer = request({
+          workspacePath: f.workspacePath,
+          role: "reviewer",
+          sourceRevision: stated,
+          review: changeReview,
+        });
+        const key = vcs === "jj" ? `jj:${stated}..@` : `${stated}^{commit}..HEAD`;
+        try {
+          workingCopy.output = vcs === "jj" ? `${current} ${parent}` : current;
+          diffs[key] = "";
+          const accepted = yield* f.prepare({ request: reviewer });
+          yield* f.validate(accepted.binding);
+          const binding = { ...accepted.binding, sourceRevision: stated };
+          expect(yield* f.service.movedRevision(binding)).toBeUndefined();
+          if (vcs === "git") {
+            workingCopy.status = " M changed.ts\n";
+            const dirty = yield* f.validate(accepted.binding).pipe(Effect.flip);
+            expect(dirty.message).toContain("has uncommitted changes (1 path, e.g. changed.ts)");
+            workingCopy.status = "";
+          }
+          diffs[key] = "M different.ts\n";
+          const refused = yield* f.validate(accepted.binding).pipe(Effect.flip);
+          const checkout = vcs === "jj" ? `${current}, an empty change on ${parent}` : current;
+          expect(refused.message).toContain(
+            `source: ${f.workspacePath} is at ${checkout}, not the stated sourceRevision`,
+          );
+          expect(refused.message).not.toContain(stated);
+          expect(yield* f.service.movedRevision(binding)).toBe(vcs === "jj" ? parent : current);
+          delete diffs[key];
+          expect((yield* f.validate(accepted.binding).pipe(Effect.flip)).message).toBe(
+            refused.message,
+          );
+        } finally {
+          workingCopy.output = sourceRevision;
+          workingCopy.status = "";
+          delete diffs[key];
+        }
+      }),
   );
 
   it.effect("fails closed with missing destination policy configuration", () =>
@@ -1200,6 +1329,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
   it.effect("accepts the empty working copy `jj commit` leaves on top of the pin", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
+      yield* f.fs.makeDirectory(`${f.workspacePath}/.jj`);
       const reviewer = request({
         workspacePath: f.workspacePath,
         role: "reviewer",
@@ -1227,6 +1357,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
   it.effect("names the commit a pinned task's workspace moved to", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
+      yield* f.fs.makeDirectory(`${f.workspacePath}/.jj`);
       const accepted = yield* f.prepare({
         request: request({
           workspacePath: f.workspacePath,
@@ -2231,7 +2362,8 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
   it.effect("records an earlier review's change against a new base only when the diffs match", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const source = "b7fb0000b7fb";
+      const source = "b7fb".repeat(10);
+      const recordedKey = `56520000565..${source}`;
       workingCopy.output = source;
       const prior = {
         workId: "review-1",
@@ -2254,15 +2386,15 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
       // Neither diff can be read: the claim of equivalence is refused, never assumed.
       expect(yield* refusal()).toContain("could not be read");
       diffs["bd7100001bd7..42da00004242"] = "+one\n";
-      diffs["56520000565..b7fb0000b7fb"] = "+two\n";
+      diffs[recordedKey] = "+two\n";
       expect(yield* refusal()).toContain("differ beyond line positions");
       expect(yield* refusal({ ...prior, baseRevision: "not a commit" })).toContain("hex");
       // Whitespace is behaviour in some files, so a whitespace-only difference is not equal.
       diffs["bd7100001bd7..42da00004242"] = "@@ -1,2 +1,2 @@ fn\n+ one\n";
-      diffs["56520000565..b7fb0000b7fb"] = "@@ -9,2 +9,2 @@ fn\n+one\n";
+      diffs[recordedKey] = "@@ -9,2 +9,2 @@ fn\n+one\n";
       expect(yield* refusal()).toContain("differ beyond line positions");
       // Blob ids and hunk positions follow the base, so they do not count.
-      diffs["56520000565..b7fb0000b7fb"] = "index 1..2 100644\n@@ -9,2 +9,2 @@ fn\n+ one\n";
+      diffs[recordedKey] = "index 1..2 100644\n@@ -9,2 +9,2 @@ fn\n+ one\n";
       yield* f.prepare({ request: recording() });
       workingCopy.output = sourceRevision;
       for (const key of Object.keys(diffs)) delete diffs[key];
@@ -2271,7 +2403,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
   it.effect("uses Jujutsu's Git-format diff for a non-colocated checkout", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
-      const source = "b7fb0000b7fb";
+      const source = "b7fb".repeat(10);
       const base = "56520000565";
       const prior = {
         workId: "review-1",

@@ -288,8 +288,10 @@ its revision and the role names, or the reason the policy is refused.
   is the caller's checkout there while it is live: a `"lead"` writer may share
   it, a task whose `workspacePath` is the attachment belongs to its project,
   and it is occupied like a primary workspace.
-- The pin matches the workspace's working copy, or, in jj, the single parent of
-  an empty working copy such as the one `jj commit` leaves.
+- A pin uses a full commit ID. It can name the working copy, the single parent
+  of an empty jj working copy, or another commit whose files match the workspace's.
+  A Git checkout must be clean. If the pin is refused, the error names the failed
+  check; if the files still match, a restart or a message does not re-pin the task.
 - A multi-model role requires `target.model` for a new ordinary task. `agent_roles`
   lists each candidate with effort, note and whether it can start now; choose from that
   set for the task. A one-model role needs no redundant choice. Availability and usage
