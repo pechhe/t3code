@@ -380,10 +380,18 @@ export function decideBuildWatch(
 export function buildWatchWaitsOnPerson(
   target: Extract<OrchestrationV2WatchTarget, { readonly kind: "build_item" }>,
   item: ForgeWorkItemSummary,
+  options?: { readonly claimed?: boolean },
 ): "acceptance" | "triage" | "shaping" | "unclaimed" | undefined {
-  if (target.until === "closed" && item.status === "ready") return "unclaimed";
   if (item.status === "inbox") return "triage";
   if (item.status === "shaping") return "shaping";
+  // `ready` lasts through delivery, so only a known absence of any worker means nobody has it.
+  if (
+    target.until === "closed" &&
+    item.status === "ready" &&
+    item.waits.length === 0 &&
+    options?.claimed === false
+  )
+    return "unclaimed";
   if (target.until !== "unblocked" || item.waits.length > 0) return undefined;
   return item.status === "landed" && item.acceptanceLevel === "owner" ? "acceptance" : undefined;
 }

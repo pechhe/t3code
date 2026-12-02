@@ -568,6 +568,15 @@ const makeForgeHarness = Effect.gen(function* () {
     waits: number;
     resolutions: number;
     unreachable: boolean;
+    parentId: string | null;
+    sessions: Array<{
+      readonly parentSessionId: string | null;
+      readonly ticketIds: ReadonlyArray<string>;
+      readonly activity: "active" | "quiet" | "stalled" | "ended";
+      readonly currentGeneration: boolean;
+      readonly endedAt: string | null;
+    }>;
+    sessionsFail: boolean;
   } = {
     item: {
       kind: "ticket",
@@ -580,6 +589,9 @@ const makeForgeHarness = Effect.gen(function* () {
     waits: 0,
     resolutions: 0,
     unreachable: false,
+    parentId: null,
+    sessions: [],
+    sessionsFail: false,
   };
   const connection = { origin: "https://weave.example", connection: "test-connection" };
   const changes = { seen: JSON.stringify(state.item), at: -1 };
@@ -610,32 +622,46 @@ const makeForgeHarness = Effect.gen(function* () {
               };
             }),
           )
-        : Effect.sync(() => {
-            if (args.action === "waits") {
-              state.waits++;
+        : args.action === "sessions"
+          ? state.sessionsFail
+            ? Effect.fail(new WeaveAgentConnections.WeaveObserveError({ reason: "unavailable" }))
+            : Effect.succeed({
+                ...connection,
+                value: state.sessions.map((session) => ({
+                  ...session,
+                  harness: "t3",
+                  sessionRef: "env/lead",
+                  lastActivityAt: "2026-10-16T10:00:00.000Z",
+                })),
+              })
+          : Effect.sync(() => {
+              if (args.action === "waits") {
+                state.waits++;
+                return {
+                  ...connection,
+                  value: state.item.waits.map((wait) => ({
+                    required: wait.required,
+                    blocker: { number: wait.number, title: wait.title, status: wait.status },
+                  })),
+                };
+              }
+              // An answer T3 cannot decode reads as Weave being unreachable for that number.
+              if (args.number === UNREACHABLE_BUILD_NUMBER) return { ...connection, value: {} };
+              if (args.number !== undefined) state.resolutions++;
+              else state.reads++;
+              if (state.unreachable && args.number === undefined)
+                return { ...connection, value: {} };
               return {
                 ...connection,
-                value: state.item.waits.map((wait) => ({
-                  required: wait.required,
-                  blocker: { number: wait.number, title: wait.title, status: wait.status },
-                })),
+                value: {
+                  ...state.item,
+                  id: "build-item",
+                  number: 1000001,
+                  parentId: state.parentId,
+                  holds: state.item.holds.map((hold) => ({ ...hold, clearedAt: null })),
+                },
               };
-            }
-            // An answer T3 cannot decode reads as Weave being unreachable for that number.
-            if (args.number === UNREACHABLE_BUILD_NUMBER) return { ...connection, value: {} };
-            if (args.number !== undefined) state.resolutions++;
-            else state.reads++;
-            if (state.unreachable && args.number === undefined) return { ...connection, value: {} };
-            return {
-              ...connection,
-              value: {
-                ...state.item,
-                id: "build-item",
-                number: 1000001,
-                holds: state.item.holds.map((hold) => ({ ...hold, clearedAt: null })),
-              },
-            };
-          }),
+            }),
   });
   const build = yield* Effect.service(ForgeWorkItems.ForgeWorkItems).pipe(
     Effect.provide(ForgeWorkItems.layer.pipe(Layer.provide(weave))),
@@ -658,6 +684,16 @@ const makeForgeHarness = Effect.gen(function* () {
       target: { kind: "build_item", number, until },
       watching: true,
     });
+  const stop = (threadId: ThreadId, until: "unblocked" | "closed", number = 1000001) =>
+    engine.dispatch({
+      type: "thread.thread-watch",
+      commandId: CommandId.make(
+        `command:build-unwatch:${threadId}:${until}:${(watchCommands += 1)}`,
+      ),
+      threadId,
+      target: { kind: "build_item", number, until },
+      watching: false,
+    });
   const messages = (threadId: ThreadId) =>
     engine
       .getThreadRecords(threadId, ["messages"])
@@ -666,7 +702,7 @@ const makeForgeHarness = Effect.gen(function* () {
           messages.filter((message) => message.notification?.source.kind === "build_item"),
         ),
       );
-  return { state, build, reactor, restart, start, messages };
+  return { state, build, reactor, restart, start, stop, messages };
 });
 
 it.layer(layerTest)("thread watches", (it) => {
@@ -2030,6 +2066,227 @@ it.layer(layerTest)("thread watches", (it) => {
       assert.isUndefined((yield* watchesOf(watcher))[0]?.waitsOnPerson);
       assert.equal((yield* engine.getThreadShell(watcher))?.standing?.state, "waiting");
       assert.lengthOf(yield* h.messages(watcher), 0);
+    }),
+  );
+
+  const readySpec = (h: { readonly state: { item: ForgeWorkItemSummary } }) => {
+    h.state.item = { ...h.state.item, kind: "spec", status: "ready", waits: [] };
+  };
+  const liveSession = {
+    parentSessionId: null,
+    ticketIds: [],
+    activity: "active",
+    currentGeneration: true,
+    endedAt: null,
+  } as const;
+  const carry = (threadId: ThreadId, number = 1000001) =>
+    Effect.flatMap(Effect.service(Orchestrator.OrchestratorV2), (engine) =>
+      engine.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`command:carry:${threadId}:${number}`),
+        threadId,
+        workItem: { itemId: "build-item", number, origin: "https://weave.example" },
+      }),
+    );
+  const unlink = (threadId: ThreadId) =>
+    Effect.flatMap(Effect.service(Orchestrator.OrchestratorV2), (engine) =>
+      engine.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`command:unlink:${threadId}`),
+        threadId,
+        workItem: null,
+      }),
+    );
+  const needOf = (threadId: ThreadId) =>
+    watchesOf(threadId).pipe(Effect.map(([wait]) => wait?.waitsOnPerson?.need));
+  const recheck = (h: { readonly reactor: { readonly sweep: Effect.Effect<void> } }) =>
+    TestClock.adjust("1 minute").pipe(Effect.andThen(h.reactor.sweep));
+
+  it.effect("a ready Spec with a live Forge session is not unclaimed until it ends", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-session");
+      readySpec(h);
+      h.state.sessions = [{ ...liveSession, activity: "quiet" }];
+      yield* h.start(watcher, "closed");
+      yield* h.reactor.sweep;
+      assert.isUndefined(yield* needOf(watcher));
+      h.state.sessions = [{ ...liveSession, activity: "ended", endedAt: "2026-10-16T10:00:00Z" }];
+      yield* recheck(h);
+      assert.equal(yield* needOf(watcher), "unclaimed");
+      yield* h.stop(watcher, "closed");
+    }),
+  );
+
+  it.effect("a ready Spec whose session stalled and has no T3 worker is unclaimed", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-stalled");
+      readySpec(h);
+      h.state.sessions = [{ ...liveSession, activity: "stalled" }];
+      yield* h.start(watcher, "closed");
+      yield* h.reactor.sweep;
+      assert.equal(yield* needOf(watcher), "unclaimed");
+      yield* h.stop(watcher, "closed");
+    }),
+  );
+
+  it.effect("a live T3 thread carrying the item, subagent or not, claims it until it stops", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-carried");
+      const worker = yield* createThread("build-carried-worker");
+      const other = yield* createThread("build-carried-other");
+      readySpec(h);
+      yield* carry(worker);
+      yield* seedRun(worker, { status: "running" });
+      yield* h.start(watcher, "closed");
+      yield* h.reactor.sweep;
+      assert.isUndefined(yield* needOf(watcher));
+      yield* seedRun(worker, { status: "failed" });
+      yield* recheck(h);
+      assert.equal(yield* needOf(watcher), "unclaimed");
+      // A healthy parked wait counts as carrying too, until the thread lets go of the item.
+      yield* carry(other);
+      yield* watch(other, worker);
+      yield* recheck(h);
+      assert.isUndefined(yield* needOf(watcher));
+      yield* unlink(other);
+      yield* watch(other, worker, false);
+      yield* h.stop(watcher, "closed");
+    }),
+  );
+
+  it.effect("a delegated subagent child carrying the item's workspace claims it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-subagent");
+      readySpec(h);
+      const parentThread = yield* ProjectionStore.ProjectionStoreV2.pipe(
+        Effect.flatMap((store) => store.getThread(watcher)),
+        Effect.provide(ProjectionStore.layer),
+      );
+      const child = makeSubagentChildThread({
+        parentThread,
+        childThreadId: ThreadId.make("thread:build-subagent-child"),
+        parentNodeId: NodeId.make("node:build-subagent"),
+        activeProviderThreadId: null,
+        providerInstanceId: modelSelection.instanceId,
+        modelSelection,
+        title: "spec lead",
+        now,
+        createdBy: "agent",
+        creationSource: "provider",
+      });
+      yield* (yield* EventSink.EventSinkV2).write({
+        commandId: CommandId.make("command:seed-build-subagent"),
+        events: [
+          {
+            id: EventId.make("event:build-subagent-child:created"),
+            type: "thread.created",
+            threadId: child.id,
+            providerInstanceId: modelSelection.instanceId,
+            occurredAt: now,
+            payload: { ...child, workspaceIssue: 1000001 },
+          },
+        ],
+      });
+      yield* seedRun(child.id, { status: "running" });
+      yield* h.start(watcher, "closed");
+      yield* h.reactor.sweep;
+      assert.isUndefined(yield* needOf(watcher));
+      yield* seedRun(child.id, { status: "completed", text: "Done." });
+      yield* recheck(h);
+      assert.equal(yield* needOf(watcher), "unclaimed");
+      yield* h.stop(watcher, "closed");
+    }),
+  );
+
+  it.effect("a thread watching the same item does not claim it for itself or its peers", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-self");
+      const peer = yield* createThread("build-self-peer");
+      readySpec(h);
+      yield* carry(watcher);
+      yield* carry(peer);
+      yield* seedRun(peer, { status: "running" });
+      yield* h.start(watcher, "closed");
+      yield* h.start(peer, "closed");
+      yield* h.reactor.sweep;
+      assert.equal(yield* needOf(watcher), "unclaimed");
+      assert.equal(yield* needOf(peer), "unclaimed");
+      yield* seedRun(peer, { status: "completed", text: "Done." });
+      yield* h.stop(watcher, "closed");
+      yield* h.stop(peer, "closed");
+    }),
+  );
+
+  it.effect("a ready Spec with unresolved dependency waits is not unclaimed", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-blocked");
+      h.state.item = {
+        ...h.state.item,
+        kind: "spec",
+        status: "ready",
+        waits: [{ number: 1000002, title: "Blocker", status: "in_progress", required: "landed" }],
+      };
+      yield* h.start(watcher, "closed");
+      yield* h.reactor.sweep;
+      assert.isUndefined(yield* needOf(watcher));
+      yield* h.stop(watcher, "closed");
+    }),
+  );
+
+  it.effect("an unreadable Forge session list neither raises nor clears the known need", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-sessions-down");
+      readySpec(h);
+      h.state.sessionsFail = true;
+      yield* h.start(watcher, "closed");
+      yield* h.reactor.sweep;
+      assert.isUndefined(yield* needOf(watcher));
+      h.state.sessionsFail = false;
+      yield* recheck(h);
+      assert.equal(yield* needOf(watcher), "unclaimed");
+      h.state.sessionsFail = true;
+      yield* recheck(h);
+      assert.equal(yield* needOf(watcher), "unclaimed");
+      yield* h.stop(watcher, "closed");
+    }),
+  );
+
+  it.effect(
+    "an unreadable Forge session list clears a stale shaping need without raising unclaimed",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeForgeHarness;
+        const watcher = yield* createThread("build-shaping-down");
+        h.state.item = { ...h.state.item, kind: "spec", status: "shaping", waits: [] };
+        yield* h.start(watcher, "closed");
+        yield* h.reactor.sweep;
+        assert.equal(yield* needOf(watcher), "shaping");
+        readySpec(h);
+        h.state.sessionsFail = true;
+        yield* recheck(h);
+        assert.isUndefined(yield* needOf(watcher));
+        yield* h.stop(watcher, "closed");
+      }),
+  );
+
+  it.effect("a ready Ticket whose parent Spec has a lead session is not unclaimed", () =>
+    Effect.gen(function* () {
+      const h = yield* makeForgeHarness;
+      const watcher = yield* createThread("build-ticket");
+      h.state.item = { ...h.state.item, kind: "ticket", status: "ready", waits: [] };
+      h.state.parentId = "parent-spec";
+      h.state.sessions = [liveSession];
+      yield* h.start(watcher, "closed");
+      yield* h.reactor.sweep;
+      assert.isUndefined(yield* needOf(watcher));
+      yield* h.stop(watcher, "closed");
     }),
   );
 

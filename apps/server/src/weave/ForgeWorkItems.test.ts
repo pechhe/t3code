@@ -1200,3 +1200,53 @@ it.effect("a card for a link made against another Weave is unavailable and reads
     assert.strictEqual(card?.item.title, "Chat chips");
   }),
 );
+
+it.effect(
+  "hasActiveSession reads live Forge sessions for a Spec, a Ticket's parent and an Arc",
+  () =>
+    Effect.gen(function* () {
+      const { service, add, sessions } = yield* makeHarness;
+      const spec = item(1_000_078, "spec", "Spec", "ready");
+      add(
+        spec,
+        { ...item(1_000_079, "ticket", "Mine", "ready"), parentId: spec.id },
+        { ...item(1_000_080, "ticket", "Other", "ready"), parentId: spec.id },
+        item(1_000_081, "ticket", "Orphan", "ready"),
+        item(1_000_082, "arc", "Arc", "ready"),
+      );
+      const check = (number: number, kind: "spec" | "ticket" | "arc") =>
+        service.hasActiveSession({ itemId: `item-${number}`, kind });
+
+      assert.deepStrictEqual(yield* check(1_000_078, "spec"), Option.some(false));
+      sessions.push(
+        session({
+          sessionRef: "env/ended",
+          activity: "ended",
+          endedAt: "2026-10-16T09:00:00.000Z",
+        }),
+        session({ sessionRef: "env/stalled", activity: "stalled" }),
+        session({ sessionRef: "env/old", currentGeneration: false }),
+      );
+      assert.deepStrictEqual(yield* check(1_000_078, "spec"), Option.some(false));
+      sessions.push(
+        session({ sessionRef: "env/helper", parentSessionId: "lead", ticketIds: ["item-1000079"] }),
+      );
+      assert.deepStrictEqual(yield* check(1_000_078, "spec"), Option.some(true));
+      assert.deepStrictEqual(yield* check(1_000_079, "ticket"), Option.some(true));
+      assert.deepStrictEqual(yield* check(1_000_080, "ticket"), Option.some(false));
+      sessions.push(session({ sessionRef: "env/lead", activity: "quiet" }));
+      assert.deepStrictEqual(yield* check(1_000_080, "ticket"), Option.some(true));
+      assert.deepStrictEqual(yield* check(1_000_081, "ticket"), Option.some(false));
+      assert.deepStrictEqual(yield* check(1_000_082, "arc"), Option.some(false));
+    }),
+);
+
+it.effect("hasActiveSession is unknown when Forge cannot answer", () =>
+  Effect.gen(function* () {
+    const { service } = yield* makeHarness;
+    assert.deepStrictEqual(
+      yield* service.hasActiveSession({ itemId: "item-missing", kind: "ticket" }),
+      Option.none(),
+    );
+  }),
+);

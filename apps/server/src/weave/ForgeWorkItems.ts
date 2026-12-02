@@ -194,6 +194,9 @@ const BuildSession = Schema.Struct({
   lastActivityAt: Schema.String,
   endedAt: Schema.NullOr(Schema.String),
 });
+const decodeForgeParentId = Schema.decodeUnknownOption(
+  Schema.Struct({ parentId: Schema.NullOr(Schema.String) }),
+);
 const decodeForgeSessions = Schema.decodeUnknownOption(Schema.Array(BuildSession));
 const decodeForgeAttempts = Schema.decodeUnknownOption(
   Schema.Array(
@@ -356,6 +359,14 @@ export class ForgeWorkItems extends Context.Service<
       input: ForgeWorkItemMentionsInput,
       options?: ForgeWorkItemReadOptions,
     ) => Effect.Effect<ForgeWorkItemMentionsResult, ForgeWorkItemError>;
+    /**
+     * Whether a Forge delivery session is live on the item, or on its parent Spec for a Ticket.
+     * Reads Forge now; none when it cannot be read.
+     */
+    readonly hasActiveSession: (input: {
+      readonly itemId: string;
+      readonly kind: ForgeWorkItemSummary["kind"];
+    }) => Effect.Effect<Option.Option<boolean>>;
     /** Whether threads can link Forge items at all. */
     readonly connected: Effect.Effect<
       {
@@ -1003,7 +1014,47 @@ const make = Effect.gen(function* () {
     },
   );
 
+  const isLive = (session: typeof BuildSession.Type) =>
+    session.currentGeneration &&
+    session.endedAt === null &&
+    (session.activity === "active" || session.activity === "quiet");
+
+  const hasActiveSession: ForgeWorkItems["Service"]["hasActiveSession"] = Effect.fn(
+    "ForgeWorkItems.hasActiveSession",
+  )(function* (input) {
+    const connection = yield* readConnection.pipe(Effect.orElseSucceed(() => null));
+    if (connection === null) return Option.none<boolean>();
+    if (input.kind === "arc") return Option.some(false);
+    const sessionsOf = (specId: string) =>
+      weave.observe("weave_forge_query", { action: "sessions", specId }).pipe(
+        Effect.map((result) => decodeForgeSessions(result.value)),
+        Effect.orElseSucceed(() => Option.none<(typeof BuildSession.Type)[]>()),
+      );
+    if (input.kind === "spec") {
+      const sessions = yield* sessionsOf(input.itemId);
+      return Option.map(sessions, (all) => all.some(isLive));
+    }
+    const read = yield* weave
+      .observe("weave_forge_query", { action: "read", itemId: input.itemId })
+      .pipe(
+        Effect.map((result) => decodeForgeParentId(result.value)),
+        Effect.orElseSucceed(() => Option.none<{ readonly parentId: string | null }>()),
+      );
+    if (Option.isNone(read)) return Option.none<boolean>();
+    const parentId = read.value.parentId;
+    if (parentId === null) return Option.some(false);
+    const sessions = yield* sessionsOf(parentId);
+    return Option.map(sessions, (all) =>
+      all.some(
+        (session) =>
+          isLive(session) &&
+          (session.parentSessionId === null || session.ticketIds.includes(input.itemId)),
+      ),
+    );
+  });
+
   return ForgeWorkItems.of({
+    hasActiveSession,
     view,
     cachedSummary,
     warmSummary,
