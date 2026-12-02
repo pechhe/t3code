@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - the suite seeds and grows real
 // transcript trees on disk, outside the service's Effect FileSystem.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -4423,5 +4424,304 @@ describe("UsageService", () => {
         `interruption left the next matching request pending at scheduler check ${orphanedAt}`,
       );
     }),
+  );
+
+  it.effect(
+    "serializes concurrent cold readQuotaSummary scans, interrupts on caller cancel, and preserves unaliased models",
+    () =>
+      Effect.gen(function* () {
+        const { settings, home, transcript } = yield* setup;
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(
+            transcript,
+            claudeLine(1, 50, "claude-fable-5", "2026-08-01T10:00:00Z"),
+          ),
+        );
+        const agDir = NodePath.join(home, "custom-ag");
+        yield* Effect.promise(() => NodeFSP.mkdir(agDir, { recursive: true }));
+
+        let activeScans = 0;
+        let peakScans = 0;
+        let scanCount = 0;
+        let interrupted = false;
+        const firstEntered = yield* Deferred.make<void>();
+        const releaseFirst = yield* Deferred.make<void>();
+        const secondEntered = yield* Deferred.make<void>();
+
+        const instrumentedAgLayer = Layer.succeed(AntigravityUsage.AntigravityUsage, {
+          scan: () =>
+            Effect.gen(function* () {
+              scanCount += 1;
+              const currentScan = scanCount;
+              activeScans += 1;
+              peakScans = Math.max(peakScans, activeScans);
+              if (currentScan === 1) {
+                yield* Deferred.succeed(firstEntered, undefined);
+                yield* Deferred.await(releaseFirst);
+              } else if (currentScan === 2) {
+                yield* Deferred.succeed(secondEntered, undefined);
+              }
+              return [];
+            }).pipe(
+              Effect.onInterrupt(() =>
+                Effect.sync(() => {
+                  interrupted = true;
+                }),
+              ),
+              Effect.ensuring(
+                Effect.sync(() => {
+                  activeScans -= 1;
+                }),
+              ),
+            ),
+          instanceDirectories: ({ instances }) =>
+            Effect.sync(() => {
+              const map = new Map<ProviderInstanceId, ReadonlySet<string>>();
+              for (const instance of instances) {
+                const configured = instance.environment["ANTIGRAVITY_DATA_DIR"];
+                map.set(instance.instanceId, new Set(configured ? [configured] : []));
+              }
+              return map;
+            }),
+        });
+
+        const serviceLayer = Layer.merge(
+          layerService({
+            prefix: "usage-service-quota-cold-test",
+            home,
+            settings: {
+              ...settings,
+              usageModelAliases: { "claude-fable-5": "aliased-rate-model" },
+              providerInstances: {
+                ...settings.providerInstances,
+                [ProviderInstanceId.make("antigravity")]: {
+                  driver: ProviderDriverKind.make("antigravity"),
+                  environment: [{ name: "ANTIGRAVITY_DATA_DIR", value: agDir, sensitive: false }],
+                },
+              },
+            },
+            ratesDocument: {
+              "aliased-rate-model": {
+                input_cost_per_token: 1e-5,
+                output_cost_per_token: 5e-5,
+              },
+            },
+          }),
+          instrumentedAgLayer,
+        );
+
+        const service = yield* UsageService.make.pipe(Effect.provide(serviceLayer));
+
+        // readInstanceSourcePaths includes scan-reader directories and keeps configured overrides over default.
+        const sourcePaths = yield* service.readInstanceSourcePaths;
+        assert.deepStrictEqual([...(sourcePaths.get("antigravity") ?? [])], [agDir]);
+
+        // Two concurrent cold-cache reads for DIFFERENT windows must serialize rather than overlap scans.
+        const windowA: UsageSummaryInput = {
+          timeZone: "UTC",
+          sinceDay: UsageDay.make("2026-07-30"),
+          untilDay: UsageDay.make("2026-08-02"),
+          provisional: true,
+        };
+        const windowB: UsageSummaryInput = {
+          timeZone: "UTC",
+          sinceDay: UsageDay.make("2026-07-31"),
+          untilDay: UsageDay.make("2026-08-02"),
+          provisional: true,
+        };
+
+        const fiberA = yield* service.readQuotaSummary(windowA).pipe(Effect.forkChild);
+        yield* Deferred.await(firstEntered);
+        const fiberB = yield* service.readQuotaSummary(windowB).pipe(Effect.forkChild);
+        yield* Effect.yieldNow;
+        assert.strictEqual(activeScans, 1);
+
+        // Interrupting fiberA cancels its attached scan (no detached work) and lets fiberB proceed.
+        yield* Fiber.interrupt(fiberA);
+        assert.isTrue(interrupted);
+        const summaryB = yield* Fiber.join(fiberB);
+        assert.strictEqual(peakScans, 1);
+
+        // Preserves original model name for quota family matching while still applying alias pricing.
+        const claudeBucket = summaryB.buckets.find((bucket) => bucket.model === "claude-fable-5");
+        assert.isDefined(claudeBucket);
+        assert.closeTo(claudeBucket.costUsd, 10 * 1e-5 + 50 * 5e-5, 1e-12);
+      }),
+  );
+
+  it.effect(
+    "readQuotaSummary refreshes warm caches for newly written account usage and prevents overlapping filesystem walks after interruption",
+    () =>
+      Effect.gen(function* () {
+        const { settings, home, transcript } = yield* setup;
+        const projectsDir = NodePath.dirname(transcript);
+        const subA = NodePath.join(projectsDir, "sub-a");
+        const subB = NodePath.join(projectsDir, "sub-b");
+        yield* Effect.promise(() =>
+          Promise.all([
+            NodeFSP.mkdir(subA, { recursive: true }),
+            NodeFSP.mkdir(subB, { recursive: true }),
+            NodeFSP.writeFile(
+              transcript,
+              claudeLine(1, 50, "claude-fable-5", "2026-08-01T10:00:00Z"),
+            ),
+          ]),
+        );
+
+        const serviceLayer = layerService({
+          prefix: "usage-service-quota-fresh-and-cancel-test",
+          home,
+          settings,
+        });
+        const service = yield* UsageService.make.pipe(Effect.provide(serviceLayer));
+
+        const window: UsageSummaryInput = {
+          timeZone: "UTC",
+          sinceDay: UsageDay.make("2026-07-30"),
+          untilDay: UsageDay.make("2026-08-02"),
+        };
+
+        // Warm the cache, then write new account usage to disk; non-provisional readQuotaSummary must see it.
+        const warm = yield* service.readSummary(window);
+        assert.strictEqual(
+          warm.buckets.reduce((sum, bucket) => sum + bucket.records, 0),
+          1,
+        );
+        const secondTranscript = NodePath.join(subA, "newer.jsonl");
+        yield* Effect.promise(() =>
+          NodeFSP.writeFile(
+            secondTranscript,
+            claudeLine(2, 80, "claude-fable-5", "2026-08-01T11:00:00Z"),
+          ),
+        );
+
+        const fresh = yield* service.readQuotaSummary(window);
+        assert.strictEqual(
+          fresh.buckets.reduce((sum, bucket) => sum + bucket.records, 0),
+          2,
+        );
+        assert.isFalse(
+          fresh.sources.some(
+            (source) => source.fingerprint.provider === "claude" && source.refreshing === true,
+          ),
+        );
+
+        // Block the first real filesystem walk inside readdir and verify a second scan cannot overlap it after interruption.
+        const realReaddir = (...args: Parameters<typeof NodeFSP.readdir>) =>
+          new Promise<Awaited<ReturnType<typeof NodeFSP.readdir>>>((resolve, reject) => {
+            const [target, options] = args;
+            NodeFS.readdir(
+              target as NodeFS.PathLike,
+              (options ?? {}) as { withFileTypes: true },
+              (error, entries) => {
+                if (error) reject(error);
+                else resolve(entries as unknown as Awaited<ReturnType<typeof NodeFSP.readdir>>);
+              },
+            );
+          });
+        let activeRootReaddirs = 0;
+        let peakRootReaddirs = 0;
+        let rootReaddirStarts = 0;
+        let subAReaddirStarts = 0;
+        let blockedFirst = false;
+        const firstEntered = yield* Deferred.make<void>();
+        let releaseFirst!: () => void;
+        const gateFirst = new Promise<void>((resolve) => {
+          releaseFirst = resolve;
+        });
+
+        const readdirSpy = vi.spyOn(NodeFSP, "readdir").mockImplementation((async (
+          ...args: Parameters<typeof NodeFSP.readdir>
+        ) => {
+          const target = String(args[0]);
+          if (target === subA) subAReaddirStarts += 1;
+          if (target === projectsDir) {
+            rootReaddirStarts += 1;
+            activeRootReaddirs += 1;
+            peakRootReaddirs = Math.max(peakRootReaddirs, activeRootReaddirs);
+            try {
+              if (!blockedFirst) {
+                blockedFirst = true;
+                Deferred.doneUnsafe(firstEntered, Exit.succeed(undefined));
+                await gateFirst;
+              }
+              return await realReaddir(...args);
+            } finally {
+              activeRootReaddirs -= 1;
+            }
+          }
+          return await realReaddir(...args);
+        }) as typeof NodeFSP.readdir);
+
+        try {
+          const fiberA = yield* service.readQuotaSummary(window).pipe(Effect.forkChild);
+          yield* Deferred.await(firstEntered);
+          const fiberB = yield* service
+            .readQuotaSummary({ ...window, sinceDay: UsageDay.make("2026-07-31") })
+            .pipe(Effect.forkChild);
+          const interruptA = yield* Fiber.interrupt(fiberA).pipe(Effect.forkChild);
+          yield* Effect.yieldNow;
+          yield* Effect.yieldNow;
+
+          // While fiberA's aborted readdir has not settled, fiberB must still wait for the semaphore.
+          assert.strictEqual(rootReaddirStarts, 1);
+          assert.strictEqual(peakRootReaddirs, 1);
+
+          releaseFirst();
+          yield* Fiber.join(interruptA);
+          const summaryB = yield* Fiber.join(fiberB);
+
+          assert.strictEqual(peakRootReaddirs, 1);
+          assert.strictEqual(rootReaddirStarts, 2);
+          // Aborted walk never descended into sub-a; only fiberB walked it.
+          assert.strictEqual(subAReaddirStarts, 1);
+          assert.strictEqual(
+            summaryB.buckets.reduce((sum, bucket) => sum + bucket.records, 0),
+            2,
+          );
+
+          // Concurrent quota opens for the same window coalesce into one directory walk.
+          const coalescedEntered = yield* Deferred.make<void>();
+          let releaseCoalesced!: () => void;
+          const gateCoalesced = new Promise<void>((resolve) => {
+            releaseCoalesced = resolve;
+          });
+          let coalescedRootStarts = 0;
+          readdirSpy.mockImplementation((async (...args: Parameters<typeof NodeFSP.readdir>) => {
+            const target = String(args[0]);
+            if (target === projectsDir) {
+              coalescedRootStarts += 1;
+              if (coalescedRootStarts === 1) {
+                Deferred.doneUnsafe(coalescedEntered, Exit.succeed(undefined));
+                await gateCoalesced;
+              }
+            }
+            return await realReaddir(...args);
+          }) as typeof NodeFSP.readdir);
+
+          try {
+            const c1 = yield* service.readQuotaSummary(window).pipe(Effect.forkChild);
+            yield* Deferred.await(coalescedEntered);
+            const c2 = yield* service.readQuotaSummary(window).pipe(Effect.forkChild);
+            yield* Effect.yieldNow;
+            releaseCoalesced();
+            const [res1, res2] = yield* Effect.all([Fiber.join(c1), Fiber.join(c2)]);
+            assert.strictEqual(coalescedRootStarts, 1);
+            assert.strictEqual(
+              res1.buckets.reduce((sum, bucket) => sum + bucket.records, 0),
+              2,
+            );
+            assert.strictEqual(
+              res2.buckets.reduce((sum, bucket) => sum + bucket.records, 0),
+              2,
+            );
+          } finally {
+            releaseCoalesced();
+          }
+        } finally {
+          releaseFirst();
+          readdirSpy.mockRestore();
+        }
+      }),
   );
 });

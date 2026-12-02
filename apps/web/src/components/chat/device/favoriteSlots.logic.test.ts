@@ -9,9 +9,9 @@ describe("resolveFavoriteSlots", () => {
     favorite.model === "gone" ? null : `slot:${favorite.model}`;
 
   it("keeps supplied favourites up to the limit, in order", () => {
-    expect(
-      resolveFavoriteSlots([favorite("a"), favorite("b"), favorite("c")], resolve, 2),
-    ).toEqual(["slot:a", "slot:b"]);
+    expect(resolveFavoriteSlots([favorite("a"), favorite("b"), favorite("c")], resolve, 2)).toEqual(
+      ["slot:a", "slot:b"],
+    );
   });
 
   it("drops a favourite whose model is no longer supplied instead of parking it", () => {

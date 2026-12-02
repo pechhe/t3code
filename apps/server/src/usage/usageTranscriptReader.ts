@@ -77,69 +77,105 @@ function fnv1a(buffer: Buffer): number {
 export async function listTranscriptFiles(
   root: string,
   sinceMs: number,
-  options?: { readonly fileName?: string },
+  options?: { readonly fileName?: string; readonly signal?: AbortSignal },
 ): Promise<{
   readonly files: readonly TranscriptFile[];
   readonly walked: readonly string[];
   readonly failedPaths: number;
 }> {
   const fileName = options?.fileName;
+  const signal = options?.signal;
+  if (signal?.aborted) return { files: [], walked: [], failedPaths: 0 };
   let failedPaths = 0;
   let reading = 0;
-  const waiting: Array<() => void> = [];
-  // Sibling directories read together; each returns its own list so the result keeps readdir order.
-  const walk = async (dir: string): Promise<readonly string[]> => {
-    if (reading < WALK_CONCURRENCY) reading += 1;
-    else await new Promise<void>((resume) => waiting.push(resume));
-    let entries;
-    try {
-      entries = await NodeFSP.readdir(dir, { withFileTypes: true });
-    } catch {
-      failedPaths += 1;
-      return [];
-    } finally {
-      // A waiting directory takes over this slot, so the count only drops when none waits.
-      const next = waiting.shift();
-      if (next === undefined) reading -= 1;
-      else next();
+  const waiting: Array<(acquired: boolean) => void> = [];
+  const acquire = (): Promise<boolean> => {
+    if (signal?.aborted) return Promise.resolve(false);
+    if (reading < WALK_CONCURRENCY) {
+      reading += 1;
+      return Promise.resolve(true);
     }
-    const found = await Promise.all(
-      entries.map((entry) => {
-        const child = NodePath.join(dir, entry.name);
-        if (entry.isDirectory()) return walk(child);
-        return (
-          fileName !== undefined
-            ? entry.name === fileName
-            : entry.name.endsWith(".jsonl") || entry.name.endsWith(".jsonl.zst")
-        )
-          ? [child]
-          : [];
-      }),
-    );
-    return found.flat();
+    return new Promise<boolean>((resolve) => waiting.push(resolve));
   };
-  const candidates = await walk(root);
-
-  const found: Array<TranscriptFile | undefined> = Array.from({ length: candidates.length });
-  const queue = candidates.entries();
-  const statQueued = async (): Promise<void> => {
-    for (const [index, path] of queue) {
+  const release = () => {
+    while (waiting.length > 0) {
+      const next = waiting.shift()!;
+      if (signal?.aborted) {
+        next(false);
+        continue;
+      }
+      next(true);
+      return;
+    }
+    reading -= 1;
+  };
+  const onAbort = () => {
+    while (waiting.length > 0) waiting.shift()!(false);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    // Sibling directories read together; each returns its own list so the result keeps readdir order.
+    const walk = async (dir: string): Promise<readonly string[]> => {
+      if (!(await acquire())) return [];
+      let entries;
       try {
-        const stats = await statFile(path);
-        if (stats.mtimeMs >= sinceMs) {
-          found[index] = { path, size: stats.size, mtimeMs: stats.mtimeMs };
-        }
-      } catch (error) {
-        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
-          failedPaths += 1;
+        if (signal?.aborted) return [];
+        entries = await NodeFSP.readdir(dir, { withFileTypes: true });
+      } catch {
+        if (!signal?.aborted) failedPaths += 1;
+        return [];
+      } finally {
+        release();
+      }
+      if (signal?.aborted) return [];
+      const found = await Promise.all(
+        entries.map((entry) => {
+          if (signal?.aborted) return [];
+          const child = NodePath.join(dir, entry.name);
+          if (entry.isDirectory()) return walk(child);
+          return (
+            fileName !== undefined
+              ? entry.name === fileName
+              : entry.name.endsWith(".jsonl") || entry.name.endsWith(".jsonl.zst")
+          )
+            ? [child]
+            : [];
+        }),
+      );
+      return signal?.aborted ? [] : found.flat();
+    };
+    const candidates = await walk(root);
+    if (signal?.aborted) return { files: [], walked: [], failedPaths: 0 };
+
+    const found: Array<TranscriptFile | undefined> = Array.from({ length: candidates.length });
+    const queue = candidates.entries();
+    const statQueued = async (): Promise<void> => {
+      for (const [index, path] of queue) {
+        if (signal?.aborted) break;
+        try {
+          const stats = await statFile(path);
+          if (signal?.aborted) break;
+          if (stats.mtimeMs >= sinceMs) {
+            found[index] = { path, size: stats.size, mtimeMs: stats.mtimeMs };
+          }
+        } catch (error) {
+          if (
+            !signal?.aborted &&
+            !(error instanceof Error && "code" in error && error.code === "ENOENT")
+          ) {
+            failedPaths += 1;
+          }
         }
       }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(STAT_CONCURRENCY, candidates.length) }, statQueued),
-  );
-  return { files: found.filter((file) => file !== undefined), walked: candidates, failedPaths };
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(STAT_CONCURRENCY, candidates.length) }, statQueued),
+    );
+    if (signal?.aborted) return { files: [], walked: [], failedPaths: 0 };
+    return { files: found.filter((file) => file !== undefined), walked: candidates, failedPaths };
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
 }
 
 export async function readDirectoryVolumeId(path: string): Promise<string> {
@@ -335,8 +371,10 @@ export async function readTranscriptRecords<State>(
   filePath: string,
   format: TranscriptUsageFormat<State>,
   resumeFrom?: TranscriptParsePosition,
-  options?: { readonly streamingThresholdBytes?: number },
+  options?: { readonly streamingThresholdBytes?: number; readonly signal?: AbortSignal },
 ): Promise<TranscriptParseResult | null> {
+  const signal = options?.signal;
+  if (signal?.aborted) return null;
   const streamingThresholdBytes = options?.streamingThresholdBytes ?? STREAMING_THRESHOLD_BYTES;
   const compressed = filePath.endsWith(".jsonl.zst");
   let handle: NodeFSP.FileHandle;
@@ -427,6 +465,7 @@ export async function readTranscriptRecords<State>(
       decoder = undefined;
     };
     for await (const chunk of readChunks(handle, start, compressed)) {
+      if (signal?.aborted) return null;
       let lineStart = 0;
       while (lineStart < chunk.length) {
         const newlineIndex = chunk.indexOf(NEWLINE, lineStart);

@@ -13,6 +13,7 @@ import {
   requiredScopesForProjectMutation,
   ProjectMutation,
   SecretRequestAnswerInput,
+  ThreadUsageStatsInput,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
   AuthEnvironmentMaintainScope,
@@ -164,6 +165,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.championsLearningRead]: AuthOrchestrationReadScope,
   [WS_METHODS.championsList]: AuthOrchestrationReadScope,
   [WS_METHODS.piAccountsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.threadGetUsageStats]: AuthOrchestrationReadScope,
   [WS_METHODS.accountRoutingSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.championsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.championsGet]: AuthOrchestrationReadScope,
@@ -344,6 +346,7 @@ const requiredScopesForSettingsUpdate = (payload: unknown) => {
 const decodeProjectMutation = Schema.decodeUnknownSync(ProjectMutation);
 const decodeAssetCreateUrlInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 const decodeSecretRequestAnswer = Schema.decodeUnknownSync(SecretRequestAnswerInput);
+const decodeThreadUsageStatsInput = Schema.decodeUnknownSync(ThreadUsageStatsInput);
 
 /**
  * A queued edit that omits `attachments` keeps the queued ones, which a payload cannot show;
@@ -406,6 +409,11 @@ const requiredScopesForRpcCall = (
     decodeSecretRequestAnswer(payload).answer.type === "reference"
   ) {
     return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  }
+  if (method === WS_METHODS.threadGetUsageStats) {
+    return decodeThreadUsageStatsInput(payload).includeQuotas === true
+      ? [AuthOrchestrationReadScope, AuthDiagnosticsReadScope]
+      : [AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));

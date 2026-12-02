@@ -11,6 +11,8 @@ import {
 } from "react";
 
 import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/context-window";
+import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
@@ -34,6 +36,12 @@ import {
   nudgeCompactAt,
   resolveCompactLine,
 } from "./compactLine.logic";
+import { ThreadUsagePopoverSection, useThreadUsageStats } from "./ThreadUsagePopoverSection";
+import {
+  cacheHitFraction,
+  cacheHitMeterCopy,
+  compactionHeaderText,
+} from "./threadUsagePopover.logic";
 
 function clampPercent(value: number): number {
   return Math.max(0, Math.min(100, value));
@@ -65,6 +73,8 @@ function isUserWatching() {
 export function DeviceContextBar(props: {
   /** The thread on show, so another thread's numbers are never read as this one's compaction. */
   threadKey: string;
+  /** The thread whose usage stats the black-hole popover reads as it opens. */
+  thread: ScopedThreadRef | null;
   usage: ContextWindowSnapshot | null;
   extensionStatuses?: ReadonlyArray<{ readonly key: string; readonly text: string }> | undefined;
   /** The thread's Pi instance has Pi Blackhole, so the glyph shows before its session reports. */
@@ -189,12 +199,17 @@ export function DeviceContextBar(props: {
           <BlackholeStatusControl
             mode={glyphMode}
             status={blackhole}
+            currentContextTokens={usage?.usedTokens ?? null}
+            compactAtTokens={
+              compactLine.position !== null && !compactLine.unreported ? compactLine.position : null
+            }
             compactionShare={
               usage && compactLine.position !== null && !compactLine.unreported
                 ? usage.usedTokens / compactLine.position
                 : (blackhole?.compactionFraction ?? null)
             }
             compactionSavings={props.compactionSavings}
+            thread={props.thread}
             canOperateThread={props.canOperateThread}
             compactDisabled={props.compactDisabled}
             onRunCommand={props.onRunBlackholeCommand}
@@ -570,9 +585,12 @@ function BlackholeStatusControl(props: {
   mode: Exclude<CompactionGlyphMode, null>;
   /** Null while no session is running to report memory. */
   status: BlackholeStatusSnapshot | null;
+  currentContextTokens: number | null;
+  compactAtTokens: number | null;
   /** Context in use as a share of the point where the thread compacts. */
   compactionShare: number | null;
   compactionSavings: ThreadCompactionSavings | undefined;
+  thread: ScopedThreadRef | null;
   canOperateThread: boolean;
   compactDisabled: boolean;
   onRunCommand: ((command: string) => void) | undefined;
@@ -581,7 +599,15 @@ function BlackholeStatusControl(props: {
 }) {
   const [open, setOpen] = useState(false);
   const [pillEl, setPillEl] = useState<HTMLButtonElement | null>(null);
+  const usageStats = useThreadUsageStats(props.thread);
+  const changeOpen = (next: boolean) => {
+    if (next && !open) usageStats.refresh();
+    setOpen(next);
+  };
   const { mode, status, compactionSavings } = props;
+  const { stats } = usageStats;
+  const cacheHit = stats ? cacheHitFraction(stats.thread.totals) : null;
+  const hasSawtooth = (stats?.turns.length ?? 0) >= 2;
   const isMemory = mode === "memory";
   const worker = isMemory ? (status?.worker ?? null) : null;
   const work = worker?.kind === "running" ? BLACKHOLE_WORK[worker.phase] : null;
@@ -600,16 +626,21 @@ function BlackholeStatusControl(props: {
             ? `Wrote ${wrote} ${wrote === 1 ? "note" : "notes"}`
             : "Up to date";
   const compactionCount = compactionSavings?.compactionCount ?? 0;
+  const resolve = useMessages();
+  const cacheHitCopy = cacheHitMeterCopy(resolve);
   const headerStatus = isMemory
     ? { text: statusLine, warning: Boolean(work) }
-    : props.compacting
-      ? { text: "Compacting…", warning: true }
-      : compactionCount > 0
-        ? {
-            text: `${compactionCount} ${compactionCount === 1 ? "compaction" : "compactions"}`,
-            warning: false,
-          }
-        : null;
+    : (() => {
+        const text = compactionHeaderText(
+          {
+            compacting: props.compacting,
+            compactionCount,
+            stats,
+          },
+          resolve,
+        );
+        return text === null ? null : { text, warning: props.compacting };
+      })();
 
   const runAndClose = (command: string) => {
     setOpen(false);
@@ -617,7 +648,7 @@ function BlackholeStatusControl(props: {
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={changeOpen}>
       <button
         ref={setPillEl}
         type="button"
@@ -627,12 +658,19 @@ function BlackholeStatusControl(props: {
         aria-haspopup="dialog"
         aria-label={isMemory ? "Memory" : "Compaction"}
         onPointerDown={(event) => event.preventDefault()}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => changeOpen(!open)}
       >
         <BlackholeGlyph compacting={props.compacting} />
         {pillLabel}
       </button>
-      <PopoverPopup anchor={pillEl} side="top" align="end" width="md" padding="compact">
+      <PopoverPopup
+        anchor={pillEl}
+        side="top"
+        align="end"
+        width="lg"
+        padding="compact"
+        initialFocus={false}
+      >
         <div className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-xs font-semibold text-foreground">
@@ -642,8 +680,8 @@ function BlackholeStatusControl(props: {
               <span
                 className={
                   headerStatus.warning
-                    ? "text-2xs whitespace-nowrap text-warning"
-                    : "text-2xs whitespace-nowrap text-muted-foreground"
+                    ? "font-mono text-2xs whitespace-nowrap tabular-nums text-warning"
+                    : "font-mono text-2xs whitespace-nowrap tabular-nums text-muted-foreground"
                 }
               >
                 {headerStatus.text}
@@ -651,33 +689,53 @@ function BlackholeStatusControl(props: {
             ) : null}
           </div>
 
-          <dl className="grid grid-cols-[auto_minmax(0,1fr)_4ch] items-center gap-x-2.5 gap-y-1.5 text-2xs">
-            {isMemory ? (
-              <>
-                <BlackholeMeter
-                  label="Next notes"
-                  hint="New context since notes were last written. At 100% a background model writes more."
-                  fraction={status?.observerFraction ?? null}
-                  off={memoryOff}
-                  live={worker?.kind === "running" && worker.phase === "observer"}
-                />
-                <BlackholeMeter
-                  label="Notes stored"
-                  hint="How full the note store is. As it fills, older notes are condensed and stale ones dropped."
-                  fraction={status?.poolFraction ?? null}
-                  off={memoryOff}
-                  live={false}
-                />
-              </>
-            ) : null}
-            <BlackholeMeter
-              label="Until compaction"
-              hint="Context in use towards the line on the bar, where older turns fold into a summary."
-              fraction={props.compactionShare}
-              off={false}
-              live={!isMemory && props.compacting}
-            />
-          </dl>
+          {isMemory || !hasSawtooth ? (
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)_4ch] items-center gap-x-2.5 gap-y-1.5 text-2xs">
+              {isMemory ? (
+                <>
+                  <BlackholeMeter
+                    label="Next notes"
+                    hint="New context since notes were last written. At 100% a background model writes more."
+                    fraction={status?.observerFraction ?? null}
+                    off={memoryOff}
+                    live={worker?.kind === "running" && worker.phase === "observer"}
+                  />
+                  <BlackholeMeter
+                    label="Notes stored"
+                    hint="How full the note store is. As it fills, older notes are condensed and stale ones dropped."
+                    fraction={status?.poolFraction ?? null}
+                    off={memoryOff}
+                    live={false}
+                  />
+                </>
+              ) : null}
+              {!hasSawtooth ? (
+                <>
+                  <BlackholeMeter
+                    label="Until compaction"
+                    hint="Context in use towards the line on the bar, where older turns fold into a summary."
+                    fraction={props.compactionShare}
+                    off={false}
+                    live={!isMemory && props.compacting}
+                  />
+                  <BlackholeMeter
+                    label={cacheHitCopy.label}
+                    hint={cacheHitCopy.hint}
+                    fraction={cacheHit}
+                    off={false}
+                    live={false}
+                  />
+                </>
+              ) : null}
+            </dl>
+          ) : null}
+
+          <ThreadUsagePopoverSection
+            state={usageStats}
+            currentContextTokens={props.currentContextTokens}
+            compactAtTokens={props.compactAtTokens}
+            compactionShare={props.compactionShare}
+          />
 
           <div className="flex items-center justify-between gap-2">
             <span className="text-2xs whitespace-nowrap text-muted-foreground/70">

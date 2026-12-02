@@ -160,6 +160,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.championsStartMetricsLead]: "champions",
   [WS_METHODS.championsFindingAction]: "champions",
   [WS_METHODS.piAccountsList]: "provider",
+  [WS_METHODS.threadGetUsageStats]: "server",
   [WS_METHODS.piAccountsSaveKey]: "provider",
   [WS_METHODS.piAccountsRemove]: "provider",
   [WS_METHODS.piAccountsSeparate]: "provider",

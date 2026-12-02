@@ -4410,6 +4410,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               {deviceComposer && !isComposerApprovalState ? (
                 <DeviceContextBar
                   threadKey={`${routeThreadRef.environmentId}:${routeThreadRef.threadId}`}
+                  thread={routeThreadRef}
                   usage={
                     activeContextWindow && {
                       ...activeContextWindow,

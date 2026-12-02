@@ -144,4 +144,9 @@ export type ProviderUsageReader<Config, R> =
       readonly scan: (
         input: ProviderUsageScanInput<Config>,
       ) => Effect.Effect<ReadonlyArray<ProviderUsageScan>, UsageReadError, R>;
+      /** Existing canonical source directories per instance, matching `ProviderUsageScan.dir`. */
+      readonly instanceDirectories?: (input: {
+        readonly instances: ReadonlyArray<ProviderUsageInstance<Config>>;
+        readonly settings: ServerSettings;
+      }) => Effect.Effect<ReadonlyMap<ProviderInstanceId, ReadonlySet<string>>, never, R>;
     });

@@ -72,6 +72,8 @@ export interface AggregateOptions {
   readonly modelAliases?: ReadonlyMap<string, string>;
   readonly rateModel?: (provider: UsageRecord["provider"], model: string) => string | undefined;
   readonly modelFilter?: UsageModelFilter;
+  /** When true, aliases affect pricing only; buckets keep the record's original model. */
+  readonly preserveOriginalModel?: boolean;
   readonly resolution?: UsageResolution;
   readonly sinceTimeMs?: number;
   readonly untilTimeMs?: number;
@@ -265,7 +267,7 @@ export class UsageAggregator {
 
   add(input: UsageRecord, sourcePath?: string): boolean {
     if (!keepsUsageRecord(this.#options.modelFilter, input)) return false;
-    const record = this.#mapModel(input);
+    const record = this.#options.preserveOriginalModel === true ? input : this.#mapModel(input);
     if (record.dedupeKey !== null) {
       const held = this.#seen.get(record.dedupeKey);
       if (held !== undefined) {
@@ -324,7 +326,9 @@ export class UsageAggregator {
   }
 
   #accumulate(bucket: MutableBucket, record: UsageRecord): void {
-    const priced = priceUsage(this.#options.rates, record, this.#options.priceOverrides);
+    const pricedRecord =
+      this.#options.preserveOriginalModel === true ? this.#mapModel(record) : record;
+    const priced = priceUsage(this.#options.rates, pricedRecord, this.#options.priceOverrides);
 
     const totals = bucket.totals;
     totals.uncachedInputTokens += record.totals.uncachedInputTokens;
@@ -351,7 +355,7 @@ export class UsageAggregator {
     bucket.speedPremiumUsd += priced.speedPremiumUsd;
     bucket.cacheSavingsUsd += cacheSavingsUsd(
       this.#options.rates,
-      record,
+      pricedRecord,
       this.#options.priceOverrides,
     );
     bucket.records += 1;

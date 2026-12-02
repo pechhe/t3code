@@ -1162,3 +1162,82 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("requires diagnostics:read when thread.getUsageStats requests account quotas", () =>
+  Effect.gen(function* () {
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (
+          tag,
+        ): tag is Exclude<
+          keyof typeof RPC_REQUIRED_SCOPES,
+          typeof WS_METHODS.threadGetUsageStats
+        > => tag !== WS_METHODS.threadGetUsageStats,
+      ),
+    );
+    const seen: Array<{ readonly threadId: string; readonly includeQuotas?: boolean | undefined }> =
+      [];
+    const emptyBucket = {
+      totals: {
+        uncachedInputTokens: 0,
+        cachedInputTokens: 0,
+        cacheCreationTokens: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+      },
+      costUsd: 0,
+      cachedCostUsd: 0,
+      effectiveTokens: 0,
+      cachedEffectiveTokens: 0,
+      records: 0,
+      unpricedRecords: 0,
+    };
+    const handler = group.toLayerHandler(WS_METHODS.threadGetUsageStats, (input) =>
+      Effect.sync(() => {
+        seen.push(input);
+        return {
+          threadId: input.threadId,
+          readAt: "2026-12-02T12:00:00.000Z",
+          thread: emptyBucket,
+          helpers: emptyBucket,
+          helperCount: 0,
+          compaction: { compactor: null, count: 0 },
+          recall: { calls: 0, errors: 0 },
+          quotas: [],
+          turns: [],
+          turnCount: 0,
+        };
+      }),
+    );
+    const narrow = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(Layer.merge(handler, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+    );
+    const callNarrow = narrow[WS_METHODS.threadGetUsageStats];
+    yield* callNarrow({ threadId: ThreadId.make("t-1") });
+    yield* callNarrow({ threadId: ThreadId.make("t-2"), includeQuotas: false });
+    expect(
+      yield* callNarrow({ threadId: ThreadId.make("t-3"), includeQuotas: true }).pipe(Effect.flip),
+    ).toMatchObject({
+      requiredPermission: AuthDiagnosticsReadScope,
+    });
+
+    const diagnosticReader = yield* RpcTest.makeClient(group).pipe(
+      Effect.provide(
+        Layer.merge(
+          handler,
+          RpcAuthorization.layer([AuthOrchestrationReadScope, AuthDiagnosticsReadScope]),
+        ),
+      ),
+    );
+    yield* diagnosticReader[WS_METHODS.threadGetUsageStats]({
+      threadId: ThreadId.make("t-4"),
+      includeQuotas: true,
+    });
+
+    expect(seen).toEqual([
+      { threadId: "t-1" },
+      { threadId: "t-2", includeQuotas: false },
+      { threadId: "t-4", includeQuotas: true },
+    ]);
+  }).pipe(Effect.scoped),
+);

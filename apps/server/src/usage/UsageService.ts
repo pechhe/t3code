@@ -129,6 +129,27 @@ function isLaterRead(a: CachedFile, b: CachedFile): boolean {
   return a.mtimeMs > b.mtimeMs || (a.mtimeMs === b.mtimeMs && a.size > b.size);
 }
 
+// Drain aborted filesystem promises before finalizers release the quota scan semaphore.
+function runCancellablePromise<A>(task: (signal: AbortSignal) => Promise<A>) {
+  return Effect.uninterruptibleMask((restore) =>
+    Effect.suspend(() => {
+      const controller = new AbortController();
+      const running = task(controller.signal);
+      return restore(
+        Effect.callback<A>((resume) => {
+          void running.then(
+            (value) => resume(Effect.succeed(value)),
+            (error) => resume(Effect.die(error)),
+          );
+          return Effect.sync(() => controller.abort()).pipe(
+            Effect.andThen(Effect.promise(() => running.catch(() => undefined))),
+          );
+        }),
+      );
+    }),
+  );
+}
+
 const sharedSessionProviders: ReadonlySet<UsageProviderKind> = new Set(
   transcriptReaders.flatMap(({ reader }) =>
     reader.format.sharedSessionsAcrossFiles ? [reader.provider] : [],
@@ -165,7 +186,20 @@ export class UsageService extends Context.Service<
   UsageService,
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
+    /** Serialized, interruptible summary preserving unaliased model ids for quota attribution. */
+    readonly readQuotaSummary: (
+      input: UsageSummaryInput,
+    ) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
+    /** The rates, overrides, aliases, and fallback rate-model resolver a summary prices with. */
+    readonly readRateTables: Effect.Effect<{
+      readonly rates: RateTable;
+      readonly overrides: RateTable;
+      readonly aliases: ReadonlyMap<string, string>;
+      readonly rateModel: (provider: UsageProviderKind, model: string) => string | undefined;
+    }>;
+    /** Resolved source directory paths per provider instance id, matching UsageBucket.sourcePath. */
+    readonly readInstanceSourcePaths: Effect.Effect<ReadonlyMap<string, ReadonlySet<string>>>;
   }
 >()("t3/usage/UsageService") {}
 
@@ -599,7 +633,9 @@ export const make = Effect.gen(function* () {
         ? cached.position
         : undefined;
 
-    const parsed = yield* Effect.promise(() => readTranscriptRecords(filePath, format, resumeFrom));
+    const parsed = yield* runCancellablePromise((signal) =>
+      readTranscriptRecords(filePath, format, resumeFrom, { signal }),
+    );
     // A read failure is not an empty transcript: caching it under this
     // (size, mtime) would silently drop the file's usage until it changes.
     if (parsed === null)
@@ -722,8 +758,11 @@ export const make = Effect.gen(function* () {
     }
     // scanSummary aggregates the saved files, as it does for a deleted directory.
     if (fromMemory) return { ...identity, files: [] } satisfies ScannedDir;
-    const { files, walked, failedPaths } = yield* Effect.promise(() =>
-      listTranscriptFiles(dir, windowStartMs, fileName === undefined ? undefined : { fileName }),
+    const { files, walked, failedPaths } = yield* runCancellablePromise((signal) =>
+      listTranscriptFiles(dir, windowStartMs, {
+        ...(fileName === undefined ? {} : { fileName }),
+        signal,
+      }),
     );
     const read = yield* Effect.forEach(
       files,
@@ -832,6 +871,7 @@ export const make = Effect.gen(function* () {
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
+    preserveOriginalModel = false,
   ) {
     if (input.sinceDay > input.untilDay) {
       return yield* new UsageReadError({
@@ -1026,6 +1066,7 @@ export const make = Effect.gen(function* () {
       priceOverrides,
       modelAliases,
       rateModel: (provider, model) => providerRateModels.get(provider)?.(model),
+      ...(preserveOriginalModel ? { preserveOriginalModel: true } : {}),
       ...(input.modelFilter === undefined ? {} : { modelFilter: input.modelFilter }),
     });
 
@@ -1207,15 +1248,22 @@ export const make = Effect.gen(function* () {
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
+    preserveOriginalModel = false,
   ) {
-    const { summary, fromMemory } = yield* scanSummary(input, settings, provisional);
+    const { summary, fromMemory } = yield* scanSummary(
+      input,
+      settings,
+      provisional,
+      preserveOriginalModel,
+    );
     // With nothing marked refreshing the client would keep a saved answer as final.
     return fromMemory && !summary.sources.some((source) => source.refreshing === true)
-      ? (yield* scanSummary(input, settings, false)).summary
+      ? (yield* scanSummary(input, settings, false, preserveOriginalModel)).summary
       : summary;
   });
 
   const inflightScans = new Map<string, Deferred.Deferred<UsageSummary, UsageReadError>>();
+  const quotaScanSemaphore = yield* Semaphore.make(1);
 
   const scanKey = (
     input: UsageSummaryInput,
@@ -1269,7 +1317,140 @@ export const make = Effect.gen(function* () {
     return yield* Deferred.await(deferred);
   });
 
-  return { readSummary, refreshRates, awaitPersisted } as const;
+  interface InflightQuotaScan {
+    readonly deferred: Deferred.Deferred<UsageSummary, UsageReadError>;
+    fiber: Fiber.Fiber<UsageSummary, UsageReadError> | undefined;
+    waiters: number;
+  }
+  const inflightQuotaScans = new Map<string, InflightQuotaScan>();
+
+  // Serialized and coalesced: concurrent opens share one scan, and cancelling all waiters interrupts and drains it.
+  const readQuotaSummary = Effect.fn("UsageService.readQuotaSummary")(function* (
+    requested: UsageSummaryInput,
+  ) {
+    const { modelFilter: requestedFilter, ...unfiltered } = requested;
+    const modelFilter = canonicalModelFilter(requestedFilter);
+    const input = modelFilter === undefined ? unfiltered : { ...unfiltered, modelFilter };
+    const settings = yield* readSettings;
+    const provisional = input.provisional === true && input.awaitRefresh !== true;
+    const key = scanKey(input, settings, provisional);
+
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        let entry = inflightQuotaScans.get(key);
+        if (entry !== undefined) {
+          entry.waiters += 1;
+        } else {
+          const deferred = Deferred.makeUnsafe<UsageSummary, UsageReadError>();
+          const created: InflightQuotaScan = { deferred, fiber: undefined, waiters: 1 };
+          inflightQuotaScans.set(key, created);
+          created.fiber = yield* quotaScanSemaphore
+            .withPermits(1)(
+              readWindow(input, settings, provisional, true).pipe(
+                Effect.tap(() => schedulePersist),
+              ),
+            )
+            .pipe(
+              Effect.onExit((exit) =>
+                Effect.sync(() => {
+                  if (inflightQuotaScans.get(key) === created) inflightQuotaScans.delete(key);
+                }).pipe(Effect.andThen(Deferred.done(deferred, exit))),
+              ),
+              Effect.forkDetach,
+            );
+          entry = created;
+        }
+
+        const active = entry;
+        return yield* restore(Deferred.await(active.deferred)).pipe(
+          Effect.onInterrupt(() =>
+            Effect.gen(function* () {
+              active.waiters -= 1;
+              if (active.waiters <= 0) {
+                if (inflightQuotaScans.get(key) === active) inflightQuotaScans.delete(key);
+                if (active.fiber !== undefined) yield* Fiber.interrupt(active.fiber);
+              }
+            }),
+          ),
+        );
+      }),
+    );
+  });
+
+  const readRateTables = Effect.all([
+    loadSavedRates,
+    settingsService.getSettings.pipe(Effect.orElseSucceed(() => null)),
+  ]).pipe(
+    Effect.map(([, settings]) => ({
+      rates,
+      overrides: createOverrideRateTable(settings?.usagePriceOverrides ?? {}),
+      aliases: resolveModelAliases(settings?.usageModelAliases ?? {}),
+      rateModel: (provider: UsageProviderKind, model: string) =>
+        providerRateModels.get(provider)?.(model),
+    })),
+  );
+
+  const readInstanceSourcePaths = Effect.gen(function* () {
+    const settings = yield* settingsService.getSettings.pipe(Effect.orElseSucceed(() => null));
+    const byInstance = new Map<string, Set<string>>();
+    if (settings === null) return byInstance;
+    for (const { driver, reader } of transcriptReaders) {
+      const instances = yield* usageInstances(driver, settings);
+      for (const instance of instances) {
+        if (!instance.configured && byInstance.has(instance.instanceId)) continue;
+        const dirs = yield* reader.directories(instance, { awaitRefresh: false }).pipe(
+          Effect.provideContext(readerContext),
+          Effect.orElseSucceed(() => []),
+        );
+        let paths = byInstance.get(instance.instanceId);
+        if (paths === undefined) {
+          paths = new Set<string>();
+          byInstance.set(instance.instanceId, paths);
+        }
+        for (const { dir: directory } of dirs) {
+          const fallback = sourceCache.get(`${reader.provider}\0${directory}`)?.dir ?? directory;
+          const resolved = yield* fileSystem
+            .realPath(directory)
+            .pipe(Effect.orElseSucceed(() => fallback));
+          paths.add(resolved);
+        }
+      }
+    }
+    for (const { driver, reader } of scanReaders) {
+      if (reader.instanceDirectories === undefined) continue;
+      const allInstances = yield* usageInstances(driver, settings);
+      const configuredIds = new Set(
+        allInstances
+          .filter((instance) => instance.configured)
+          .map((instance) => instance.instanceId),
+      );
+      const instances = allInstances.filter(
+        (instance) => instance.configured || !configuredIds.has(instance.instanceId),
+      );
+      const scannedDirs = yield* reader.instanceDirectories({ instances, settings }).pipe(
+        Effect.provideContext(readerContext),
+        Effect.orElseSucceed(() => new Map()),
+      );
+      for (const [instanceId, dirs] of scannedDirs) {
+        let paths = byInstance.get(instanceId);
+        if (paths === undefined) {
+          paths = new Set<string>();
+          byInstance.set(instanceId, paths);
+        }
+        for (const dir of dirs) paths.add(dir);
+      }
+    }
+    return byInstance;
+  }).pipe(Effect.withSpan("UsageService.readInstanceSourcePaths"));
+
+  return {
+    readSummary,
+    readQuotaSummary,
+    refreshRates,
+    readRateTables,
+    readInstanceSourcePaths,
+    awaitPersisted,
+  } as const;
 });
 
 export const layer = Layer.effect(UsageService, make);
