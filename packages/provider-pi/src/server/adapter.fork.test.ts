@@ -694,7 +694,7 @@ describe("PiAdapterV2", () => {
         assert.include(readOnly, "--no-mcp");
         assert.deepEqual(
           readOnly.slice(readOnly.indexOf("--tools"), readOnly.indexOf("--tools") + 2),
-          ["--tools", "read,grep,find,ls,tool_search,codemode,bash"],
+          ["--tools", "read,grep,find,ls,tool_search,codemode,vcc_hybrid_recall,bash"],
         );
         assert.deepEqual(
           readOnly.slice(

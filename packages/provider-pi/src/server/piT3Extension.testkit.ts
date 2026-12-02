@@ -13,7 +13,11 @@ import { PI_T3_EXTENSION_SOURCE } from "./piT3Extension.ts";
 
 export interface FakePiTool {
   readonly name: string;
-  readonly sourceInfo?: { readonly path?: string; readonly source?: string };
+  readonly sourceInfo?: {
+    readonly path?: string;
+    readonly source?: string;
+    readonly scope?: string;
+  };
   readonly annotations?: { readonly readOnlyHint?: boolean };
 }
 

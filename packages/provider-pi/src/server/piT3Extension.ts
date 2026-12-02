@@ -511,6 +511,16 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     env(ROLE_ENV) === "scout" &&
     (name === "google_search" || name === "read_url_content" || isDonsetchWebTool(name, ctx));
 
+  const isVccHybridPackageSource = (source: string | undefined) =>
+    source !== undefined && ${/^git:(?:https:\/\/)?github\.com\/choam2426\/vcc-hybrid(?:\.git)?(?:@[^\s/]+)?$/u}.test(source);
+  const isVccHybridRecallTool = (name: string) =>
+    name === "vcc_hybrid_recall" &&
+    pi.getAllTools?.().some((tool) =>
+      tool.name === name &&
+      tool.sourceInfo?.scope === "user" &&
+      isVccHybridPackageSource(tool.sourceInfo.source)
+    );
+
   const isBuiltinReadOnlyTool = (name: string) => {
     if (!READ_ONLY_TOOLS.has(name)) return false;
     if (typeof pi.getAllTools !== "function") return true;
@@ -609,6 +619,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
         isCodemodeContainer(event.toolName) ||
         (event.toolName === "tool_search" && hasBuiltinToolSearch()) ||
         isScoutWebTool(event.toolName, ctx) ||
+        isVccHybridRecallTool(event.toolName) ||
         isApprovedMcpTool(event.toolName)
       ) {
         return;
@@ -624,6 +635,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       isCodemodeContainer(event.toolName) ||
       (event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
       isDonsetchWebTool(event.toolName, ctx) ||
+      isVccHybridRecallTool(event.toolName) ||
       isApprovedMcpTool(event.toolName)
     ) {
       return;

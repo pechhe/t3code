@@ -225,6 +225,7 @@ describe("pi T3 MCP injection", () => {
         const allowed = launch.args[launch.args.indexOf("--tools") + 1]!.split(",");
         const excluded = launch.args[launch.args.indexOf("--exclude-tools") + 1]!.split(",");
         assert.include(allowed, "codemode");
+        assert.include(allowed, "vcc_hybrid_recall");
         assert.notInclude(excluded, "codemode");
         assert.equal(allowed.includes("bash"), shell);
         assert.equal(excluded.includes("bash"), !shell);
@@ -245,6 +246,20 @@ describe("pi T3 MCP injection", () => {
       }
     },
   );
+
+  it("withholds compaction recall without the T3 permission hook", () => {
+    const launch = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: {},
+      mcpSession: undefined,
+      extensionPath: undefined,
+      readOnlyTools: true,
+    });
+    assert.notInclude(
+      launch.args[launch.args.indexOf("--tools") + 1]!.split(","),
+      "vcc_hybrid_recall",
+    );
+  });
 
   it("strips an inherited PI_SUBAGENT_CHILD from non-delegated sessions", () => {
     const launch = buildPiRpcLaunch({

@@ -88,7 +88,7 @@ describe("pi T3 MCP injection", () => {
     const added = launch.args.indexOf("--tools");
     assert.deepEqual(launch.args.slice(added, added + 2), [
       "--tools",
-      "read,grep,find,ls,tool_search,codemode,mcp__t3-code__*,mcp__t3_code__*,mcp__weave__*",
+      "read,grep,find,ls,tool_search,codemode,vcc_hybrid_recall,mcp__t3-code__*,mcp__t3_code__*,mcp__weave__*",
     ]);
     assert.include(launch.args, "anthropic");
     assert.equal(launch.env[T3_MCP_URL_ENV], mcpSession.endpoint);
@@ -107,7 +107,7 @@ describe("pi T3 MCP injection", () => {
         withoutMcp.args.indexOf("--tools"),
         withoutMcp.args.indexOf("--tools") + 2,
       ),
-      ["--tools", "read,grep,find,ls,tool_search,codemode"],
+      ["--tools", "read,grep,find,ls,tool_search,codemode,vcc_hybrid_recall"],
     );
     assert.deepEqual(
       withoutMcp.args.slice(

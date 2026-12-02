@@ -231,8 +231,10 @@ const PI_MUTATING_BUILTIN_TOOLS = [
   "list_mcp_resource_templates",
   "read_mcp_resource",
 ] as const;
-/** Plain names form an explicit --tools allowlist so user extensions cannot add tools. */
+/** Pi built-ins and bundled tools eligible for the read-only --tools allowlist. */
 const PI_READ_ONLY_TOOLS = ["read", "grep", "find", "ls", "tool_search", "codemode"] as const;
+/** Optional user extension tools whose provenance the T3 permission hook checks at call time. */
+const PI_READ_ONLY_EXTENSION_TOOLS = ["vcc_hybrid_recall"] as const;
 
 /** Web tools a Pi scout may list: Antigravity search and DonSeTch reads. */
 const PI_SCOUT_WEB_TOOLS = [
@@ -358,6 +360,7 @@ export function buildPiRpcLaunch(input: {
     hasT3Extension && input.readOnlyTools === true && input.readOnlyShell === true;
   const readOnlyAllowedTools = [
     ...PI_READ_ONLY_TOOLS,
+    ...(hasT3Extension ? PI_READ_ONLY_EXTENSION_TOOLS : []),
     ...(delegatedRole === "scout" ? PI_SCOUT_WEB_TOOLS : []),
     ...(readOnlyShell ? ["bash"] : []),
     ...allowedReadOnlyMcpPatterns,

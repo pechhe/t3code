@@ -893,6 +893,68 @@ describe("Pi tool discovery permissions", () => {
     }
   });
 
+  it.each([
+    { role: "advisor", source: "git:github.com/choam2426/vcc-hybrid" },
+    { role: "reviewer", source: "git:github.com/choam2426/vcc-hybrid@v1.2.3" },
+    { role: "scout", source: "git:https://github.com/choam2426/vcc-hybrid.git" },
+    { role: "browser", source: "git:https://github.com/choam2426/vcc-hybrid.git@abc123" },
+  ])("allows trusted compaction recall in a read-only $role session", async ({ role, source }) => {
+    const extension = await loadPiT3Extension({
+      environment: { T3_PI_READ_ONLY: "1", T3_PI_AGENT_ROLE: role },
+      allTools: [{ name: "vcc_hybrid_recall", sourceInfo: { scope: "user", source } }],
+    });
+    const result = await extension.hook<ToolCallHook>("tool_call")({
+      toolName: "vcc_hybrid_recall",
+      input: {},
+    });
+    assert.isUndefined(result);
+  });
+
+  it.each(["read-only", "approval-required", "auto-accept-edits"])(
+    "auto-approves only trusted compaction recall in %s mode",
+    async (mode) => {
+      const source = "git:github.com/choam2426/vcc-hybrid";
+      const cases = [
+        { label: "user package", sourceInfo: { source, scope: "user" }, trusted: true },
+        { label: "project package", sourceInfo: { source, scope: "project" }, trusted: false },
+        { label: "missing scope", sourceInfo: { source }, trusted: false },
+        { label: "missing provenance", sourceInfo: undefined, trusted: false },
+        ...[
+          "git:github.com/other/vcc-hybrid",
+          `${source}-other`,
+          "npm:vcc-hybrid",
+          "/user/vcc-hybrid",
+        ].map((untrustedSource) => ({
+          label: untrustedSource,
+          sourceInfo: { source: untrustedSource, scope: "user" },
+          trusted: false,
+        })),
+      ];
+      const readOnly = mode === "read-only";
+      const toolName = "vcc_hybrid_recall";
+      for (const { label, sourceInfo, trusted } of cases) {
+        const extension = await loadPiT3Extension({
+          environment: readOnly ? { T3_PI_READ_ONLY: "1" } : { T3_PI_RUNTIME_MODE: mode },
+          allTools: [{ name: toolName, ...(sourceInfo === undefined ? {} : { sourceInfo }) }],
+        });
+        let asked = false;
+        const result = await extension.hook<ToolCallHook>("tool_call")(
+          { toolName, input: {} },
+          {
+            ui: {
+              confirm: async () => {
+                asked = true;
+                return false;
+              },
+            },
+          },
+        );
+        assert.equal(result?.block === true, !trusted, label);
+        assert.equal(asked, !trusted && !readOnly, label);
+      }
+    },
+  );
+
   it("auto-approves the legacy DonSeTch package's screenshot", async () => {
     const extension = await loadPiT3Extension({
       environment: { T3_PI_RUNTIME_MODE: "approval-required" },
