@@ -1357,7 +1357,7 @@ function makeLocalCommandHarness(input: {
           recoveredRoles: () => Effect.succeed([]),
           resolveStance: ({ thread }) =>
             Effect.succeed({
-              stance: thread?.stanceChoice?.stance ?? "implement",
+              stance: thread?.stanceChoice?.stance ?? "auto",
               source: thread?.stanceChoice?.chosenBy ?? "fallback",
             }),
           rankedTextModels: ({ providers }) =>
@@ -1429,14 +1429,8 @@ effectIt.effect("uses the current stance on each turn of a thread with native hi
       deliverTurn: true,
     });
     const initial = harness.projection();
-    harness.setProjection({
-      ...initial,
-      thread: { ...initial.thread, stanceChoice: { stance: "orchestrate", chosenBy: "owner" } },
-    });
     yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain(
-      "Delegation stance: orchestrate",
-    );
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain("Delegation stance: auto");
     harness.setProjection({
       ...initial,
       thread: { ...initial.thread, stanceChoice: { stance: "implement", chosenBy: "owner" } },
@@ -1446,7 +1440,7 @@ effectIt.effect("uses the current stance on each turn of a thread with native hi
       "Delegation stance: implement",
     );
     expect(harness.startTurn.mock.calls[1]?.[0].message.text).not.toContain(
-      "Delegation stance: orchestrate",
+      "Delegation stance: auto",
     );
   }),
 );
@@ -1508,7 +1502,7 @@ effectIt.effect.each([
         }
         expect(text.includes("land each repository")).toBe(attached);
       } else {
-        expect(text).toBe(`${delegationStanceNote("implement")}\n\nUser message:\nContinue`);
+        expect(text).toBe(`${delegationStanceNote("auto")}\n\nUser message:\nContinue`);
       }
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
@@ -1831,7 +1825,7 @@ effectIt.effect.each([
 
     const text = harness.startTurn.mock.calls[0]![0].message.text;
     if (folder === null)
-      expect(text).toBe(`${delegationStanceNote("implement")}\n\nUser message:\nContinue`);
+      expect(text).toBe(`${delegationStanceNote("auto")}\n\nUser message:\nContinue`);
     else expect(text).toContain(`\`${folder}\``);
   }).pipe(
     Effect.scoped,

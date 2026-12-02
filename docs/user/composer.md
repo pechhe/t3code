@@ -169,17 +169,20 @@ picker's Favorites tab by dragging a row, or with **Alt+↑** and **Alt+↓** on
 
 ## Delegation stance
 
-The two-position lever beside the model controls sets how much a thread hands to
-other agents. Its stops, top to bottom, are Orchestrate and Implement; hover a stop's
+The three-position lever beside the model controls sets how much a thread hands to
+other agents. Its stops, top to bottom, are Orchestrate, Auto and Implement; hover a stop's
 icon to see its name and what it does.
 
 - **Orchestrate**: the agent keeps the outcome, the decisions and the checking, and
   hands building to implementers wherever the design is settled.
+- **Auto**: the agent does the work itself by default. It can hand off work or start
+  another thread when independent work can genuinely run in parallel, needs distinct
+  specialists, or belongs to a multi-part Spec.
 - **Implement**: the agent builds everything itself. It can still start read-only
   helpers (a scout, browser task, reviewer or advisor); T3 refuses to start a writing
-  helper for it.
+  helper or launch a new thread for it.
 
-A new thread starts on its model's default stance, or on Implement when the model has
+A new thread starts on its model's default stance, or on Auto when the model has
 none. Set a default per model in **Settings → Delegation → Models**. Once you move
 the lever it stays where you put it, including when you change the model. You can
 move it on an existing thread at any time, and the next message uses the new stance.
@@ -194,7 +197,7 @@ A message that is a slash command, such as `/goal`, is sent unchanged and carrie
 stance guidance; the agent takes its stance from the thread's ordinary messages.
 Helpers follow their role instead of a model default: an implementer builds its piece
 itself, and so does a Spec lead (an implementer handed a whole Spec) unless the thread that
-started it names another stance. A thread running an Arc orchestrates. A thread that was on
+started it names another stance. An Arc thread defaults to Orchestrate. A thread that was on
 the retired Flexible stance continues on Implement.
 
 ## Quote an assistant response

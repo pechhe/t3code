@@ -169,7 +169,7 @@ describe("V2 environment commands", () => {
             modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
             runtimeMode: "full-access",
             interactionMode: "default",
-            stanceChoice: { stance: "implement", chosenBy: "owner" },
+            stanceChoice: { stance: "auto", chosenBy: "owner" },
             branch: null,
             worktreePath: null,
             createdAt: "2026-06-06T00:00:00.000Z",
@@ -199,7 +199,7 @@ describe("V2 environment commands", () => {
       expect(launches).toEqual([
         expect.objectContaining({
           commandId: "launch-with-stance",
-          stanceChoice: { stance: "implement", chosenBy: "owner" },
+          stanceChoice: { stance: "auto", chosenBy: "owner" },
         }),
       ]);
     }).pipe(Effect.provide(layerTestRandom)),

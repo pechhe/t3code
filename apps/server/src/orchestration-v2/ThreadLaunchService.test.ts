@@ -4027,7 +4027,7 @@ it.effect("replays a server-allocated launch", () =>
     yield* Effect.gen(function* () {
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
-      const stanceChoice = { stance: "implement", chosenBy: "owner" } as const;
+      const stanceChoice = { stance: "auto", chosenBy: "owner" } as const;
       const { threadId: _unusedThreadId, ...rest } = {
         ...launchInput({
           command: "command:launch:allocated-retry",

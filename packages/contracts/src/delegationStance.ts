@@ -1,17 +1,18 @@
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 
-/** How much of the building a thread hands to delegated writers. */
-export const DelegationStance = Schema.Literals(["orchestrate", "implement"]);
+/** Orchestrate hands off settled building, Auto builds directly unless delegation helps, and Implement forbids writer delegation and thread launches. */
+export const DelegationStance = Schema.Literals(["orchestrate", "auto", "implement"]);
 export type DelegationStance = typeof DelegationStance.Type;
-export const DEFAULT_DELEGATION_STANCE: DelegationStance = "implement";
+export const DEFAULT_DELEGATION_STANCE: DelegationStance = "auto";
 
 /**
- * A stance read back from a thread, policy, task or older peer. The retired middle stance,
- * `flexible`, reads as `implement`; only the current two are ever written.
+ * A stance read back from a thread, policy, task or older peer. The retired stance `flexible`
+ * reads as `implement`; only the three current stances are ever written.
  */
 export const StoredDelegationStance = Schema.Literals([
   "orchestrate",
+  "auto",
   "flexible",
   "implement",
 ]).pipe(

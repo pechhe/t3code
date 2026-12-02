@@ -7,6 +7,7 @@ import { expect, it } from "@effect/vitest";
 import { pooledModelKeyOf } from "@t3tools/shared/accountPools";
 import {
   AccountId,
+  EventId,
   ProjectId,
   type AgentPolicyManifest,
   AgentTaskBinding,
@@ -21,6 +22,7 @@ import {
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -28,6 +30,8 @@ import * as Schema from "effect/Schema";
 
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Sqlite from "../persistence/Sqlite.ts";
+import * as Projections from "../orchestration-v2/ProjectionStore.ts";
+import { delegationStanceNote } from "./delegationStanceNote.ts";
 import * as PhiBrowser from "../preview/PhiBrowser.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as Managed from "./ManagedAgentService.ts";
@@ -95,7 +99,7 @@ const dependencies = Layer.mergeAll(
   Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
   processes,
 );
-const testLayer = Layer.mergeAll(Managed.layer, Store.layer, Policy.layer).pipe(
+const testLayer = Layer.mergeAll(Managed.layer, Store.layer, Policy.layer, Projections.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(dependencies, AccountAvailability.layer)),
 );
 const decodeBinding = Schema.decodeUnknownEffect(AgentTaskBinding);
@@ -147,6 +151,76 @@ const fixture = Effect.gen(function* () {
 });
 
 it.layer(testLayer)("ManagedAgentService", (it) => {
+  it("gives Auto single-agent-first guidance without instructing read-only helpers", () => {
+    const note = delegationStanceNote("auto");
+    expect(note).toContain("Default to doing the work directly yourself");
+    expect(note).toContain("genuine independent parallelism");
+    expect(note).toContain("never for small or medium single-track changes");
+    expect(delegationStanceNote("auto", true)).toBe("");
+  });
+
+  it.effect.each(["auto", "orchestrate", "implement"] as const)(
+    "allows project launches unless the stored stance is Implement (%s)",
+    (stance) =>
+      Effect.gen(function* () {
+        const f = yield* fixture;
+        const projections = yield* Projections.ProjectionStoreV2;
+        const threadId = ThreadId.make(`thread:stance-${stance}`);
+        const now = yield* DateTime.now;
+        yield* projections.apply({
+          id: EventId.make(`event:stance-${stance}`),
+          type: "thread.created",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: threadId,
+            projectId: ProjectId.make("project:stance"),
+            title: "Stance",
+            providerInstanceId: codex.instanceId,
+            modelSelection: { instanceId: codex.instanceId, model: codexModel },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            createdBy: "user",
+            creationSource: "web",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: null,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+            stanceChoice: { stance, chosenBy: "owner" },
+          },
+        });
+        const launch = f.service.assertLaunchAllowed({ threadId });
+        if (stance === "implement") {
+          expect((yield* launch.pipe(Effect.flip)).reason).toBe("stance");
+        } else {
+          yield* launch;
+        }
+      }),
+  );
+
+  it.effect("Auto admits both implementers and Spec leads", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const thread = {
+        modelSelection: { instanceId: codex.instanceId, model: codexModel },
+        stanceChoice: { stance: "auto", chosenBy: "owner" },
+      } as const;
+      for (const role of ["implementer", "lead"] as const) {
+        yield* f.service
+          .assertDelegationAllowed({ thread, request: request({ role }) })
+          .pipe(Effect.provideService(HostProcess.Environment, f.environment));
+      }
+    }),
+  );
+
   it.effect("resolves a thread's stance from choices, role, Arc and the selected model", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
@@ -189,7 +263,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
         {
           name: "ordinary",
           input: { thread: { modelSelection: selection } },
-          expected: { stance: "implement", source: "fallback" },
+          expected: { stance: "auto", source: "fallback" },
         },
         {
           name: "lead",
@@ -216,7 +290,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
         {
           name: "new thread preview",
           input: { modelSelection: selection },
-          expected: { stance: "implement", source: "fallback" },
+          expected: { stance: "auto", source: "fallback" },
         },
         {
           name: "pool preview selected slug",
@@ -238,10 +312,10 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
               modelSelection: model,
               agentTask: binding,
               arcRun,
-              stanceChoice: { stance: "orchestrate", chosenBy: "parent" },
+              stanceChoice: { stance: "auto", chosenBy: "parent" },
             },
           },
-          expected: { stance: "orchestrate", source: "parent" },
+          expected: { stance: "auto", source: "parent" },
         },
       ];
       for (const row of cases) {
@@ -251,7 +325,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
             .pipe(Effect.provideService(HostProcess.Environment, f.environment)),
           row.name,
         ).toEqual(row.expected);
-        for (const stance of ["orchestrate", "implement"] as const) {
+        for (const stance of ["orchestrate", "auto", "implement"] as const) {
           const input = {
             ...row.input,
             thread: {
@@ -291,7 +365,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
             driverKind: ProviderDriverKind.make("pi"),
             model: "acct-a/claude-fable-5-2",
             anyAccount: true,
-            defaultStance: "orchestrate",
+            defaultStance: "auto",
           },
         },
       });
@@ -307,10 +381,10 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
             Effect.provide(Settings.layerTest({ pooledModelKeys: ["claude-fable-5-2"] })),
           );
       expect(yield* resolve("acct-b/claude-fable-5-2")).toEqual({
-        stance: "orchestrate",
+        stance: "auto",
         source: "model",
       });
-      expect(yield* resolve("acct-b/other")).toEqual({ stance: "implement", source: "fallback" });
+      expect(yield* resolve("acct-b/other")).toEqual({ stance: "auto", source: "fallback" });
     }),
   );
   it.effect(
@@ -396,7 +470,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
             expect(error.reason, role).toBe("stance");
             expect(error.message).toContain("stance is implement");
             expect(error.message).toContain("do the work yourself");
-            expect(error.message).toContain("ask the owner");
+            expect(error.message).toContain("switch this thread to Auto or Orchestrate");
           } else yield* check;
         }
       }),

@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only delegation UI predates the rule and has no translations yet. */
 import { pooledModels, type PooledModel } from "@t3tools/shared/accountPools";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
@@ -905,9 +906,9 @@ function ModelsSection({
     <SettingsSection id="delegation-models" title="Models">
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
         One note and one default stance per model. Agents read the note when choosing a model. A new
-        thread starts on its model&apos;s default stance, or Implement when it has none. When every
-        model on a job&apos;s list is unavailable, an agent may fall back to another model, never to
-        one marked Never off-list.
+        thread starts on its model&apos;s default stance, or Auto when it has none. When every model
+        on a job&apos;s list is unavailable, an agent may fall back to another model, never to one
+        marked Never off-list.
       </p>
       {listedModels(manifest, jobs, pools).map(({ alias, model, pooledModel, roles }) => {
         const binding = manifest.models[alias]!;
@@ -958,8 +959,9 @@ function ModelsSection({
                   label={`Default stance for ${name}`}
                   value={defaultStance}
                   values={[
-                    { value: "unset", label: "No default (Implement)" },
+                    { value: "unset", label: "No default (Auto)" },
                     { value: "orchestrate", label: "Orchestrate" },
+                    { value: "auto", label: "Auto" },
                     { value: "implement", label: "Implement" },
                   ]}
                   onChange={(value) =>

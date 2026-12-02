@@ -7,13 +7,14 @@ import {
   AgentPolicySnapshot,
   AgentTaskRequest,
   AgentTaskBinding,
+  AgentTaskWireRequest,
   StoredAgentRole,
   agentTaskTopic,
   grantsBrowserTasks,
   hidesTool,
   modelMaker,
 } from "./agentPolicy.ts";
-import { DelegationStanceChoice } from "./delegationStance.ts";
+import { DEFAULT_DELEGATION_STANCE, DelegationStanceChoice } from "./delegationStance.ts";
 
 const decodeManifest = Schema.decodeUnknownSync(AgentPolicyManifest);
 // Policies are only ever written in the current form, with `implementer`.
@@ -31,6 +32,7 @@ const encodeRequest = Schema.encodeSync(AgentTaskRequest);
 const decodeRequest = Schema.decodeUnknownSync(AgentTaskRequest);
 const decodeStoredRole = Schema.decodeSync(StoredAgentRole);
 const decodeStanceChoice = Schema.decodeSync(DelegationStanceChoice);
+const encodeStanceChoice = Schema.encodeSync(DelegationStanceChoice);
 
 const role = (pool: string, effort: Record<string, object>, extra: object = {}) => ({
   pool,
@@ -703,7 +705,37 @@ describe("retired writing roles", () => {
   });
 });
 
-describe("retired flexible stance", () => {
+describe("delegation stance", () => {
+  it("defaults to Auto and round-trips an explicit Auto choice and model default", () => {
+    expect(DEFAULT_DELEGATION_STANCE).toBe("auto");
+    const choice = { stance: "auto", chosenBy: "owner" } as const;
+    const encoded = encodeStanceChoice(choice);
+    expect(encoded).toEqual(choice);
+    expect(decodeStanceChoice(encoded)).toEqual(choice);
+
+    const manifest = decodeManifest({
+      ...legacy,
+      models: { ...legacy.models, sol: { ...legacy.models.sol, defaultStance: "auto" } },
+    });
+    const saved = encodeManifest(manifest);
+    expect(saved.models.sol?.defaultStance).toBe("auto");
+    expect(decodeManifest(saved).models.sol?.defaultStance).toBe("auto");
+  });
+
+  it("accepts Auto on new delegation requests without reintroducing Flexible", () => {
+    const task = {
+      role: "implementer",
+      taskClass: "non-ui",
+      workId: "work",
+      attemptId: "attempt",
+      workspacePath: "/workspace",
+    };
+    const decodeWire = Schema.decodeUnknownSync(AgentTaskWireRequest);
+    expect(decodeWire({ ...task, stance: "auto" }).stance).toBe("auto");
+    expect(() => decodeWire({ ...task, stance: "flexible" })).toThrow();
+    expect(decodeRequest({ ...task, stance: "flexible" }).stance).toBe("implement");
+  });
+
   it("reads a stored flexible stance as implement, on a thread's choice and a model's default", () => {
     expect(decodeStanceChoice({ stance: "flexible", chosenBy: "owner" })).toEqual({
       stance: "implement",

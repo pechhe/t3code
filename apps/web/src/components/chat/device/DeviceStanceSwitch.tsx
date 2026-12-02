@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only delegation UI predates the rule and has no translations yet. */
 import type { DelegationStance } from "@t3tools/contracts";
 import { useRef, type KeyboardEvent } from "react";
 
@@ -19,9 +20,9 @@ interface DeviceStanceSwitchProps {
 }
 
 /**
- * Two-position delegation stance lever, a sibling of the machine lever. Each stop is
+ * Three-position delegation stance lever, a sibling of the machine lever. Each stop is
  * marked by an icon alone, whose tooltip names the stance and says what it does. Clicking
- * the track flips it; an icon or the arrow keys pick a stance directly.
+ * the track cycles it; an icon or the arrow keys pick a stance directly.
  */
 export function DeviceStanceSwitch({
   stance,
@@ -57,7 +58,7 @@ export function DeviceStanceSwitch({
     } else if (event.key === "Home") {
       next = DELEGATION_STANCE_OPTIONS[0].stance;
     } else if (event.key === "End") {
-      next = DELEGATION_STANCE_OPTIONS[1].stance;
+      next = DELEGATION_STANCE_OPTIONS[2].stance;
     }
     if (next === null) return;
     event.preventDefault();

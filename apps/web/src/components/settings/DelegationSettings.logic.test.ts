@@ -537,6 +537,10 @@ describe("delegation settings", () => {
     for (const alias of [pooledAlias, "opus", "pi-opus"])
       expect(pooledStanced.models[alias]!.defaultStance).toBe("implement");
     expect(pooledStanced.models.haiku!.defaultStance).toBeUndefined();
+
+    const pooledAuto = setModelDefaultStance(renoted, `pooled:${pool.key}`, "auto", pools);
+    expect(pooledDefaultStance(pooledAuto, pool.key, pools)).toBe("auto");
+    expect(pooledAuto.models.haiku!.defaultStance).toBeUndefined();
   });
 
   it("turns fast on and off for a model without leaving an empty options map", () => {

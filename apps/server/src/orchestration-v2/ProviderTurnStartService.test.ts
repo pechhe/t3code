@@ -1763,7 +1763,7 @@ function makeLocalCommandHarness(input: {
             }),
           resolveStance: ({ thread }) =>
             Effect.succeed({
-              stance: thread?.stanceChoice?.stance ?? "implement",
+              stance: thread?.stanceChoice?.stance ?? "auto",
               source: thread?.stanceChoice?.chosenBy ?? "fallback",
             }),
           rankedTextModels: () =>
@@ -1878,7 +1878,7 @@ effectIt.effect.each([
     });
     yield* harness.start;
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
-      [delegationStanceNote("implement"), line, "User message:\nContinue"]
+      [delegationStanceNote("auto"), line, "User message:\nContinue"]
         .filter((part) => part !== null)
         .join("\n\n"),
     );
@@ -2869,7 +2869,7 @@ effectIt.effect("sends new steering text when restarting a manual continuation",
     });
     yield* harness.start;
     expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
-      withInlineContext(delegationStanceNote("implement"), "New steering instruction"),
+      withInlineContext(delegationStanceNote("auto"), "New steering instruction"),
     );
     expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
   }),
@@ -2890,7 +2890,7 @@ effectIt.effect(
       expect(harness.startRootRun).toHaveBeenCalledTimes(1);
       expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
       expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
-        withInlineContext(delegationStanceNote("implement"), "Continue where you left off."),
+        withInlineContext(delegationStanceNote("auto"), "Continue where you left off."),
       );
     }),
 );
@@ -2938,7 +2938,7 @@ effectIt.effect.each([
       expect(harness.settledRuns).toEqual([]);
       expect(harness.startTurn.mock.calls.map(([turn]) => turn.message.text)).toEqual([
         withInlineContext(
-          `${delegationStanceNote("implement")}\n\nSIDE_CHAT_CONTEXT`,
+          `${delegationStanceNote("auto")}\n\nSIDE_CHAT_CONTEXT`,
           "Continue where you left off.",
         ),
       ]);
@@ -3007,7 +3007,7 @@ effectIt.effect.each([
       expect(texts).toHaveLength(1);
       // A native resume sends no prompt, so it carries none of the per-turn notes.
       const resumes = context === "" && !resendsOriginal;
-      const notes = [delegationStanceNote("implement"), context].filter(Boolean).join("\n\n");
+      const notes = [delegationStanceNote("auto"), context].filter(Boolean).join("\n\n");
       if (resumes) {
         expect(texts[0]).toBe("");
       } else if (resendsOriginal) {

@@ -29,7 +29,7 @@ describe("stance.logic", () => {
         manualChoice: null,
         modelResolved: null,
       }),
-    ).toBe("implement");
+    ).toBe("auto");
 
     const manual = touchDraftStance("orchestrate");
     expect(manual).toEqual({ stance: "orchestrate", chosenBy: "owner" });
@@ -88,13 +88,44 @@ describe("stance.logic", () => {
     ).toBe(true);
   });
 
-  it("steps between Orchestrate and Implement", () => {
+  it("reconciles a pending auto pick", () => {
+    const pending = { threadKey: "env-1:thread-1", stance: "auto" as const };
+    expect(
+      resolveServerThreadStance({
+        pending,
+        threadKey: "env-1:thread-1",
+        serverResolved: undefined,
+        serverChoice: undefined,
+      }),
+    ).toBe("auto");
+    expect(
+      resolveServerThreadStance({
+        pending: null,
+        threadKey: "env-1:thread-1",
+        serverResolved: undefined,
+        serverChoice: undefined,
+      }),
+    ).toBe("auto");
+    expect(
+      shouldClearPendingStance({
+        pending,
+        threadKey: "env-1:thread-1",
+        serverChoice: { stance: "auto", chosenBy: "owner" },
+      }),
+    ).toBe(true);
+  });
+
+  it("steps through Orchestrate, Auto and Implement", () => {
     expect(DELEGATION_STANCE_OPTIONS.map((option) => option.label)).toEqual([
       "Orchestrate",
+      "Auto",
       "Implement",
     ]);
-    expect(stepDelegationStance("orchestrate", 1)).toBe("implement");
+    expect(stepDelegationStance("orchestrate", 1)).toBe("auto");
+    expect(stepDelegationStance("auto", 1)).toBe("implement");
     expect(stepDelegationStance("implement", 1)).toBe("orchestrate");
     expect(stepDelegationStance("orchestrate", -1)).toBe("implement");
+    expect(stepDelegationStance("implement", -1)).toBe("auto");
+    expect(stepDelegationStance("auto", -1)).toBe("orchestrate");
   });
 });

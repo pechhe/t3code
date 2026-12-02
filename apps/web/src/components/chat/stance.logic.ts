@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only delegation UI predates the rule and has no translations yet. */
 import {
   DEFAULT_DELEGATION_STANCE,
   type DelegationStance,
@@ -11,21 +12,29 @@ export interface DelegationStanceOption {
   readonly tooltip: string;
 }
 
-export const DELEGATION_STANCE_OPTIONS: readonly [DelegationStanceOption, DelegationStanceOption] =
-  [
-    {
-      stance: "orchestrate",
-      label: "Orchestrate",
-      tooltip:
-        "Plans, decides and checks. Hands the building to other agents wherever the design is settled.",
-    },
-    {
-      stance: "implement",
-      label: "Implement",
-      tooltip:
-        "Builds everything itself. Only read-only helpers can start, such as a scout or a reviewer.",
-    },
-  ];
+export const DELEGATION_STANCE_OPTIONS: readonly [
+  DelegationStanceOption,
+  DelegationStanceOption,
+  DelegationStanceOption,
+] = [
+  {
+    stance: "orchestrate",
+    label: "Orchestrate",
+    tooltip: "Plans, decides and checks. Hands settled building to implementers.",
+  },
+  {
+    stance: "auto",
+    label: "Auto",
+    tooltip:
+      "Builds directly by default. Delegates to implementers or launches threads only when justified.",
+  },
+  {
+    stance: "implement",
+    label: "Implement",
+    tooltip:
+      "Hard lock: builds everything itself. Only read-only helpers can start, such as a scout or a reviewer.",
+  },
+];
 
 export function getDelegationStanceOption(stance: DelegationStance): DelegationStanceOption {
   return (

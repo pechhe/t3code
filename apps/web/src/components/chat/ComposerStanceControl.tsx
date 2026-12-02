@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only delegation UI predates the rule and has no translations yet. */
 import type { DelegationStance } from "@t3tools/contracts";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { memo, useId, useRef, useState } from "react";
@@ -12,7 +13,7 @@ import { useComposerMenuState } from "./useComposerMenuState";
 
 /**
  * Non-device composer stance control: a compact chip matching the permissions
- * chip that opens the two-position delegation stance radio menu.
+ * chip that opens the three-position delegation stance radio menu.
  */
 export const ComposerStanceControl = memo(function ComposerStanceControl(props: {
   stance: DelegationStance;
@@ -72,7 +73,7 @@ export function ComposerStanceSection(props: {
   const shown = getDelegationStanceOption(shownStance);
   const descriptionId = useId();
   return (
-    <div data-composer-stance className="grid w-72 gap-1.5 px-2 py-1.5">
+    <div data-composer-stance className="grid w-80 gap-1.5 px-2 py-1.5">
       <div className="font-medium text-muted-foreground text-xs">Delegation stance</div>
       <MenuPrimitive.RadioGroup
         aria-label="Delegation stance"
@@ -109,7 +110,7 @@ export function ComposerStanceSection(props: {
               onPointerLeave={() => setPreviewStance(null)}
               onFocus={() => setPreviewStance(option.stance)}
               onBlur={() => setPreviewStance(null)}
-              className="flex h-6 flex-1 cursor-pointer items-center justify-center gap-1 text-xs text-muted-foreground outline-none first:rounded-l-md last:rounded-r-md data-disabled:cursor-not-allowed data-disabled:opacity-40 data-checked:bg-input/72 data-checked:text-foreground data-highlighted:text-foreground not-data-checked:data-highlighted:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              className="flex h-6 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap px-2 text-xs text-muted-foreground outline-none first:rounded-l-md last:rounded-r-md data-disabled:cursor-not-allowed data-disabled:opacity-40 data-checked:bg-input/72 data-checked:text-foreground data-highlighted:text-foreground not-data-checked:data-highlighted:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
             >
               <OptionIcon aria-hidden="true" className="size-3.5 shrink-0" />
               <span>{option.label}</span>

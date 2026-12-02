@@ -584,7 +584,7 @@ export function setModelNote(
 
 /**
  * Sets a model's default delegation stance on every alias binding it; `undefined` unsets it
- * so new threads fall back to Implement unless overridden.
+ * so new threads fall back to Auto unless overridden.
  */
 export function setModelDefaultStance(
   manifest: Manifest,

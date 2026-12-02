@@ -364,6 +364,26 @@ describe("composerDraftStore unsent draft marker", () => {
   });
 });
 
+describe("composerDraftStore stance choice", () => {
+  const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, ThreadId.make("thread-stance-choice"));
+
+  beforeEach(() => {
+    resetComposerDraftStore();
+  });
+
+  it("stores an owner-chosen auto stance", () => {
+    useComposerDraftStore
+      .getState()
+      .setStanceChoice(threadRef, { stance: "auto", chosenBy: "owner" });
+
+    const draft =
+      useComposerDraftStore.getState().draftsByThreadKey[
+        threadKeyFor(threadRef.threadId, TEST_ENVIRONMENT_ID)
+      ];
+    expect(draft?.stanceChoice).toEqual({ stance: "auto", chosenBy: "owner" });
+  });
+});
+
 describe("composerDraftStore file attachments", () => {
   const threadId = ThreadId.make("thread-files");
   const threadRef = scopeThreadRef(TEST_ENVIRONMENT_ID, threadId);
