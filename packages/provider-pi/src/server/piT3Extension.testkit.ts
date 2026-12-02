@@ -7,6 +7,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeModule from "node:module";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as NodeVM from "node:vm";
 
 import { PI_T3_EXTENSION_SOURCE } from "./piT3Extension.ts";
@@ -53,6 +54,7 @@ export interface FixtureOptions {
   /** Replaces every tool Pi reports, builtin discovery tools included. */
   readonly allTools?: ReadonlyArray<FakePiTool>;
   readonly agentDir?: string;
+  readonly sessionBranch?: ReadonlyArray<unknown>;
   /** Pi's builtin MCP extension, which owns /mcp; false as with --no-mcp or an adapter replacing it. */
   readonly builtinMcp?: boolean;
   readonly skillCommands?: ReadonlyArray<{
@@ -82,6 +84,7 @@ export async function loadPiT3Extension(options: FixtureOptions = {}) {
   const requests: Array<{ readonly method: string; readonly params?: unknown }> = [];
   const transports: Array<{ readonly url: string; readonly authorization: string }> = [];
   const exitHandlers: Array<() => void> = [];
+  const appendedEntries: Array<{ type: "custom"; customType: string; data: unknown }> = [];
   const allTools: FakePiTool[] = [
     ...(options.allTools ?? [
       ...(options.toolSearchAvailable === true
@@ -153,6 +156,7 @@ export async function loadPiT3Extension(options: FixtureOptions = {}) {
     NodeFSP,
     NodeOS,
     NodePath,
+    NodeURL,
     getAgentDir: () => options.agentDir ?? "/fixture/agent-dir",
     stripFrontmatter: (content: string) => content,
     getCurrentSystemPrompt: (messages: Array<{ content: string }>) =>
@@ -174,6 +178,8 @@ export async function loadPiT3Extension(options: FixtureOptions = {}) {
           : [{ name: "mcp", source: "extension", sourceInfo: { path: "builtin:mcp" } }]),
         ...(options.skillCommands ?? []),
       ],
+      appendEntry: (customType: string, data: unknown) =>
+        appendedEntries.push({ type: "custom", customType, data }),
       getAllTools: () => allTools,
       getActiveTools: () => allTools.map((tool) => tool.name),
       getSettings: () => ({ defaultTools }),
@@ -193,6 +199,7 @@ export async function loadPiT3Extension(options: FixtureOptions = {}) {
       const withDefaults = (ctx: unknown) => ({
         cwd: "/fixture/workspace",
         isProjectTrusted: () => true,
+        sessionManager: { getBranch: () => options.sessionBranch ?? [] },
         ui: { notify: () => {}, confirm: async () => true },
         ...(typeof ctx === "object" && ctx !== null ? ctx : {}),
       });
@@ -209,6 +216,7 @@ export async function loadPiT3Extension(options: FixtureOptions = {}) {
         return result;
       }) as unknown as Fn;
     },
+    appendedEntries,
     commands,
     servers,
     requests,

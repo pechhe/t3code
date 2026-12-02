@@ -196,6 +196,10 @@ its revision and the role names, or the reason the policy is refused.
   tools, and any other provider gets T3's `web_search` and `web_fetch` through
   Executor's Tavily. Every read-only task may use the network, and a Codex reader's
   shell commands can reach it, but no reader can write source.
+  In a read-only Pi scout, the first permitted web call (including HTML preview
+  and render) rules out bash and reads outside the assigned workspace. Using bash
+  or reading outside the workspace first rules out web tools. The choice persists
+  on resume; workspace reads remain available in both modes.
   It is the `scout`'s profile: a policy that still names `source-reader` for the scout, as
   one written before the scout took over web research does, reads as `web-research`.
   `scout` and `lead` are the optional roles: a policy that leaves one out does not

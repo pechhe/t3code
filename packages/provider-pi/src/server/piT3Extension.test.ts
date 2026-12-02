@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import * as NodeUtil from "node:util";
 import * as Effect from "effect/Effect";
 import { assert, describe, it } from "@effect/vitest";
@@ -832,6 +833,13 @@ describe("Pi tool discovery permissions", () => {
       allowed: false,
     },
     { name: "disabled server", disabled: true, mode: "approval-required", allowed: false },
+    {
+      name: "disabled server for scout",
+      disabled: true,
+      readOnly: true,
+      role: "scout",
+      allowed: false,
+    },
     { name: "shadowing extension", shadowed: true, mode: "approval-required", allowed: false },
   ])("checks shared DonSeTch provenance: $name", async (test) => {
     const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-donsetch-scratch"));
@@ -892,6 +900,10 @@ describe("Pi tool discovery permissions", () => {
         assert.equal(result?.block === true, !test.allowed, toolName);
         assert.equal(asked, !test.allowed && !test.readOnly, toolName);
       }
+      assert.deepEqual(
+        extension.appendedEntries.map((entry) => entry.data),
+        test.allowed && test.readOnly ? [{ mode: "web" }] : [],
+      );
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
@@ -1123,6 +1135,312 @@ describe("Pi tool discovery permissions", () => {
     assert.notEqual(first, second);
     assert.match(first!, /\n\.\.\. \d+ more characters not shown \(sha256 [0-9a-f]{64}\)$/);
     assert.equal(short, JSON.stringify({ command: "ls" }, null, 2));
+  });
+});
+
+describe("read-only Pi scout isolation", () => {
+  const scoutEnvironment = {
+    ...T3_ENV,
+    T3_PI_AGENT_ROLE: "scout",
+    T3_PI_INSTRUCTIONS: "Read-only scout",
+    T3_PI_READ_ONLY: "1",
+    T3_PI_READ_ONLY_SHELL: "1",
+    T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
+  };
+
+  const builtinBash = { name: "bash", sourceInfo: { path: "builtin:bash" } };
+  const webToolNames = [
+    "google_search",
+    "read_url_content",
+    "web_search",
+    "web_fetch",
+    "web_crawl",
+    "web_screenshot",
+    "mcp__t3_code__web_search",
+    "mcp__t3_code__web_fetch",
+    "mcp__t3_code__html_preview",
+    "mcp__t3_code__html_render",
+  ];
+  const donsetchTools = webToolNames.slice(2, 6).map((name) => ({
+    name,
+    sourceInfo: { source: "npm:donsetch" },
+  }));
+  const fakeProbe = (failure: Error | null) => ({
+    NodeChildProcess: {
+      execFile: (
+        _binary: string,
+        _args: string[],
+        callback: (error: Error | null, stdout: string, stderr: string) => void,
+      ) => callback(failure, "", ""),
+    },
+  });
+  const bash = () => ({ toolName: "bash", input: { command: "git status" } });
+
+  it.each(["mcp__t3_code__web_search", "mcp__t3_code__html_preview", "mcp__t3_code__html_render"])(
+    "keeps workspace reads available after %s, but blocks bash and outside reads",
+    async (webTool) => {
+      const extension = await loadPiT3Extension({
+        environment: scoutEnvironment,
+        allTools: [builtinBash, builtinSearch, builtinCodemode],
+      });
+      const hook = extension.hook<ToolCallHook>("tool_call");
+      for (const toolName of ["codemode", "tool_search", "mcp__t3_code__ask_advice"]) {
+        assert.isUndefined(await hook({ toolName, input: {} }));
+      }
+      assert.isEmpty(extension.appendedEntries);
+      assert.isUndefined(await hook({ toolName: webTool, input: {} }));
+      assert.include((await hook(bash()))?.reason ?? "", "bash is blocked");
+      for (const toolName of ["read", "grep", "find", "ls"]) {
+        assert.isUndefined(await hook({ toolName, input: { path: "src/file" } }));
+        assert.include(
+          (await hook({ toolName, input: { path: "/fixture/workspace-other/file" } }))?.reason ??
+            "",
+          "outside the workspace",
+        );
+        if (toolName !== "read") assert.isUndefined(await hook({ toolName, input: {} }));
+      }
+      assert.deepEqual(extension.appendedEntries, [
+        { type: "custom", customType: "t3-scout-isolation-latch", data: { mode: "web" } },
+      ]);
+    },
+  );
+
+  it.each(["bash", "read", "grep", "find", "ls"])(
+    "blocks every authorized web tool after local access via %s",
+    async (toolName) => {
+      const extension = await loadPiT3Extension({
+        environment: scoutEnvironment,
+        allTools: [builtinBash, ...donsetchTools],
+        globals: fakeProbe(null),
+      });
+      try {
+        const hook = extension.hook<ToolCallHook>("tool_call");
+        assert.isUndefined(await hook({ toolName: "read", input: { path: "@package.json" } }));
+        assert.isEmpty(extension.appendedEntries);
+        assert.isUndefined(
+          await hook(toolName === "bash" ? bash() : { toolName, input: { path: "~/runs" } }),
+        );
+        for (const name of webToolNames) {
+          assert.include(
+            (await hook({ toolName: name, input: {} }))?.reason ?? "",
+            "web tools are blocked",
+            name,
+          );
+        }
+        assert.isUndefined(await hook({ toolName: "mcp__t3_code__ask_advice", input: {} }));
+        assert.deepEqual(
+          extension.appendedEntries.map((entry) => entry.data),
+          [{ mode: "local" }],
+        );
+      } finally {
+        extension.runExitHandlers();
+      }
+    },
+  );
+
+  it("follows symlinked workspace roots and targets, blocking escapes, loops and malformed paths", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-scout-scratch"));
+    try {
+      const workspace = NodePath.join(root, "workspace");
+      const outside = NodePath.join(root, "outside");
+      const cwd = NodePath.join(root, "workspace-alias");
+      await NodeFSP.mkdir(NodePath.join(workspace, "subdir", "nested"), { recursive: true });
+      await NodeFSP.mkdir(outside);
+      await NodeFSP.symlink("subdir/nested", NodePath.join(workspace, "deep-link"), "dir");
+      await NodeFSP.symlink(workspace, cwd, "dir");
+      await NodeFSP.symlink(outside, NodePath.join(workspace, "external"), "dir");
+      await NodeFSP.symlink("../outside/missing", NodePath.join(workspace, "dangling"));
+      await NodeFSP.symlink("internal-missing", NodePath.join(workspace, "internal"));
+      await NodeFSP.symlink("loop", NodePath.join(workspace, "loop"));
+      await NodeFSP.symlink("../outside", NodePath.join(workspace, "a b"), "dir");
+      await NodeFSP.writeFile(NodePath.join(workspace, "file.txt"), "fixture");
+      const extension = await loadPiT3Extension({ environment: scoutEnvironment });
+      const hook = extension.hook<ToolCallHook>("tool_call");
+      const read = (path: unknown) => hook({ toolName: "read", input: { path } }, { cwd });
+      const insideUrl = NodeURL.pathToFileURL(NodePath.join(workspace, "file.txt")).href;
+      const insidePaths = ["internal", "file.txt/x", insideUrl];
+      for (const path of insidePaths) assert.isUndefined(await read(path), path);
+      assert.isEmpty(extension.appendedEntries);
+      assert.isUndefined(await hook({ toolName: "google_search", input: {} }, { cwd }));
+      for (const path of insidePaths) assert.isUndefined(await read(path), path);
+      const outsideUrl = NodeURL.pathToFileURL(NodePath.join(outside, "fixture.txt")).href;
+      for (const path of [outsideUrl, "@" + outsideUrl.replace(/^file/, "FiLe")]) {
+        const local = await loadPiT3Extension({ environment: scoutEnvironment });
+        const localHook = local.hook<ToolCallHook>("tool_call");
+        assert.isUndefined(await localHook({ toolName: "read", input: { path } }, { cwd }));
+        assert.include(
+          (await localHook({ toolName: "google_search", input: {} }, { cwd }))?.reason ?? "",
+          "web tools are blocked",
+        );
+        assert.isUndefined(
+          await localHook({ toolName: "read", input: { path: insideUrl } }, { cwd }),
+        );
+        assert.include((await read(path))?.reason ?? "", "outside the workspace", path);
+      }
+      assert.isUndefined(
+        await hook(
+          { toolName: "read", input: { path: NodePath.join(workspace, "missing") } },
+          { cwd },
+        ),
+      );
+      for (const path of [".", "subdir/..", "subdir/../", cwd + "/subdir/../"]) {
+        assert.isUndefined(await hook({ toolName: "read", input: { path } }, { cwd }), path);
+      }
+      assert.isUndefined(await hook({ toolName: "find", input: { path: "" } }, { cwd }));
+      for (const path of [
+        "external/missing",
+        "a\u00A0b/missing",
+        "file://remote.invalid/path",
+        "file:///malformed%zz",
+        "external/..",
+        "external/../outside/secret",
+        cwd + "/external/..",
+        cwd + "/external/../outside/secret",
+        "deep-link/../../outside/secret",
+        "..",
+        "dangling",
+        "loop",
+        "../outside",
+        "~",
+        "@~/runs",
+        "~\\runs",
+        undefined,
+        "",
+        "  ",
+        123,
+        null,
+      ]) {
+        assert.include(
+          (await hook({ toolName: "read", input: { path } }, { cwd }))?.reason ?? "",
+          "outside the workspace",
+          String(path),
+        );
+      }
+      for (const toolName of ["grep", "find", "ls"]) {
+        assert.include(
+          (await hook({ toolName, input: { path: [] } }, { cwd }))?.reason ?? "",
+          "outside the workspace",
+        );
+      }
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses pending bash if a parallel web call claims the latch during the sandbox probe", async () => {
+    const probeStarted = Promise.withResolvers<() => void>();
+    const extension = await loadPiT3Extension({
+      environment: scoutEnvironment,
+      allTools: [builtinBash],
+      globals: {
+        NodeChildProcess: {
+          execFile: (
+            _binary: string,
+            _args: string[],
+            callback: (error: Error | null, stdout: string, stderr: string) => void,
+          ) => probeStarted.resolve(() => callback(null, "", "")),
+        },
+      },
+    });
+    const hook = extension.hook<ToolCallHook>("tool_call");
+    const event = bash();
+    const pendingBash = hook(event);
+    const releaseProbe = await probeStarted.promise;
+    try {
+      assert.isUndefined(await hook({ toolName: "mcp__t3_code__web_fetch", input: {} }));
+    } finally {
+      releaseProbe();
+      try {
+        assert.include((await pendingBash)?.reason ?? "", "bash is blocked");
+        assert.deepEqual(event, bash());
+      } finally {
+        extension.runExitHandlers();
+      }
+    }
+  });
+
+  it("leaves the latch neutral when web provenance or the shell probe fails", async () => {
+    const extension = await loadPiT3Extension({
+      environment: scoutEnvironment,
+      allTools: [builtinBash, { name: "web_fetch", sourceInfo: { source: "npm:other-web" } }],
+      globals: fakeProbe(new Error("sandbox unavailable")),
+    });
+    const hook = extension.hook<ToolCallHook>("tool_call");
+    assert.isTrue((await hook({ toolName: "web_fetch", input: {} }))?.block);
+    assert.include((await hook(bash()))?.reason ?? "", "sandbox unavailable");
+    assert.isEmpty(extension.appendedEntries);
+    assert.isUndefined(await hook({ toolName: "read_url_content", input: {} }));
+  });
+
+  it.each(["reviewer", "advisor", "implementer", "lead", "browser", "ordinary"])(
+    "does not latch for %s sessions",
+    async (role) => {
+      const extension = await loadPiT3Extension({
+        environment: {
+          ...scoutEnvironment,
+          T3_PI_AGENT_ROLE: role === "ordinary" ? "scout" : role,
+          T3_PI_READ_ONLY: role === "ordinary" ? undefined : "1",
+        },
+      });
+      const hook = extension.hook<ToolCallHook>("tool_call");
+      assert.isUndefined(await hook({ toolName: "mcp__t3_code__web_fetch", input: {} }));
+      assert.isUndefined(await hook({ toolName: "read", input: { path: "~/runs" } }));
+      assert.isEmpty(extension.appendedEntries);
+    },
+  );
+
+  it.each([true, false])(
+    "restores the latch on resume (session_start: %s) and resets for a new session",
+    async (start) => {
+      const first = await loadPiT3Extension({ environment: scoutEnvironment });
+      assert.isUndefined(
+        await first.hook<ToolCallHook>("tool_call")({
+          toolName: "read",
+          input: { path: "~/runs" },
+        }),
+      );
+      const sessionBranch: unknown[] = [
+        { type: "message", customType: "t3-scout-isolation-latch", data: { mode: "web" } },
+        { type: "custom", customType: "other-extension", data: { mode: "web" } },
+        { type: "custom", customType: "t3-scout-isolation-latch", data: { mode: "invalid" } },
+        ...first.appendedEntries,
+      ];
+      const resumed = await loadPiT3Extension({ environment: scoutEnvironment, sessionBranch });
+      const sessionStart = resumed.hook<SessionStartHook>("session_start");
+      if (start) await sessionStart({});
+      const hook = resumed.hook<ToolCallHook>("tool_call");
+      const webCall = { toolName: "mcp__t3_code__web_fetch", input: {} };
+      assert.include((await hook(webCall))?.reason ?? "", "web tools are blocked");
+      assert.isEmpty(resumed.appendedEntries);
+      sessionBranch.length = 3;
+      await sessionStart({});
+      assert.isUndefined(await hook(webCall));
+      assert.deepEqual(
+        resumed.appendedEntries.map((entry) => entry.data),
+        [{ mode: "web" }],
+      );
+    },
+  );
+  it("restores the latch from the active branch after switching session trees", async () => {
+    const sessionBranch: unknown[] = [];
+    const extension = await loadPiT3Extension({ environment: scoutEnvironment, sessionBranch });
+    const hook = extension.hook<ToolCallHook>("tool_call");
+    const sessionTree = extension.hook<SessionStartHook>("session_tree");
+    const web = { toolName: "google_search", input: {} };
+    const local = { toolName: "read", input: { path: "~/runs" } };
+    assert.isUndefined(await hook(web));
+    const webEntry = extension.appendedEntries[0];
+    assert.include((await hook(local))?.reason ?? "", "outside the workspace");
+    await sessionTree({});
+    assert.isUndefined(await hook(local));
+    const localEntry = extension.appendedEntries[1];
+    sessionBranch.push(webEntry);
+    await sessionTree({});
+    assert.include((await hook(local))?.reason ?? "", "outside the workspace");
+    sessionBranch.splice(0, 1, localEntry);
+    await sessionTree({});
+    assert.include((await hook(web))?.reason ?? "", "web tools are blocked");
+    assert.lengthOf(extension.appendedEntries, 2);
   });
 });
 

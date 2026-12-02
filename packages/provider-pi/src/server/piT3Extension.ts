@@ -60,6 +60,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHTTP from "node:http";
 import * as NodeHTTPS from "node:https";
 import * as NodePath from "node:path";
+import * as NodeURL from "node:url";
 import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 
 const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
@@ -84,6 +85,15 @@ const TOOL_TIMEOUT_SECONDS = ${T3_TOOL_TIMEOUT_SECONDS};
 const READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS = ${PI_READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS};
 const BASH_DEFAULT_TIMEOUT_SECONDS = ${PI_BASH_DEFAULT_TIMEOUT_SECONDS};
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
+const T3_SCOUT_WEB_TOOLS = new Set([
+  "mcp__t3_code__web_search",
+  "mcp__t3_code__web_fetch",
+  "mcp__t3_code__html_preview",
+  "mcp__t3_code__html_render",
+]);
+const SCOUT_LATCH_ENTRY_TYPE = "t3-scout-isolation-latch";
+
+type ScoutLatchMode = "web" | "local";
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
 
 type RuntimeMode = "approval-required" | "auto-accept-edits" | "auto" | "full-access";
@@ -97,6 +107,57 @@ type JsonRpcResponse = {
 function env(name: string): string | undefined {
   const value = process.env[name];
   return value && value.length > 0 ? value : undefined;
+}
+
+// Resolve each ancestor so even a dangling symlink contributes its destination.
+function scoutRealPath(path: string, symlinks = { remaining: 40 }): string {
+  const parent = NodePath.dirname(path);
+  if (parent === path) return NodeFS.realpathSync(path);
+  const realParent = scoutRealPath(parent, symlinks);
+  const name = NodePath.basename(path);
+  const candidate = NodePath.join(realParent, name);
+  if (name === "." || name === "..") return candidate;
+  let stat: NodeFS.Stats;
+  try {
+    stat = NodeFS.lstatSync(candidate);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR" || code === "EACCES" || code === "ENAMETOOLONG") return candidate;
+    throw error;
+  }
+  if (!stat.isSymbolicLink()) return candidate;
+  if (--symlinks.remaining < 0) throw new Error("Too many symlinks in scout tool path");
+  const link = NodeFS.readlinkSync(candidate);
+  // Preserve '..' in a link destination until its preceding components are resolved.
+  return scoutRealPath(NodePath.isAbsolute(link) ? link : realParent + NodePath.sep + link, symlinks);
+}
+
+function isScoutWorkspacePath(toolName: string, input: unknown, ctx: ExtensionContext): boolean {
+  const path = (input as { path?: unknown } | undefined)?.path;
+  if (path === undefined) return toolName !== "read";
+  if (typeof path !== "string" || (toolName === "read" && path.trim() === "")) return false;
+  const cwd = ctx?.cwd || process.cwd();
+  const normalized = path.replace(${/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/gu}, " ");
+  const unprefixed = normalized.startsWith("@") ? normalized.slice(1) : normalized;
+  if (toolName === "read" && unprefixed.trim() === "") return false;
+  try {
+    const expanded = ${/^file:\/\//i}.test(unprefixed) ? NodeURL.fileURLToPath(unprefixed)
+      : unprefixed === "~" ? NodeOS.homedir()
+      : unprefixed.startsWith("~/") || unprefixed.startsWith("~\\\\")
+        ? NodeOS.homedir() + NodePath.sep + unprefixed.slice(2) : unprefixed;
+    const realCwd = scoutRealPath(NodePath.resolve(cwd));
+    if (expanded === "") return true;
+    const rawTarget = NodePath.isAbsolute(expanded) ? expanded : realCwd + NodePath.sep + expanded;
+    const normalizedTarget = NodePath.resolve(cwd, expanded);
+    const isInside = (target: string) => {
+      const rel = NodePath.relative(realCwd, scoutRealPath(target));
+      return rel === "" || (!rel.startsWith(".." + NodePath.sep) && rel !== ".." && !NodePath.isAbsolute(rel));
+    };
+    // Filesystem traversal follows symlinks before '..'; a tool may also normalize first.
+    return isInside(rawTarget) && (normalizedTarget === rawTarget || isInside(normalizedTarget));
+  } catch {
+    return false;
+  }
 }
 
 function runtimeMode(): RuntimeMode {
@@ -616,7 +677,40 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     input.timeout = defaultTimeoutSeconds;
   };
 
+  const isReadOnlyScout = () => env(READ_ONLY_ENV) === "1" && env(ROLE_ENV) === "scout";
+  let scoutLatchMode: ScoutLatchMode | undefined;
+  let scoutLatchHydrated = false;
+  const hydrateScoutLatch = (ctx: ExtensionContext) => {
+    scoutLatchMode = undefined;
+    for (const entry of ctx?.sessionManager?.getBranch?.() ?? []) {
+      if (entry?.type !== "custom" || entry.customType !== SCOUT_LATCH_ENTRY_TYPE ||
+          !isSchemaObject(entry.data)) continue;
+      const mode = entry.data.mode;
+      if (mode === "web" || mode === "local") {
+        scoutLatchMode = mode;
+        break;
+      }
+    }
+    scoutLatchHydrated = true;
+  };
+  const latchScout = (mode: ScoutLatchMode) => {
+    if (scoutLatchMode !== undefined) return;
+    scoutLatchMode = mode;
+    pi.appendEntry?.(SCOUT_LATCH_ENTRY_TYPE, { mode });
+  };
+  const scoutWebLatched = () => scoutLatchMode === "web";
+  const scoutBashRefusal = {
+    block: true as const,
+    reason: "This scout has already used web tools, so bash is blocked for this session.",
+  };
+  if (isReadOnlyScout()) {
+    pi.on("session_start", (_event, ctx) => hydrateScoutLatch(ctx));
+    pi.on("session_tree", (_event, ctx) => hydrateScoutLatch(ctx));
+  }
+
   pi.on("tool_call", async (event, ctx) => {
+    const isolateScout = isReadOnlyScout();
+    if (isolateScout && !scoutLatchHydrated) hydrateScoutLatch(ctx);
     if (event.toolName === "tool_search" && hasBuiltinToolSearch()) {
       const input = event.input as { query?: unknown; limit?: number };
       // A loaded declaration rides on every later request: load the tools a query names, else at most three.
@@ -631,21 +725,43 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (env(READ_ONLY_ENV) === "1") {
       // Pi must execute mutated inputs for nested codemode calls as well as direct calls.
       if (event.toolName === "bash" && env(READ_ONLY_SHELL_ENV) === "1" && isBuiltinBash()) {
+        if (isolateScout && scoutWebLatched()) return scoutBashRefusal;
         try {
           const input = event.input as { command: string };
-          input.command = await readOnlyShellCommand(input.command);
+          const command = await readOnlyShellCommand(input.command);
+          // A parallel web call can claim the latch while the sandbox probe runs.
+          if (isolateScout && scoutWebLatched()) return scoutBashRefusal;
+          input.command = command;
           applyDefaultBashTimeout(event, READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS);
-          return;
         } catch (error) {
           return { block: true, reason: "The read-only shell is unavailable on this host: " +
             (error instanceof Error ? error.message : String(error)) };
         }
+        if (isolateScout) latchScout("local");
+        return;
+      }
+      if (isScoutWebTool(event.toolName, ctx) ||
+          (isolateScout && T3_SCOUT_WEB_TOOLS.has(event.toolName) && isApprovedMcpTool(event.toolName))) {
+        if (scoutLatchMode === "local") return {
+          block: true,
+          reason: "This scout has already used bash or a read outside the workspace, so web tools are blocked for this session.",
+        };
+        latchScout("web");
+        return;
+      }
+      if (isBuiltinReadOnlyTool(event.toolName)) {
+        if (isolateScout && !isScoutWorkspacePath(event.toolName, event.input, ctx)) {
+          if (scoutLatchMode === "web") return {
+            block: true,
+            reason: "This scout has already used web tools, so reading outside the workspace is blocked for this session. Workspace reads are still allowed.",
+          };
+          latchScout("local");
+        }
+        return;
       }
       if (
-        isBuiltinReadOnlyTool(event.toolName) ||
         isCodemodeContainer(event.toolName) ||
         (event.toolName === "tool_search" && hasBuiltinToolSearch()) ||
-        isScoutWebTool(event.toolName, ctx) ||
         isVccHybridRecallTool(event.toolName) ||
         isApprovedMcpTool(event.toolName)
       ) {
