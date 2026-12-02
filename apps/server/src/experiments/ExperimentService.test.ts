@@ -31,6 +31,8 @@ import * as Statement from "effect/sql/Statement";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Experiments from "./ExperimentService.ts";
 import {
   claudeModel,
@@ -1185,6 +1187,96 @@ describe("ExperimentService trial admission against the managed policy", () => {
       assert.strictEqual((yield* service.create(trial("no-policy", unlisted))).status, "draft");
     }).pipe(Effect.provide(layer)),
   );
+
+  it.effect("expands favourites lists against live favourites and enforces exclusions", () => {
+    const baseSnapshot = agentPolicySnapshot();
+    const favoritesSnapshot = {
+      ...baseSnapshot,
+      manifest: {
+        ...baseSnapshot.manifest,
+        lists: Object.fromEntries(
+          Object.keys(baseSnapshot.manifest.lists).map((name) => [
+            name,
+            { source: "favorites" as const, exclude: ["sonnet"] },
+          ]),
+        ),
+      },
+    };
+    const unconfiguredModel = "gpt-5.4-mini";
+    const providers = [
+      {
+        instanceId: ProviderInstanceId.make("codex"),
+        driver: ProviderDriverKind.make("codex"),
+        displayName: "Codex",
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready" as const,
+        auth: { status: "authenticated" as const },
+        checkedAt: "2026-12-01T00:00:00.000Z",
+        slashCommands: [],
+        skills: [],
+        models: [
+          { slug: codexModel, name: "Codex", isCustom: false, capabilities: null },
+          { slug: unconfiguredModel, name: "Codex Mini", isCustom: false, capabilities: null },
+        ],
+      },
+      {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        driver: ProviderDriverKind.make("claudeAgent"),
+        displayName: "Claude",
+        enabled: true,
+        installed: true,
+        version: "1.0.0",
+        status: "ready" as const,
+        auth: { status: "authenticated" as const },
+        checkedAt: "2026-12-01T00:00:00.000Z",
+        slashCommands: [],
+        skills: [],
+        models: [{ slug: claudeModel, name: "Claude", isCustom: false, capabilities: null }],
+      },
+    ];
+    const favoritesLayer = layerExperiments.pipe(
+      Layer.provide(
+        Layer.mock(ManagedAgent.ManagedAgentService)({
+          snapshot: () => Effect.succeed(favoritesSnapshot),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed(providers),
+        }),
+      ),
+      Layer.provide(
+        ServerSettings.ServerSettingsService.layerTest({
+          favorites: [
+            { provider: ProviderInstanceId.make("codex"), model: codexModel },
+            { provider: ProviderInstanceId.make("codex"), model: unconfiguredModel },
+            { provider: ProviderInstanceId.make("claudeAgent"), model: claudeModel },
+          ],
+        }),
+      ),
+      Layer.provideMerge(dependencies),
+    );
+
+    return Effect.gen(function* () {
+      const service = yield* Experiments.ExperimentService;
+      // Non-favourite / unlisted model is refused even though a favourites list exists
+      const refusedUnlisted = yield* Effect.flip(service.create(trial("fav-unlisted", unlisted)));
+      assert.strictEqual(refusedUnlisted.reason, "invalid-definition");
+      // Excluded favourite model is refused
+      const refusedBanned = yield* Effect.flip(service.create(trial("fav-banned", claude)));
+      assert.strictEqual(refusedBanned.reason, "invalid-definition");
+      // Allowed live favourite (even when not explicitly listed in manifest.models) is accepted
+      const allowedFav = yield* service.create(
+        trial("fav-allowed", {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: unconfiguredModel,
+        }),
+      );
+      assert.strictEqual(allowedFav.status, "draft");
+    }).pipe(Effect.provide(favoritesLayer));
+  });
 });
 
 describe("ExperimentService review scope", () => {

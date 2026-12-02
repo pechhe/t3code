@@ -1,5 +1,10 @@
 /* oxlint-disable t3code/no-untranslated-copy -- Fork-only delegation UI predates the rule and has no translations yet. */
-import { pooledModels, type PooledModel } from "@t3tools/shared/accountPools";
+import {
+  pooledModels,
+  type AccountRoutingSettings,
+  type PooledModel,
+} from "@t3tools/shared/accountPools";
+import { resolveRoleModelEntries } from "@t3tools/shared/agentPolicyList";
 import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import * as Schema from "effect/Schema";
@@ -7,6 +12,7 @@ import {
   AgentPolicyManifest,
   AgentPolicySettingsError,
   type DelegationStance,
+  isFavoriteModelList,
   isReviewerRole,
   MODEL_NOTE_MAX_LENGTH,
   modelNote,
@@ -14,6 +20,7 @@ import {
   type AgentRole,
   type EnvironmentId,
   type RuntimeMode,
+  type ServerSettings,
   type ServerProvider,
 } from "@t3tools/contracts";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -42,6 +49,9 @@ import {
   catalogModels,
   effortForModel,
   ensureModel,
+  ensureResolvedEntry,
+  excludeFromFavoriteList,
+  excludeResolvedFromFavoriteList,
   matchesCatalogModel,
   modelLabel,
   pooledDefaultStance,
@@ -55,12 +65,16 @@ import {
   editableManifest,
   roleGroups,
   setEntryEffort,
+  setListSource,
   setModelDefaultStance,
   setModelListedOnly,
   modelListedOnly,
   setModelNote,
   modelDefaultStance,
   setModelOptions,
+  setResolvedEntryEffort,
+  setResolvedModelFast,
+  setResolvedModelOptions,
   listedModels,
   offersFast,
   runsFast,
@@ -71,6 +85,7 @@ import {
   rolePolicy,
   savePolicyToTargets,
   unavailableReason,
+  unexcludeFromFavoriteList,
   type CatalogModel,
   type Job,
   type PolicySaveAnswer,
@@ -262,6 +277,7 @@ function PolicyEditor({
   const providerModelPreferences = useScopedSettings(
     (settings) => settings.providerModelPreferences,
   );
+  const favorites = useScopedSettings((settings) => settings.favorites ?? []);
   const routing = { pooledModelKeys, modelAccounts, modelLinks, providerModelPreferences };
   const slotLabels = useClientSettings(selectModelSlotLabels);
   const pools = withPooledModelLabels(pooledModels(data.providers, routing), slotLabels);
@@ -480,6 +496,8 @@ function PolicyEditor({
         jobs={jobs}
         providers={data.providers}
         pools={pools}
+        routing={routing}
+        favorites={favorites}
         onChange={change}
       />
       <SettingsSection
@@ -501,6 +519,8 @@ function PolicyEditor({
             rolesDir={`${data.sourceRoot}/roles`}
             providers={data.providers}
             pools={pools}
+            routing={routing}
+            favorites={favorites}
             catalog={catalog}
             onChange={change}
           />
@@ -569,6 +589,8 @@ function ListEditor({
   manifest,
   providers,
   pools,
+  routing,
+  favorites,
   catalog,
   onChange,
   children,
@@ -578,14 +600,194 @@ function ListEditor({
   manifest: Manifest;
   providers: ReadonlyArray<ServerProvider>;
   pools: ReadonlyArray<PooledModel>;
+  routing: Pick<
+    AccountRoutingSettings,
+    "pooledModelKeys" | "modelAccounts" | "modelLinks" | "providerModelPreferences"
+  >;
+  favorites: ServerSettings["favorites"];
   catalog: ReadonlyArray<CatalogModel>;
   onChange: (manifest: Manifest) => void;
   children?: ReactNode;
 }) {
+  const rawList = manifest.lists[list];
   const label = (alias: string) => modelLabel(manifest.models[alias], alias, providers, pools);
-  const entries = [...(manifest.lists[list] ?? [])].sort((a, b) =>
-    label(a.model).localeCompare(label(b.model)),
-  );
+
+  if (isFavoriteModelList(rawList)) {
+    const resolved = resolveRoleModelEntries({
+      list: rawList,
+      manifest,
+      providers,
+      routing,
+      pools,
+      favorites,
+    });
+    const excludedAliases = rawList.exclude ?? [];
+    const excludedAlready = (model: CatalogModel) =>
+      excludedAliases.some((alias) => {
+        const binding = manifest.models[alias];
+        return binding !== undefined && matchesCatalogModel(binding, model, pools);
+      })
+        ? "Already excluded"
+        : null;
+    return (
+      <>
+        {resolved.length === 0 ? (
+          <p className="rounded-lg border border-dashed border-border/60 px-3 py-2.5 text-xs text-muted-foreground">
+            No active favourite models for this job. Star models in Providers or un-exclude one
+            below.
+          </p>
+        ) : (
+          <ol className="flex flex-col divide-y divide-border/50 rounded-lg border border-border/60">
+            {resolved.map((entry) => {
+              const binding = entry.binding;
+              const name =
+                entry.pooledModel?.displayName ??
+                modelLabel(binding, entry.alias, providers, pools);
+              const reason = unavailableReason(binding, providers, { pools });
+              const hasEffort = binding.effortOption !== undefined;
+              return (
+                <li key={entry.alias} className="flex min-w-0 items-center gap-1.5 px-2 py-1">
+                  <div className="min-w-0 shrink-0 px-1.5 py-0.5 text-xs font-medium">
+                    <PolicyModelLabel
+                      environmentId={environmentId}
+                      binding={binding}
+                      pools={pools}
+                    />
+                  </div>
+                  <PolicyEffortPicker
+                    environmentId={environmentId}
+                    binding={binding}
+                    effort={entry.effortOverride}
+                    onChange={(effort) =>
+                      onChange(setResolvedEntryEffort(manifest, list, entry, effort, pools))
+                    }
+                    onModelOptionsChange={(options) =>
+                      onChange(setResolvedModelOptions(manifest, entry, options, pools))
+                    }
+                  />
+                  {hasEffort ? (
+                    entry.effortOverride === undefined ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">Default</span>
+                    ) : (
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              size="xs"
+                              variant="ghost-muted"
+                              onClick={() =>
+                                onChange(
+                                  setResolvedEntryEffort(manifest, list, entry, undefined, pools),
+                                )
+                              }
+                            >
+                              Reset
+                            </Button>
+                          }
+                        />
+                        <TooltipPopup>Use this model&apos;s default effort</TooltipPopup>
+                      </Tooltip>
+                    )
+                  ) : null}
+                  {offersFast(binding, providers) ? (
+                    <label className="flex shrink-0 cursor-default items-center gap-1.5 text-xs">
+                      <Tooltip>
+                        <TooltipTrigger render={<span />}>
+                          <Switch
+                            checked={runsFast(binding)}
+                            onCheckedChange={(fast) =>
+                              onChange(setResolvedModelFast(manifest, entry, fast, pools))
+                            }
+                          />
+                        </TooltipTrigger>
+                        <TooltipPopup>
+                          Runs this model on the fast service tier in every job that lists it
+                        </TooltipPopup>
+                      </Tooltip>
+                      Fast
+                    </label>
+                  ) : null}
+                  <span className="min-w-0 flex-1 truncate text-xs text-warning">{reason}</span>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          size="icon-xs"
+                          variant="ghost-muted"
+                          aria-label={`Exclude ${name}`}
+                          onClick={() =>
+                            onChange(excludeResolvedFromFavoriteList(manifest, list, entry, pools))
+                          }
+                        >
+                          <XIcon />
+                        </Button>
+                      }
+                    />
+                    <TooltipPopup>Exclude from this job</TooltipPopup>
+                  </Tooltip>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <div className="flex flex-col gap-1.5">
+          {excludedAliases.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground">Excluded:</span>
+              {excludedAliases.map((alias) => {
+                const binding = manifest.models[alias];
+                const name = label(alias);
+                return (
+                  <span
+                    key={alias}
+                    className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted/40 py-0.5 pr-1 pl-2 text-xs text-muted-foreground"
+                  >
+                    {binding ? (
+                      <PolicyModelLabel
+                        environmentId={environmentId}
+                        binding={binding}
+                        pools={pools}
+                      />
+                    ) : (
+                      <span>{alias}</span>
+                    )}
+                    <button
+                      type="button"
+                      className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      aria-label={`Un-exclude ${name}`}
+                      onClick={() =>
+                        onChange(unexcludeFromFavoriteList(manifest, list, alias, pools))
+                      }
+                    >
+                      <XIcon className="size-3" />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <PolicyModelPicker
+              environmentId={environmentId}
+              catalog={catalog}
+              binding={undefined}
+              pickDisabledReason={excludedAlready}
+              trigger={
+                <Button size="xs" variant="outline">
+                  <PlusIcon />
+                  Exclude model
+                </Button>
+              }
+              onPick={(model) => onChange(excludeFromFavoriteList(manifest, list, model, pools))}
+            />
+            {children}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  const entries = [...(rawList ?? [])].sort((a, b) => label(a.model).localeCompare(label(b.model)));
   const listed = (model: CatalogModel) =>
     entries.some((entry) => {
       const binding = manifest.models[entry.model];
@@ -595,13 +797,7 @@ function ListEditor({
       : null;
   const add = (model: CatalogModel) => {
     const [next, alias] = ensureModel(manifest, model, pools);
-    const effort = effortForModel(model);
-    onChange(
-      addEntry(next, list, {
-        model: alias,
-        ...(effort === undefined ? {} : { effort }),
-      }),
-    );
+    onChange(addEntry(next, list, { model: alias }));
   };
   return (
     <>
@@ -609,6 +805,7 @@ function ListEditor({
         {entries.map((entry) => {
           const binding = manifest.models[entry.model];
           const reason = unavailableReason(binding, providers, { pools });
+          const hasEffort = binding?.effortOption !== undefined;
           return (
             <li key={entry.model} className="flex min-w-0 items-center gap-1.5 px-2 py-1">
               <PolicyModelPicker
@@ -623,7 +820,7 @@ function ListEditor({
                       list,
                       entry.model,
                       model,
-                      effortForModel(model, entry.effort),
+                      entry.effort === undefined ? undefined : effortForModel(model, entry.effort),
                       pools,
                     ),
                   )
@@ -638,6 +835,28 @@ function ListEditor({
                   onChange(setModelOptions(manifest, entry.model, options))
                 }
               />
+              {hasEffort ? (
+                entry.effort === undefined ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">Default</span>
+                ) : (
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <Button
+                          size="xs"
+                          variant="ghost-muted"
+                          onClick={() =>
+                            onChange(setEntryEffort(manifest, list, entry.model, undefined))
+                          }
+                        >
+                          Reset
+                        </Button>
+                      }
+                    />
+                    <TooltipPopup>Use this model&apos;s default effort</TooltipPopup>
+                  </Tooltip>
+                )
+              ) : null}
               {offersFast(binding, providers) ? (
                 <label className="flex shrink-0 cursor-default items-center gap-1.5 text-xs">
                   <Tooltip>
@@ -697,6 +916,8 @@ function JobRow({
   rolesDir,
   providers,
   pools,
+  routing,
+  favorites,
   catalog,
   onChange,
 }: {
@@ -707,29 +928,33 @@ function JobRow({
   rolesDir: string;
   providers: ReadonlyArray<ServerProvider>;
   pools: ReadonlyArray<PooledModel>;
+  routing: Pick<
+    AccountRoutingSettings,
+    "pooledModelKeys" | "modelAccounts" | "modelLinks" | "providerModelPreferences"
+  >;
+  favorites: ServerSettings["favorites"];
   catalog: ReadonlyArray<CatalogModel>;
   onChange: (manifest: Manifest) => void;
 }) {
   const primary = job.sections[0]!;
   const isReviewer = job.roles.includes("reviewer");
-  const chip = (alias: string) => {
-    const binding = manifest.models[alias];
-    return binding ? (
-      <PolicyModelLabel
-        variant="chip"
-        environmentId={environmentId}
-        binding={binding}
-        pools={pools}
-      />
-    ) : (
-      <Badge variant="outline">{alias}</Badge>
-    );
-  };
-  const labelFor = (alias: string) => modelLabel(manifest.models[alias], alias, providers, pools);
-  const configured = manifest.lists[primary.list] ?? [];
-  const entries = isReviewer
-    ? configured
-    : [...configured].sort((a, b) => labelFor(a.model).localeCompare(labelFor(b.model)));
+  const rawList = manifest.lists[primary.list];
+  const isFavorites = isFavoriteModelList(rawList);
+  const excludedCount = isFavorites ? (rawList.exclude?.length ?? 0) : 0;
+  const resolvedEntries = resolveRoleModelEntries({
+    list: rawList,
+    manifest,
+    providers,
+    routing,
+    pools,
+    favorites,
+  });
+  const labelFor = (entry: (typeof resolvedEntries)[number]) =>
+    entry.pooledModel?.displayName ?? modelLabel(entry.binding, entry.alias, providers, pools);
+  const summaryEntries =
+    isFavorites || isReviewer
+      ? resolvedEntries
+      : [...resolvedEntries].sort((a, b) => labelFor(a).localeCompare(labelFor(b)));
   const actions = (
     <>
       {job.splitGroups.length > 0 ? (
@@ -750,6 +975,11 @@ function JobRow({
                   <RoleBriefChip role={role} brief={briefs[role]?.text} rolesDir={rolesDir} />
                 </span>
               ))}
+              {isFavorites ? (
+                <Badge variant="secondary">
+                  All favourites{excludedCount > 0 ? ` · ${excludedCount} excluded` : ""}
+                </Badge>
+              ) : null}
             </div>
             <p className="text-xs text-muted-foreground">
               {job.roles
@@ -760,16 +990,21 @@ function JobRow({
                 .join(" · ")}
             </p>
             <div className="flex flex-wrap items-center gap-1">
-              {entries.map((entry) => {
-                const reason = unavailableReason(manifest.models[entry.model], providers, {
+              {summaryEntries.map((entry) => {
+                const reason = unavailableReason(entry.binding, providers, {
                   pools,
                 });
                 return (
                   <span
-                    key={entry.model}
+                    key={entry.alias}
                     className={cn("min-w-0", reason !== null && "line-through")}
                   >
-                    {chip(entry.model)}
+                    <PolicyModelLabel
+                      variant="chip"
+                      environmentId={environmentId}
+                      binding={entry.binding}
+                      pools={pools}
+                    />
                   </span>
                 );
               })}
@@ -786,12 +1021,45 @@ function JobRow({
               </p>
             ) : null}
             {primary.hint ? <p className="text-xs text-muted-foreground">{primary.hint}</p> : null}
+            <div className="flex flex-wrap items-center gap-2">
+              <Choice
+                label="Model source"
+                value={isFavorites ? "favorites" : "custom"}
+                values={[
+                  { value: "favorites", label: "All favourites" },
+                  { value: "custom", label: "Custom list" },
+                ]}
+                onChange={(value) =>
+                  onChange(
+                    setListSource(manifest, primary.list, value as "favorites" | "custom", {
+                      providers,
+                      routing,
+                      pools,
+                      favorites,
+                      catalog,
+                    }),
+                  )
+                }
+              />
+              {isFavorites ? (
+                <span className="text-xs text-muted-foreground">
+                  Uses your starred favourites minus any excluded models. Un-overridden models use
+                  their default effort.
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground">
+                  Un-overridden models use their default effort.
+                </span>
+              )}
+            </div>
             <ListEditor
               environmentId={environmentId}
               list={primary.list}
               manifest={manifest}
               providers={providers}
               pools={pools}
+              routing={routing}
+              favorites={favorites}
               catalog={catalog}
               onChange={onChange}
             >
@@ -893,6 +1161,8 @@ function ModelsSection({
   jobs,
   providers,
   pools,
+  routing,
+  favorites,
   onChange,
 }: {
   environmentId: EnvironmentId;
@@ -900,6 +1170,11 @@ function ModelsSection({
   jobs: ReadonlyArray<Job>;
   providers: ReadonlyArray<ServerProvider>;
   pools: ReadonlyArray<PooledModel>;
+  routing: Pick<
+    AccountRoutingSettings,
+    "pooledModelKeys" | "modelAccounts" | "modelLinks" | "providerModelPreferences"
+  >;
+  favorites: ServerSettings["favorites"];
   onChange: (manifest: Manifest) => void;
 }) {
   return (
@@ -910,89 +1185,96 @@ function ModelsSection({
         on a job&apos;s list is unavailable, an agent may fall back to another model, never to one
         marked Never off-list.
       </p>
-      {listedModels(manifest, jobs, pools).map(({ alias, model, pooledModel, roles }) => {
-        const binding = manifest.models[alias]!;
-        const showPooled = pooledModel !== undefined;
-        const name = showPooled
-          ? pooledModel.displayName
-          : modelLabel(binding, alias, providers, pools);
-        const defaultStance =
-          (pooledModel === undefined
-            ? modelDefaultStance(manifest, model)
-            : (pooledDefaultStance(manifest, pooledModel.key, pools) ??
-              modelDefaultStance(manifest, binding.model))) ?? "unset";
-        const note =
-          (pooledModel === undefined
-            ? modelNote(manifest, model)
-            : (pooledNote(manifest, pooledModel.key, pools) ??
-              modelNote(manifest, binding.model))) ?? "";
-        return (
-          <div
-            key={model}
-            className="grid grid-cols-1 items-start gap-x-4 gap-y-1.5 border-t border-border/60 px-3 py-2.5 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:px-4"
-          >
-            <div className="flex min-w-0 flex-col gap-1.5">
-              <ModelLabel
-                environmentId={environmentId}
-                driverKind={binding.driverKind}
-                model={binding.model}
-                name={showPooled ? pooledModel.displayName : undefined}
-                hideSource={showPooled}
-                className="text-sm"
-              />
-              <div className="flex flex-wrap gap-1">
-                {roles.map((role) => (
-                  <AgentRoleChip key={role} role={role} />
-                ))}
+      {listedModels(manifest, jobs, pools, { providers, routing, favorites }).map(
+        ({ alias, inManifest, binding, model, pooledModel, roles, resolved }) => {
+          const ensureReady = () =>
+            inManifest || resolved === undefined
+              ? manifest
+              : ensureResolvedEntry(manifest, resolved, pools)[0];
+          const showPooled = pooledModel !== undefined;
+          const name = showPooled
+            ? pooledModel.displayName
+            : modelLabel(binding, alias, providers, pools);
+          const defaultStance =
+            (pooledModel === undefined
+              ? modelDefaultStance(manifest, model)
+              : (pooledDefaultStance(manifest, pooledModel.key, pools) ??
+                modelDefaultStance(manifest, binding.model))) ?? "unset";
+          const note =
+            (pooledModel === undefined
+              ? modelNote(manifest, model)
+              : (pooledNote(manifest, pooledModel.key, pools) ??
+                modelNote(manifest, binding.model))) ?? "";
+          return (
+            <div
+              key={model}
+              className="grid grid-cols-1 items-start gap-x-4 gap-y-1.5 border-t border-border/60 px-3 py-2.5 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:px-4"
+            >
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <ModelLabel
+                  environmentId={environmentId}
+                  driverKind={binding.driverKind}
+                  model={binding.model}
+                  name={showPooled ? pooledModel.displayName : undefined}
+                  hideSource={showPooled}
+                  className="text-sm"
+                />
+                <div className="flex flex-wrap gap-1">
+                  {roles.map((role) => (
+                    <AgentRoleChip key={role} role={role} />
+                  ))}
+                </div>
+              </div>
+              <div className="flex min-w-0 flex-wrap items-start gap-2 sm:flex-nowrap">
+                <div className="min-w-0 flex-1">
+                  <NoteField
+                    name={name}
+                    note={note}
+                    onSave={(nextNote) =>
+                      onChange(setModelNote(ensureReady(), model, nextNote, pools))
+                    }
+                  />
+                </div>
+                <div className="shrink-0">
+                  <Choice
+                    label={`Default stance for ${name}`}
+                    value={defaultStance}
+                    values={[
+                      { value: "unset", label: "No default (Auto)" },
+                      { value: "orchestrate", label: "Orchestrate" },
+                      { value: "auto", label: "Auto" },
+                      { value: "implement", label: "Implement" },
+                    ]}
+                    onChange={(value) =>
+                      onChange(
+                        setModelDefaultStance(
+                          ensureReady(),
+                          model,
+                          value === "unset" ? undefined : (value as DelegationStance),
+                          pools,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+                <div className="shrink-0">
+                  <Choice
+                    label={`Off-list use of ${name}`}
+                    value={modelListedOnly(manifest, model, pools) ? "never" : "fallback"}
+                    values={[
+                      { value: "fallback", label: "Off-list fallback" },
+                      { value: "never", label: "Never off-list" },
+                    ]}
+                    onChange={(value) =>
+                      onChange(setModelListedOnly(ensureReady(), model, value === "never", pools))
+                    }
+                  />
+                </div>
               </div>
             </div>
-            <div className="flex min-w-0 flex-wrap items-start gap-2 sm:flex-nowrap">
-              <div className="min-w-0 flex-1">
-                <NoteField
-                  name={name}
-                  note={note}
-                  onSave={(nextNote) => onChange(setModelNote(manifest, model, nextNote, pools))}
-                />
-              </div>
-              <div className="shrink-0">
-                <Choice
-                  label={`Default stance for ${name}`}
-                  value={defaultStance}
-                  values={[
-                    { value: "unset", label: "No default (Auto)" },
-                    { value: "orchestrate", label: "Orchestrate" },
-                    { value: "auto", label: "Auto" },
-                    { value: "implement", label: "Implement" },
-                  ]}
-                  onChange={(value) =>
-                    onChange(
-                      setModelDefaultStance(
-                        manifest,
-                        model,
-                        value === "unset" ? undefined : (value as DelegationStance),
-                        pools,
-                      ),
-                    )
-                  }
-                />
-              </div>
-              <div className="shrink-0">
-                <Choice
-                  label={`Off-list use of ${name}`}
-                  value={modelListedOnly(manifest, model, pools) ? "never" : "fallback"}
-                  values={[
-                    { value: "fallback", label: "Off-list fallback" },
-                    { value: "never", label: "Never off-list" },
-                  ]}
-                  onChange={(value) =>
-                    onChange(setModelListedOnly(manifest, model, value === "never", pools))
-                  }
-                />
-              </div>
-            </div>
-          </div>
-        );
-      })}
+          );
+        },
+      )}
     </SettingsSection>
   );
 }

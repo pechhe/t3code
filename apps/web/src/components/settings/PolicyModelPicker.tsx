@@ -5,6 +5,7 @@ import type {
   ProviderOptionSelection,
 } from "@t3tools/contracts";
 import { pooledModels } from "@t3tools/shared/accountPools";
+import { resolveBindingDefaultEffort } from "@t3tools/shared/agentPolicyList";
 import { useGT } from "gt-react";
 import type { ReactElement } from "react";
 
@@ -119,6 +120,7 @@ export function PolicyModelPicker(props: {
 export function PolicyEffortPicker(props: {
   environmentId: EnvironmentId;
   binding: Binding | undefined;
+  /** Explicit per-role override; undefined uses the model's default effort. */
   effort: string | undefined;
   disabled?: boolean;
   onChange: (effort: string) => void;
@@ -133,23 +135,33 @@ export function PolicyEffortPicker(props: {
   if (binding.effortOption === undefined) return null;
   const pools = pooledModels(providers, settings);
   const target = effortPickerTarget(entries, binding, pools);
+  const defaultEffort = resolveBindingDefaultEffort({
+    binding,
+    providers,
+    pools,
+    routing: settings,
+  }).effort;
+  const effectiveEffort = props.effort ?? defaultEffort;
   if (target === undefined) {
-    return <span className="text-muted-foreground text-xs">{props.effort}</span>;
+    return <span className="text-muted-foreground text-xs">{effectiveEffort}</span>;
   }
   return (
     <TraitsPicker
       provider={target.entry.driverKind}
+      instanceId={target.entry.instanceId}
       models={target.entry.models}
       model={target.model}
       modelOptions={[
-        { id: target.effortOption, value: props.effort ?? "" },
+        ...(effectiveEffort === undefined
+          ? []
+          : [{ id: target.effortOption, value: effectiveEffort }]),
         ...Object.entries(binding.options ?? {}).map(([id, value]) => ({ id, value })),
       ]}
       allowPromptInjectedEffort={false}
       disabled={props.disabled ?? false}
       onModelOptionsChange={(options) => {
         const value = options?.find((option) => option.id === target.effortOption)?.value;
-        if (typeof value === "string" && value !== props.effort) props.onChange(value);
+        if (typeof value === "string" && value !== effectiveEffort) props.onChange(value);
         else
           props.onModelOptionsChange?.(
             options?.filter((option) => option.id !== target.effortOption),

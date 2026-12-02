@@ -198,7 +198,7 @@ export const usesPhi = (profile: AgentToolProfile | undefined) => profile === "p
 export const readOnlyToolProfile = (profile: AgentToolProfile): AgentToolProfile =>
   profile === "implementation" ? "source-reader" : profile;
 export const MODEL_NOTE_MAX_LENGTH = 280;
-const ModelBinding = Schema.Struct({
+export const ModelBinding = Schema.Struct({
   driverKind: ProviderDriverKind,
   model: TrimmedNonEmptyString,
   /**
@@ -218,6 +218,7 @@ const ModelBinding = Schema.Struct({
   /** Never chosen off a list: an `offPolicyReason` cannot select it, so it runs only where listed. */
   listedOnly: Schema.optional(Schema.Boolean),
 });
+export type AgentModelBinding = typeof ModelBinding.Type;
 
 /** Whether the policy keeps a model to the lists that name it, refusing it as an off-list fallback. */
 export const isListedOnlyModel = (
@@ -281,12 +282,33 @@ export function modelMaker(binding: { readonly driverKind: string; readonly mode
   );
 }
 
-/** A model a role may use and, when the model has one, the effort it runs at. */
+/** A model a role may use and an optional effort override; absent effort uses the model's default. */
 export const AgentListEntry = Schema.Struct({
   model: Alias,
   effort: Schema.optional(TrimmedNonEmptyString),
 });
 export type AgentListEntry = typeof AgentListEntry.Type;
+
+/**
+ * A role pool populated from the user's favourite models minus `exclude`, with optional per-model
+ * effort `overrides`. Any favourite without an override runs at the model's default effort.
+ */
+export const AgentFavoriteList = Schema.Struct({
+  source: Schema.Literal("favorites"),
+  exclude: Schema.optional(Aliases),
+  overrides: Schema.optional(Schema.Array(AgentListEntry)),
+});
+export type AgentFavoriteList = typeof AgentFavoriteList.Type;
+
+export const AgentModelList = Schema.Union([
+  Schema.Array(AgentListEntry).check(Schema.isMinLength(1)),
+  AgentFavoriteList,
+]);
+export type AgentModelList = typeof AgentModelList.Type;
+
+/** Whether a role's list draws from the user's favourite models rather than a fixed custom list. */
+export const isFavoriteModelList = (list: AgentModelList | undefined): list is AgentFavoriteList =>
+  list !== undefined && typeof list === "object" && "source" in list && list.source === "favorites";
 const roleFields = {
   guidance: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(500))),
   /** The model pool this role uses; roles naming the same list share it. */
@@ -375,12 +397,19 @@ const writerRolesRecord = <S extends Schema.Top>(entry: S) => {
   });
 };
 
+const legacyManifestFields = {
+  version: Schema.Literal(2),
+  revision: TrimmedNonEmptyString,
+  models: Schema.Record(Alias, ModelBinding),
+  lists: Schema.Record(Alias, Schema.Array(AgentListEntry).check(Schema.isMinLength(1))),
+  hiddenTools: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+};
 const manifestFields = {
   version: Schema.Literal(2),
   revision: TrimmedNonEmptyString,
   models: Schema.Record(Alias, ModelBinding),
   /** Eligible model pools; ordinary multi-model delegation requires a caller choice. */
-  lists: Schema.Record(Alias, Schema.Array(AgentListEntry).check(Schema.isMinLength(1))),
+  lists: Schema.Record(Alias, AgentModelList),
   /**
    * Tools no agent thread sees or may call: a tool's bare name, or a pattern where `*` matches
    * any run of characters. The owner keeps it in `roles/policy.json`; absent hides nothing.
@@ -422,11 +451,11 @@ const Manifest = StoredManifest.pipe(
   }),
 );
 const SplitListManifest = Schema.Struct({
-  ...manifestFields,
+  ...legacyManifestFields,
   roles: rolesRecord(StoredRolePolicy),
 });
 const WriterManifest = Schema.Struct({
-  ...manifestFields,
+  ...legacyManifestFields,
   roles: writerRolesRecord(StoredRolePolicy),
 });
 type AnyRolePolicy = typeof RolePolicy.Type | typeof SplitRolePolicy.Type;
@@ -446,21 +475,32 @@ function validManifest(
   split = false,
 ): boolean {
   const { lists, models, roles } = manifest;
-  // A model's effort is present exactly when the model exposes one, so a list cannot drop
-  // it, or keep a stale value after the model loses its effort setting.
-  const hasEffort = (entry: { readonly model: string; readonly effort?: string | undefined }) =>
-    (models[entry.model]?.effortOption !== undefined) === (entry.effort !== undefined);
+  // Omitting effort uses the model's default; a stale effort on a model without one is refused.
+  const validEffort = (entry: { readonly model: string; readonly effort?: string | undefined }) =>
+    entry.effort === undefined || models[entry.model]?.effortOption !== undefined;
   for (const list of Object.values(lists)) {
+    if (isFavoriteModelList(list)) {
+      const excluded = list.exclude ?? [];
+      if (excluded.some((alias) => models[alias] === undefined)) return false;
+      const overrides = list.overrides ?? [];
+      const overrideAliases = overrides.map((entry) => entry.model);
+      if (new Set(overrideAliases).size !== overrideAliases.length) return false;
+      if (overrideAliases.some((alias) => models[alias] === undefined)) return false;
+      if (overrideAliases.some((alias) => excluded.includes(alias))) return false;
+      if (overrides.some((entry) => entry.effort === undefined || !validEffort(entry)))
+        return false;
+      continue;
+    }
     const aliases = list.map((entry) => entry.model);
     if (new Set(aliases).size !== aliases.length) return false;
     if (aliases.some((alias) => models[alias] === undefined)) return false;
-    if (!list.every(hasEffort)) return false;
+    if (!list.every(validEffort)) return false;
   }
   for (const [name, role] of Object.entries(roles)) {
     if (role === undefined) continue;
     if (role.toolProfile === "web-research" && role.sourceAccess !== "read-only") return false;
-    const list = lists[role.list]?.map((entry) => entry.model);
-    if (list === undefined || role.brief !== `roles/${name}.md`) return false;
+    const roleList = lists[role.list];
+    if (roleList === undefined || role.brief !== `roles/${name}.md`) return false;
     if (split) {
       const specList = "specList" in role ? role.specList : undefined;
       if ((name === "reviewer") !== (specList !== undefined)) return false;
@@ -472,8 +512,12 @@ function validManifest(
       name !== "reviewer"
     )
       return false;
+    const allowsTarget = (first: string) =>
+      isFavoriteModelList(roleList)
+        ? models[first] !== undefined && !(roleList.exclude ?? []).includes(first)
+        : roleList.some((entry) => entry.model === first);
     for (const [caller, first] of Object.entries(role.callers ?? {}))
-      if (models[caller] === undefined || !list.includes(first)) return false;
+      if (models[caller] === undefined || !allowsTarget(first)) return false;
     if (role.preferOtherAuthorProvider !== undefined && !isReviewerRole(name as AgentRole))
       return false;
     if (

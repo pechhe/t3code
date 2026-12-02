@@ -39,6 +39,7 @@ import {
   isConsultingRole,
   isReviewerRole,
 } from "@t3tools/contracts";
+import { allowedDelegationModelSlugs } from "@t3tools/shared/agentPolicyList";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
@@ -50,6 +51,8 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as Option from "effect/Option";
 import * as PolicyStore from "../agents/AgentPolicyStore.ts";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as ServerSettings from "../serverSettings.ts";
 
 type WorkReader = {
   readonly environmentId: string;
@@ -401,6 +404,8 @@ const make = Effect.gen(function* () {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const policyStore = yield* PolicyStore.AgentPolicyStore;
   const managed = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
+  const layerSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
+  const layerProviders = yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry);
   const crypto = yield* Digest.Digest;
   const persist = <A, E>(operation: string, entityId: string, effect: Effect.Effect<A, E>) =>
     effect.pipe(
@@ -505,10 +510,37 @@ const make = Effect.gen(function* () {
       return true;
     const snapshot = yield* Effect.option(managed.value.snapshot());
     if (Option.isNone(snapshot)) return true;
-    const { models, lists } = snapshot.value.manifest;
-    const allowed = new Set(
-      Object.values(lists).flatMap((list) => list.map((entry) => models[entry.model]?.model)),
+    const settings = Option.orElse(
+      yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
+      () => layerSettings,
     );
+    const configured = Option.isSome(settings)
+      ? yield* settings.value.getSettings.pipe(Effect.orElseSucceed(() => undefined))
+      : undefined;
+    const registry = Option.orElse(
+      yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
+      () => layerProviders,
+    );
+    const providers = Option.isSome(registry)
+      ? yield* registry.value.getProviders.pipe(Effect.orElseSucceed(() => []))
+      : [];
+    const routing =
+      configured === undefined
+        ? undefined
+        : {
+            pooledModelKeys: configured.pooledModelKeys ?? [],
+            modelRouting: configured.modelRouting,
+            accountReserves: configured.accountReserves,
+            modelAccounts: configured.modelAccounts,
+            modelLinks: configured.modelLinks,
+            providerModelPreferences: configured.providerModelPreferences,
+          };
+    const allowed = allowedDelegationModelSlugs({
+      manifest: snapshot.value.manifest,
+      providers,
+      routing,
+      favorites: configured?.favorites ?? undefined,
+    });
     return input.variants.every((v) => !v.modelSelection || allowed.has(v.modelSelection.model));
   });
   // A variant's hash is what run setup records name, so it must be the hash of the text sent.

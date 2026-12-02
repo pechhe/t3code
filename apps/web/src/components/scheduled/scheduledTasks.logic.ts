@@ -10,6 +10,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import {
   EnvironmentId,
   type ChampionId,
+  isFavoriteModelList,
   isListedThreadLineage,
   isWebhookDedupeTemplate,
   MAX_WEBHOOK_DELIVERY_AGE_MINUTES,
@@ -150,7 +151,8 @@ export function roleModelSummary(
 } | null {
   const policy = manifest.roles[role];
   if (policy === undefined) return null;
-  const first = manifest.lists[policy.list]?.[0];
+  const roleList = manifest.lists[policy.list];
+  const first = roleList === undefined || isFavoriteModelList(roleList) ? undefined : roleList[0];
   if (first === undefined) return null;
   const binding = manifest.models[first.model];
   if (binding === undefined) return null;

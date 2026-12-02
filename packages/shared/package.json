@@ -627,6 +627,10 @@
       "types": "./src/accountPools.ts",
       "import": "./src/accountPools.ts"
     },
+    "./agentPolicyList": {
+      "types": "./src/agentPolicyList.ts",
+      "import": "./src/agentPolicyList.ts"
+    },
     "./piAccounts": {
       "types": "./src/piAccounts.ts",
       "import": "./src/piAccounts.ts"

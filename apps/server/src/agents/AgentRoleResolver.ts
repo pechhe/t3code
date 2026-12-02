@@ -3,8 +3,8 @@ import type {
   AgentPolicySnapshot,
   AgentTaskRequest,
   ModelSelection,
+  ServerSettings,
   ProviderInstanceId,
-  ProviderOptionDescriptor,
   RuntimeMode,
   ServerProvider,
   AgentPolicyPreview,
@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   AgentPolicyCandidate,
+  isFavoriteModelList,
   isListedOnlyModel,
   isReviewerRole,
   managedExecution,
@@ -25,7 +26,6 @@ import * as Schema from "effect/Schema";
 
 import { routingSnapshot, type RoutedCandidate } from "./RoutingDecisions.ts";
 import {
-  isReasoningDescriptor,
   pooledKeyIn,
   pooledModelOfBinding,
   pooledModels,
@@ -34,6 +34,12 @@ import {
   type AccountAvailability,
   type AccountRoutingSettings,
 } from "@t3tools/shared/accountPools";
+import {
+  findReasoningDescriptor,
+  resolveDefaultEffortForModel,
+  resolveRoleModelEntries,
+  type ResolvedPolicyEntry,
+} from "@t3tools/shared/agentPolicyList";
 
 export class AgentRoleError extends Schema.TaggedError<AgentRoleError>()("AgentRoleError", {
   reason: Schema.Literals([
@@ -82,6 +88,8 @@ type ResolutionInput = {
   readonly providers: ReadonlyArray<ServerProvider>;
   /** Each routed model's accounts; without it every model runs on the account its entry names. */
   readonly routing?: AccountRoutingSettings | undefined;
+  /** The user's favourite models, used to expand role lists with `source: "favorites"`. */
+  readonly favorites?: ServerSettings["favorites"] | undefined;
   /** The server's runtime blocks on accounts, read with usage into each account's state. */
   readonly blocks?: ReadonlyArray<AccountBlock> | undefined;
   /** A task already running is checked for authority only: routing settles its accounts. */
@@ -249,6 +257,9 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
   const admission = managedExecution({ readOnly, requested: request.executionRequirement });
   if (!readOnly && !specLead && input.ceiling === "approval-required")
     return yield* new AgentRoleError({ reason: "unsupported-permissions" });
+  const routing = input.routing ?? {};
+  const pools = pooledModels(input.providers, routing);
+  const rawList = snapshot.manifest.lists[role.list];
   const treatment = input.treatment;
   const treatmentAlias =
     treatment === undefined
@@ -256,19 +267,33 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
       : Object.entries(snapshot.manifest.models).find(
           ([, binding]) => binding.model === treatment.model,
         );
-  const list =
+  const entries: ReadonlyArray<ResolvedPolicyEntry> =
     treatment === undefined
-      ? (snapshot.manifest.lists[role.list] ?? [])
+      ? resolveRoleModelEntries({
+          list: rawList,
+          manifest: snapshot.manifest,
+          providers: input.providers,
+          routing,
+          pools,
+          favorites: input.favorites,
+        })
       : treatmentAlias === undefined
         ? []
-        : [
-            {
-              model: treatmentAlias[0],
-              effort: treatment.options
-                ?.find((option) => option.id === treatmentAlias[1].effortOption)
-                ?.value?.toString(),
-            },
-          ];
+        : (() => {
+            const effort = treatment.options
+              ?.find((option) => option.id === treatmentAlias[1].effortOption)
+              ?.value?.toString();
+            const pooledModel = pooledModelOfBinding(pools, routing, treatmentAlias[1]);
+            return [
+              {
+                alias: treatmentAlias[0],
+                inManifest: true,
+                binding: treatmentAlias[1],
+                ...(effort === undefined ? {} : { effortOverride: effort }),
+                ...(pooledModel === undefined ? {} : { pooledModel }),
+              },
+            ];
+          })();
   const diagnostics: Array<AgentPolicyCandidate> = [];
   const record = (
     alias: string,
@@ -313,12 +338,6 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
     eligible.push(entry);
     entryOf.set(verdict, entry);
   };
-  const findReasoningOption = (descriptors: ReadonlyArray<ProviderOptionDescriptor> | undefined) =>
-    descriptors?.find(
-      (candidate) => candidate.type === "select" && isReasoningDescriptor(candidate),
-    );
-  const routing = input.routing ?? {};
-  const pools = pooledModels(input.providers, routing);
   const context = {
     blocks: input.blocks ?? [],
     nowMs: DateTime.toEpochMillis(yield* DateTime.now),
@@ -327,18 +346,18 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
     const model = provider.models.find((candidate) => candidate.slug === slug);
     return model === undefined ? undefined : pooledKeyIn(routing, provider, model);
   };
-  for (const entry of list) {
-    const alias = entry.model;
-    const binding = snapshot.manifest.models[alias]!;
-    const effort = entry.effort;
+  for (const entry of entries) {
+    const alias = entry.alias;
+    const binding = entry.binding;
+    const override = entry.effortOverride;
     // A routed model runs on any account its route gives it, across providers and Pi credentials.
-    const pool = pooledModelOfBinding(pools, routing, binding);
+    const pool = entry.pooledModel ?? pooledModelOfBinding(pools, routing, binding);
     if (pool !== undefined) {
       const ranked = rankAccounts(pool, context);
-      for (const entry of pool.accounts) {
-        const provider = entry.provider;
-        const skip = (reason: string) => record(alias, entry.model, reason, provider.instanceId);
-        if (entry.tier === "off") {
+      for (const account of pool.accounts) {
+        const provider = account.provider;
+        const skip = (reason: string) => record(alias, account.model, reason, provider.instanceId);
+        if (account.tier === "off") {
           skip("removed-from-model");
           continue;
         }
@@ -367,23 +386,27 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
           skip("read-only-unenforced");
           continue;
         }
-        const model = provider.models.find((candidate) => candidate.slug === entry.model)!;
+        const model = provider.models.find((candidate) => candidate.slug === account.model)!;
         const descriptors = model.capabilities?.optionDescriptors;
-        const reasoningOption =
-          (binding.effortOption !== undefined
-            ? descriptors?.find(
-                (candidate) => candidate.id === binding.effortOption && candidate.type === "select",
-              )
-            : undefined) ?? findReasoningOption(descriptors);
-        if (binding.effortOption !== undefined && effort !== undefined) {
+        const reasoningOption = findReasoningDescriptor(descriptors, binding.effortOption);
+        if (override !== undefined) {
           if (
-            reasoningOption?.type !== "select" ||
-            !reasoningOption.options.some((choice) => choice.id === effort)
+            reasoningOption === undefined ||
+            !reasoningOption.options.some((choice) => choice.id === override)
           ) {
             skip("unsupported-effort");
             continue;
           }
         }
+        const effort =
+          override ??
+          resolveDefaultEffortForModel({
+            provider,
+            model,
+            pool,
+            preferredOptionId: binding.effortOption,
+            providerModelPreferences: routing.providerModelPreferences,
+          }).effort;
         const extras = Object.entries(binding.options ?? {}).filter(([id, value]) =>
           descriptors?.some(
             (candidate) =>
@@ -394,13 +417,13 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
         );
         const verdict = skip("eligible");
         const options = [
-          ...(reasoningOption?.type === "select" && effort !== undefined
+          ...(reasoningOption !== undefined && effort !== undefined
             ? [{ id: reasoningOption.id, value: effort }]
             : []),
           ...extras.map(([id, value]) => ({ id, value })),
         ];
         // Every check above is one the ranking also makes, so an admitted account is ranked.
-        const rank = ranked.findIndex((candidate) => candidate.entry === entry);
+        const rank = ranked.findIndex((candidate) => candidate.entry === account);
         admit(verdict, {
           alias,
           provider,
@@ -408,7 +431,7 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
           availability: ranked[rank]?.availability ?? { state: "available" },
           selection: {
             instanceId: provider.instanceId,
-            model: entry.model,
+            model: account.model,
             ...(options.length === 0 ? {} : { options }),
           },
         });
@@ -450,15 +473,27 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
         skip("model-unavailable");
         continue;
       }
-      if (binding.effortOption !== undefined) {
-        const option = model.capabilities?.optionDescriptors?.find(
-          (candidate) => candidate.id === binding.effortOption,
-        );
-        if (option?.type !== "select" || !option.options.some((choice) => choice.id === effort)) {
+      const reasoningOption = findReasoningDescriptor(
+        model.capabilities?.optionDescriptors,
+        binding.effortOption,
+      );
+      if (override !== undefined) {
+        if (
+          reasoningOption === undefined ||
+          !reasoningOption.options.some((choice) => choice.id === override)
+        ) {
           skip("unsupported-effort");
           continue;
         }
       }
+      const effort =
+        override ??
+        resolveDefaultEffortForModel({
+          provider,
+          model,
+          preferredOptionId: binding.effortOption,
+          providerModelPreferences: routing.providerModelPreferences,
+        }).effort;
       // A model that does not offer a policy option (say fast, on an account without it)
       // still runs; it just starts without that option.
       const extras = Object.entries(binding.options ?? {}).filter(([id, value]) =>
@@ -471,9 +506,9 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
       );
       const verdict = skip("eligible");
       const options = [
-        ...(binding.effortOption === undefined || effort === undefined
-          ? []
-          : [{ id: binding.effortOption, value: effort }]),
+        ...(reasoningOption !== undefined && effort !== undefined
+          ? [{ id: reasoningOption.id, value: effort }]
+          : []),
         ...extras.map(([id, value]) => ({ id, value })),
       ];
       admit(verdict, {
@@ -494,7 +529,12 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
   const offList =
     request.offPolicyReason !== undefined &&
     requestedModel !== undefined &&
-    !list.some((entry) => snapshot.manifest.models[entry.model]?.model === requestedModel)
+    !entries.some(
+      (entry) =>
+        entry.binding.model === requestedModel ||
+        entry.pooledModel?.key === requestedModel ||
+        entry.pooledModel?.accounts.some((account) => account.model === requestedModel),
+    )
       ? requestedModel
       : undefined;
   if (offList !== undefined && isListedOnlyModel(snapshot.manifest, offList)) {
@@ -583,13 +623,12 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
   }
   // One choice per routed model, however many entries or accounts serve it.
   const choices = new Set(
-    list.map(({ model: alias }) => {
-      const binding = snapshot.manifest.models[alias]!;
-      return (
-        pooledModelOfBinding(pools, routing, binding)?.key ??
-        `${binding.driverKind}:${binding.model}`
-      );
-    }),
+    entries.map(
+      (entry) =>
+        entry.pooledModel?.key ??
+        pooledModelOfBinding(pools, routing, entry.binding)?.key ??
+        `${entry.binding.driverKind}:${entry.binding.model}`,
+    ),
   );
   type Candidate = (typeof eligible)[number];
   const REASON_OF = {
@@ -719,7 +758,7 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
           .map(([alias]) => role.callers?.[alias])
           .find((alias) => alias !== undefined);
   const position = (alias: string) =>
-    alias === callerFirst ? -1 : list.findIndex((entry) => entry.model === alias);
+    alias === callerFirst ? -1 : entries.findIndex((entry) => entry.alias === alias);
   const otherProvider = (candidate: { readonly provider: ServerProvider }) =>
     reviewer &&
     role.preferOtherAuthorProvider === true &&
@@ -794,7 +833,10 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
       : new AgentRoleError({
           reason: "no-eligible-model",
           candidates: diagnostics,
-          detail: explain(input, diagnostics),
+          detail:
+            diagnostics.length === 0 && isFavoriteModelList(rawList)
+              ? `no favourite models are available for ${request.role} (star models in Settings or remove them from this role's exclude list)`
+              : explain(input, diagnostics),
         });
   // A caller that names the account pins it: the task stays there rather than moving on a limit.
   const pin = (value: ModelSelection): ModelSelection =>

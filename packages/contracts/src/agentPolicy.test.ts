@@ -164,7 +164,11 @@ describe("AgentPolicyManifest", () => {
     for (const name of ["chore-worker", "implementation-worker", "ui-worker"])
       expect(encodeManifest(manifest).roles).not.toHaveProperty(name);
     // The reviewer keeps its order; a requirement becomes a preference.
-    expect(manifest.lists["reviewer"]?.map((entry) => entry.model)).toEqual(["sonnet", "sol"]);
+    const reviewerList = manifest.lists["reviewer"];
+    expect(Array.isArray(reviewerList) ? reviewerList.map((entry) => entry.model) : null).toEqual([
+      "sonnet",
+      "sol",
+    ]);
     expect(manifest.roles["reviewer"]).toMatchObject({
       list: "reviewer",
       brief: "roles/reviewer.md",
@@ -560,8 +564,9 @@ describe("AgentPolicyManifest", () => {
     expect("browserTasks" in request).toBe(false);
   });
 
-  it("accepts any provider's model and requires effort only where the model has one", () => {
+  it("accepts optional effort overrides and rejects stale effort on models without one", () => {
     const manifest = decodeManifest(legacy);
+    const advisorList = Array.isArray(manifest.lists.advisor) ? manifest.lists.advisor : [];
     const withPi = {
       ...manifest,
       models: {
@@ -570,29 +575,82 @@ describe("AgentPolicyManifest", () => {
       },
       lists: {
         ...manifest.lists,
-        advisor: [...(manifest.lists.advisor ?? []), { model: "deepseek" }],
+        advisor: [...advisorList, { model: "deepseek" }],
       },
     };
     expect(decodeManifestExit(withPi)._tag).toBe("Success");
-    // A model that offers effort still needs the list entry to choose one.
+    // Omitting effort on a model that offers one is valid and falls back to the model's default.
     expect(
       decodeManifestExit({
         ...manifest,
         lists: {
           ...manifest.lists,
-          advisor: (manifest.lists.advisor ?? []).map((entry, index) =>
+          advisor: advisorList.map((entry, index) =>
             index === 0 ? { model: entry.model } : entry,
           ),
         },
       })._tag,
-    ).toBe("Failure");
-    // A stale effort on a model that lost its effort setting is refused too.
+    ).toBe("Success");
+    // A stale effort on a model that lost its effort setting is refused.
     expect(
       decodeManifestExit({
         ...withPi,
         lists: {
           ...withPi.lists,
-          advisor: [...(manifest.lists.advisor ?? []), { model: "deepseek", effort: "high" }],
+          advisor: [...advisorList, { model: "deepseek", effort: "high" }],
+        },
+      })._tag,
+    ).toBe("Failure");
+  });
+
+  it("validates favorite-sourced model lists with exclusions and effort overrides", () => {
+    const manifest = decodeManifest(legacy);
+    const favoritePolicy = {
+      ...manifest,
+      lists: {
+        ...manifest.lists,
+        reviewer: {
+          source: "favorites" as const,
+          exclude: ["opus"],
+          overrides: [{ model: "sol", effort: "high" }],
+        },
+      },
+    };
+    expect(decodeManifestExit(favoritePolicy)._tag).toBe("Success");
+    // Excluding an unknown alias fails.
+    expect(
+      decodeManifestExit({
+        ...favoritePolicy,
+        lists: {
+          ...favoritePolicy.lists,
+          reviewer: { source: "favorites" as const, exclude: ["unknown"] },
+        },
+      })._tag,
+    ).toBe("Failure");
+    // Overriding an excluded alias fails.
+    expect(
+      decodeManifestExit({
+        ...favoritePolicy,
+        lists: {
+          ...favoritePolicy.lists,
+          reviewer: {
+            source: "favorites" as const,
+            exclude: ["sol"],
+            overrides: [{ model: "sol", effort: "high" }],
+          },
+        },
+      })._tag,
+    ).toBe("Failure");
+    // An override without an explicit effort fails (use default by omitting the override).
+    expect(
+      decodeManifestExit({
+        ...favoritePolicy,
+        lists: {
+          ...favoritePolicy.lists,
+          reviewer: {
+            source: "favorites" as const,
+            overrides: [{ model: "sol" }],
+          },
         },
       })._tag,
     ).toBe("Failure");

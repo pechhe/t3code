@@ -20,6 +20,7 @@ import {
   effortForModel,
   effortPickerTarget,
   ensureModel,
+  excludeFromFavoriteList,
   jobsFor,
   listModel,
   matchesCatalogModel,
@@ -37,7 +38,9 @@ import {
   savePolicyToTargets,
   setCaller,
   setEntryEffort,
+  setListSource,
   setModelDefaultStance,
+  unexcludeFromFavoriteList,
   setModelListedOnly,
   modelListedOnly,
   setModelFast,
@@ -351,9 +354,10 @@ describe("delegation settings", () => {
     const fable = { ...model!, binding: { ...model!.binding, model: "claude-fable" } };
     const original = manifest();
     const next = replaceEntry(original, "advisor", "opus", fable, "medium");
-    const alias = next.lists["advisor"]![1]!.model;
+    const advisorList = Array.isArray(next.lists["advisor"]) ? next.lists["advisor"] : [];
+    const alias = advisorList[1]!.model;
     expect(next.models[alias]?.model).toBe("claude-fable");
-    expect(next.lists["advisor"]![1]!.effort).toBe("medium");
+    expect(advisorList[1]!.effort).toBe("medium");
     expect(next.roles.advisor.callers).toEqual({ haiku: alias });
     expect(isValid(next)).toBe(true);
     // A model already in the list is not listed twice.
@@ -598,7 +602,8 @@ describe("delegation settings", () => {
     const [model] = catalogModels([provider()]);
     const [next, alias] = listModel(manifest(), "workhorse", model!, "medium");
     expect(alias).toBe("opus");
-    expect(next.lists["workhorse"]!.map((entry) => entry.model)).toEqual(["sol", "opus"]);
+    const workhorseList = Array.isArray(next.lists["workhorse"]) ? next.lists["workhorse"] : [];
+    expect(workhorseList.map((entry) => entry.model)).toEqual(["sol", "opus"]);
     expect(listModel(next, "workhorse", model!, "high")[0]).toEqual(next);
   });
 
@@ -773,8 +778,9 @@ describe("delegation settings", () => {
     };
     const edited = editableManifest(existing, catalog);
     expect(edited.models.hydrogen?.effortOption).toBe("thought_level");
-    expect(edited.lists.writers).toEqual([{ model: "hydrogen", effort: "medium" }]);
-    expect(edited.lists.readers).toEqual([{ model: "hydrogen", effort: "medium" }]);
+    // Un-overridden entries stay un-overridden so they inherit the model's default effort.
+    expect(edited.lists.writers).toEqual([{ model: "hydrogen" }]);
+    expect(edited.lists.readers).toEqual([{ model: "hydrogen" }]);
     expect(decodeManifest(encodeManifest(edited))).toEqual(edited);
     const highest = setEntryEffort(edited, "writers", "hydrogen", "xhigh");
     expect(decodeManifest(encodeManifest(highest)).lists.writers).toEqual([
@@ -871,6 +877,97 @@ describe("delegation settings", () => {
       entry: entries[1],
       model: "antigravity/gemini-4-neon",
       effortOption: "thinking",
+    });
+  });
+
+  describe("favorite-sourced lists and default effort overrides", () => {
+    it("switches between custom and favorites lists, manages exclusions, and preserves overrides", () => {
+      const baseProvider = provider();
+      const p = decodeProvider({
+        ...baseProvider,
+        models: [
+          ...baseProvider.models,
+          {
+            slug: "claude-haiku",
+            name: "Claude Haiku",
+            isCustom: false,
+            capabilities: baseProvider.models[0]!.capabilities,
+          },
+        ],
+      });
+      const catalog = catalogModels([p]);
+      const opusModel = catalog.find((m) => m.binding.model === "claude-opus")!;
+      const haikuModel = catalog.find((m) => m.binding.model === "claude-haiku")!;
+      const favorites = [
+        { provider: p.instanceId, model: "claude-opus" },
+        { provider: p.instanceId, model: "claude-haiku" },
+      ];
+      const base = manifest();
+
+      // Switch workhorse from custom to favorites
+      const fav = setListSource(base, "workhorse", "favorites", {
+        providers: [p],
+        pools: [],
+        favorites,
+        catalog,
+      });
+      expect(fav.lists.workhorse).toEqual({
+        source: "favorites",
+        overrides: [{ model: "sol", effort: "medium" }],
+      });
+      expect(isValid(fav)).toBe(true);
+
+      // Exclude a model and verify it enters the ban list
+      const banned = excludeFromFavoriteList(fav, "workhorse", haikuModel);
+      expect(banned.lists.workhorse).toEqual({
+        source: "favorites",
+        exclude: ["haiku"],
+        overrides: [{ model: "sol", effort: "medium" }],
+      });
+      expect(isValid(banned)).toBe(true);
+
+      // Set and reset an effort override on a favorite list
+      const overridden = setEntryEffort(banned, "workhorse", "opus", "high");
+      expect(overridden.lists.workhorse).toEqual({
+        source: "favorites",
+        exclude: ["haiku"],
+        overrides: [
+          { model: "sol", effort: "medium" },
+          { model: "opus", effort: "high" },
+        ],
+      });
+      const reset = setEntryEffort(overridden, "workhorse", "opus", undefined);
+      expect(reset.lists.workhorse).toEqual({
+        source: "favorites",
+        exclude: ["haiku"],
+        overrides: [{ model: "sol", effort: "medium" }],
+      });
+
+      // listModel un-excludes a banned model so caller overrides remain valid
+      const [unbannedViaCaller, alias] = listModel(banned, "workhorse", haikuModel, undefined);
+      expect(alias).toBe("haiku");
+      expect(unbannedViaCaller.lists.workhorse).toEqual({
+        source: "favorites",
+        overrides: [{ model: "sol", effort: "medium" }],
+      });
+
+      // Un-excluding directly clears the ban list
+      const unbanned = unexcludeFromFavoriteList(banned, "workhorse", "haiku");
+      expect(unbanned.lists.workhorse).toEqual({
+        source: "favorites",
+        overrides: [{ model: "sol", effort: "medium" }],
+      });
+
+      // Switching back to custom snapshots active (non-excluded) favorites with their overrides
+      const custom = setListSource(overridden, "workhorse", "custom", {
+        providers: [p],
+        pools: [],
+        favorites,
+        catalog,
+      });
+      expect(custom.lists.workhorse).toEqual([{ model: "opus", effort: "high" }]);
+      expect(isValid(custom)).toBe(true);
+      expect(opusModel.binding.model).toBe("claude-opus");
     });
   });
 });

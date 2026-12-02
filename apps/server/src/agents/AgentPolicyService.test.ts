@@ -177,7 +177,8 @@ it.layer(testLayer)("immutable policy snapshots", (it) => {
       expect(saved.snapshot.hash).not.toBe(first.hash);
       expect((yield* service.snapshot(root)).hash).toBe(saved.snapshot.hash);
       expect((yield* fs.stat(`${root}/roles/policy.json`)).mode & 0o777).toBe(0o640);
-      expect(first.manifest.lists["workhorse"]?.[0]?.effort).toBe("medium");
+      const firstWorkhorse = first.manifest.lists["workhorse"];
+      expect(Array.isArray(firstWorkhorse) ? firstWorkhorse[0]?.effort : undefined).toBe("medium");
       expect(Object.isFrozen(saved.snapshot.manifest)).toBe(true);
       // A policy root that is not a git checkout saves without publishing.
       expect(saved.publish).toEqual({ pushed: false, detail: "not a git checkout" });

@@ -11,7 +11,7 @@ import type {
   ExperimentVariantResults,
   Experiment,
 } from "@t3tools/contracts";
-import { ExperimentError } from "@t3tools/contracts";
+import { ExperimentError, isFavoriteModelList } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -558,6 +558,21 @@ const make = Effect.gen(function* () {
           model: alias,
           ...(typeof effort === "string" ? { effort } : {}),
         };
+        const currentList = manifest.lists[listId]!;
+        const nextList = isFavoriteModelList(currentList)
+          ? (() => {
+              const exclude = (currentList.exclude ?? []).filter((item) => item !== alias);
+              const overrides = [
+                ...(currentList.overrides ?? []).filter((existing) => existing.model !== alias),
+                ...(typeof effort === "string" ? [{ model: alias, effort }] : []),
+              ];
+              return {
+                source: "favorites" as const,
+                ...(exclude.length > 0 ? { exclude } : {}),
+                ...(overrides.length > 0 ? { overrides } : {}),
+              };
+            })()
+          : [entry, ...currentList.filter((existing) => existing.model !== alias)];
         yield* policy
           .save({
             expectedHash: hash,
@@ -565,10 +580,7 @@ const make = Effect.gen(function* () {
               ...manifest,
               lists: {
                 ...manifest.lists,
-                [listId]: [
-                  entry,
-                  ...manifest.lists[listId]!.filter((existing) => existing.model !== alias),
-                ],
+                [listId]: nextList,
               },
             },
           })

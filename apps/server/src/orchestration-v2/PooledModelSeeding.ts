@@ -1,4 +1,5 @@
-import type { ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
+import type { AgentModelList, ProviderDriverKind, ServerProvider } from "@t3tools/contracts";
+import { isFavoriteModelList } from "@t3tools/contracts";
 import { seedPooledModelKeys } from "@t3tools/shared/accountPools";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -20,10 +21,10 @@ export const roleModels = (manifest: {
   readonly models: Readonly<
     Record<string, { readonly driverKind: ProviderDriverKind; readonly model: string }>
   >;
-  readonly lists: Readonly<Record<string, ReadonlyArray<{ readonly model: string }>>>;
+  readonly lists: Readonly<Record<string, AgentModelList>>;
 }): ReadonlyArray<RoleModel> =>
   Object.values(manifest.lists)
-    .flat()
+    .flatMap((list) => (isFavoriteModelList(list) ? (list.overrides ?? []) : list))
     .flatMap((entry) => {
       const binding = manifest.models[entry.model];
       return binding === undefined ? [] : [{ driver: binding.driverKind, model: binding.model }];

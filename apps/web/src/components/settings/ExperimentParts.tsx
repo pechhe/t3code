@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only experiments UI predates the rule and has no translations yet. */
 import { useAtomValue } from "@effect/atom-react";
 import {
   describeTrialFailure,
@@ -72,6 +73,9 @@ export function useTrialEnvironment(environmentId: EnvironmentId) {
   const contextFor = (otherTrials: ReadonlyArray<Experiment>): TrialContext => ({
     now,
     manifest,
+    providers,
+    routing: settings,
+    favorites: settings.favorites,
     modelName,
     unavailable,
     projectName,

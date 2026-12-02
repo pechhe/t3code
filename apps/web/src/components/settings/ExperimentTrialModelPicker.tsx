@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only experiments UI predates the rule and has no translations yet. */
 import { isModelInDelegation, selectionEffort } from "@t3tools/client-runtime/experiments";
 import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
@@ -37,7 +38,12 @@ export function TrialModelPicker({
         isComposerOwned={false}
         {...(selection ? {} : { triggerLabel: "Choose model" })}
         getModelDisabledReason={(_instance, slug) =>
-          manifest !== null && !isModelInDelegation(manifest, slug)
+          manifest !== null &&
+          !isModelInDelegation(manifest, slug, {
+            providers: setup.providers,
+            routing: settings,
+            favorites: settings.favorites,
+          })
             ? "Not in a Delegation list"
             : null
         }

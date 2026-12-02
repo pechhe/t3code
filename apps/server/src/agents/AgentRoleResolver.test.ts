@@ -1362,4 +1362,163 @@ it.layer(Resolver.layer)("AgentRoleResolver", (it) => {
         ).toBe(claudeModel);
       }),
   );
+
+  it.effect(
+    "expands favorite-sourced lists with exclusions, overrides, and default effort fallback",
+    () =>
+      Effect.gen(function* () {
+        const resolver = yield* Resolver.AgentRoleResolver;
+        const original = snapshot();
+        const claudeWithDefault: ServerProvider = {
+          ...claude,
+          models: [
+            {
+              slug: claudeModel,
+              name: "Claude Sonnet",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "effort",
+                    label: "Effort",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low" },
+                      { id: "medium", label: "Medium", isDefault: true },
+                      { id: "high", label: "High" },
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              slug: "claude-fable-unlisted",
+              name: "Claude Fable",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "effort",
+                    label: "Effort",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low", isDefault: true },
+                      { id: "high", label: "High" },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        };
+        const codexWithDefault: ServerProvider = {
+          ...codex,
+          models: [
+            {
+              slug: codexModel,
+              name: "GPT-5.3 Codex",
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "reasoningEffort",
+                    label: "Reasoning",
+                    type: "select",
+                    options: [
+                      { id: "low", label: "Low" },
+                      { id: "medium", label: "Medium", isDefault: true },
+                      { id: "high", label: "High" },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        };
+        const policy: AgentPolicySnapshot = {
+          ...original,
+          manifest: {
+            ...original.manifest,
+            lists: {
+              ...original.manifest.lists,
+              workhorse: {
+                source: "favorites",
+                exclude: ["sol"],
+                overrides: [{ model: "sonnet", effort: "high" }],
+              },
+            },
+          },
+        };
+        const favorites = [
+          { provider: codexWithDefault.instanceId, model: codexModel },
+          { provider: claudeWithDefault.instanceId, model: claudeModel },
+          { provider: claudeWithDefault.instanceId, model: "claude-fable-unlisted" },
+        ];
+        // Excluded model (sol) is refused; overridden sonnet runs at high; unconfigured favourite uses saved user default.
+        const overridden = yield* resolve(
+          input({
+            snapshot: policy,
+            providers: [claudeWithDefault, codexWithDefault],
+            favorites,
+            allowTrustedClaudeWriters: true,
+            selection: { model: claudeModel },
+            request: request({ role: "implementer" }),
+          }),
+        );
+        expect(overridden.model).toBe(claudeModel);
+        expect(overridden.options).toEqual([{ id: "effort", value: "high" }]);
+
+        const unconfigured = yield* resolve(
+          input({
+            snapshot: policy,
+            providers: [claudeWithDefault, codexWithDefault],
+            favorites,
+            allowTrustedClaudeWriters: true,
+            routing: {
+              providerModelPreferences: {
+                [claudeWithDefault.instanceId]: {
+                  hiddenModels: [],
+                  modelOrder: [],
+                  defaultOptions: {
+                    "claude-fable-unlisted": [{ id: "effort", value: "high" }],
+                  },
+                },
+              },
+            },
+            selection: { model: "claude-fable-unlisted" },
+            request: request({ role: "implementer" }),
+          }),
+        );
+        expect(unconfigured.model).toBe("claude-fable-unlisted");
+        expect(unconfigured.options).toEqual([{ id: "effort", value: "high" }]);
+
+        // Without a saved preference, falls back to the model's isDefault option ("low").
+        const modelDefault = yield* resolve(
+          input({
+            snapshot: policy,
+            providers: [claudeWithDefault, codexWithDefault],
+            favorites,
+            allowTrustedClaudeWriters: true,
+            selection: { model: "claude-fable-unlisted" },
+            request: request({ role: "implementer" }),
+          }),
+        );
+        expect(modelDefault.options).toEqual([{ id: "effort", value: "low" }]);
+
+        // Excluded favorite is not eligible on the list.
+        const banned = yield* resolver
+          .resolve(
+            input({
+              snapshot: policy,
+              providers: [claudeWithDefault, codexWithDefault],
+              favorites,
+              allowTrustedClaudeWriters: true,
+              selection: { model: codexModel },
+              request: request({ role: "implementer" }),
+            }),
+          )
+          .pipe(Effect.flip);
+        expect(banned.reason).toBe("selection-denied");
+      }),
+  );
 });

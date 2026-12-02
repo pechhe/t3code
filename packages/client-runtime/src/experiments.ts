@@ -1,4 +1,8 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only experiments UI predates the rule and has no translations yet. */
 import { DateTime } from "effect";
+import { isFavoriteModelList } from "@t3tools/contracts";
+import type { AccountRoutingSettings } from "@t3tools/shared/accountPools";
+import { allowedDelegationModelSlugs } from "@t3tools/shared/agentPolicyList";
 import type {
   AgentPolicyManifest,
   AgentRole,
@@ -20,6 +24,8 @@ import type {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ServerProvider,
+  ServerSettings,
 } from "@t3tools/contracts";
 
 const dateAt = (epochMillis: number) => DateTime.toDate(DateTime.makeUnsafe(epochMillis));
@@ -191,6 +197,9 @@ export interface TrialDraft {
 export interface TrialContext {
   readonly now: Date;
   readonly manifest: AgentPolicyManifest | null;
+  readonly providers?: ReadonlyArray<ServerProvider>;
+  readonly routing?: AccountRoutingSettings;
+  readonly favorites?: ServerSettings["favorites"];
   readonly modelName: (selection: ModelSelection) => string;
   readonly unavailable: (selection: ModelSelection) => string | null;
   readonly projectName: (projectId: ProjectId) => string;
@@ -276,7 +285,8 @@ export function currentJobSelection(
 ): ModelSelection | null {
   if (manifest === null) return null;
   const list = jobList(manifest, TRIAL_JOBS[job]);
-  const entry = list === null ? undefined : manifest.lists[list]?.[0];
+  const rawList = list === null ? undefined : manifest.lists[list];
+  const entry = rawList === undefined || isFavoriteModelList(rawList) ? undefined : rawList[0];
   const binding = entry === undefined ? undefined : manifest.models[entry.model];
   if (entry === undefined || binding === undefined) return null;
   const instanceId = instanceFor(binding.driverKind);
@@ -291,10 +301,21 @@ export function currentJobSelection(
 }
 
 /** The server refuses a model outside every Delegation list, at both create and start. */
-export function isModelInDelegation(manifest: AgentPolicyManifest, model: string): boolean {
-  return Object.values(manifest.lists).some((list) =>
-    list.some((entry) => manifest.models[entry.model]?.model === model),
-  );
+export function isModelInDelegation(
+  manifest: AgentPolicyManifest,
+  model: string,
+  context?: {
+    readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+    readonly routing?: AccountRoutingSettings | undefined;
+    readonly favorites?: ServerSettings["favorites"] | undefined;
+  },
+): boolean {
+  return allowedDelegationModelSlugs({
+    manifest,
+    providers: context?.providers,
+    routing: context?.routing,
+    favorites: context?.favorites,
+  }).has(model);
 }
 
 function withEffort(selection: ModelSelection, effort: string): ModelSelection {
@@ -538,7 +559,11 @@ function variantIssues(
     const name = context.modelName(variant.selection);
     if (
       context.manifest !== null &&
-      !isModelInDelegation(context.manifest, variant.selection.model)
+      !isModelInDelegation(context.manifest, variant.selection.model, {
+        providers: context.providers,
+        routing: context.routing,
+        favorites: context.favorites,
+      })
     ) {
       issues.push({
         block: true,
@@ -1160,7 +1185,9 @@ export function adoptionChange(
       effort: entry.effort ?? null,
     };
   };
-  const current = manifest.lists[list] ?? [];
+  const rawCurrent = manifest.lists[list];
+  if (rawCurrent === undefined || isFavoriteModelList(rawCurrent)) return generic;
+  const current = rawCurrent;
   const alias = Object.entries(manifest.models).find(
     ([, binding]) => binding.model === variant.modelSelection?.model,
   )?.[0];

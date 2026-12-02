@@ -5,6 +5,11 @@ import {
   type AccountRoutingSettings,
   type PooledModel,
 } from "@t3tools/shared/accountPools";
+import {
+  resolveBindingDefaultEffort,
+  resolveRoleModelEntries,
+  type ResolvedPolicyEntry,
+} from "@t3tools/shared/agentPolicyList";
 import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
@@ -12,10 +17,14 @@ import {
   AGENT_ROLE_TITLE_LABEL,
   AgentPolicyManifest,
   AgentRole,
+  isFavoriteModelList,
   REVIEWER_WRAP_UP_TOOL_CALLS,
+  type AgentFavoriteList,
+  type AgentModelList,
   type AgentPolicySettings,
   type EnvironmentId,
   type DelegationStance,
+  type ServerSettings,
   modelNote,
   type AgentListEntry,
   type PooledModelKey,
@@ -122,28 +131,15 @@ export function editableManifest(
   pools: ReadonlyArray<PooledModel> = [],
 ): Manifest {
   const { "ui-verifier": _retired, researcher: _researcher, ...roles } = manifest.roles;
-  const discovered = new Map<string, CatalogModel>();
   const models = Object.fromEntries(
     Object.entries(manifest.models).map(([alias, binding]) => {
       const model = catalog.find((candidate) => matchesCatalogModel(binding, candidate, pools));
       if (binding.effortOption !== undefined || model?.binding.effortOption === undefined)
         return [alias, binding];
-      discovered.set(alias, model);
       return [alias, { ...binding, effortOption: model.binding.effortOption }];
     }),
   );
-  const lists = Object.fromEntries(
-    Object.entries(manifest.lists).map(([name, entries]) => [
-      name,
-      entries.map((entry) => {
-        const model = discovered.get(entry.model);
-        return model === undefined
-          ? entry
-          : { ...entry, effort: effortForModel(model, entry.effort) };
-      }),
-    ]),
-  );
-  return { ...manifest, roles, models, lists };
+  return { ...manifest, roles, models };
 }
 
 /** The jobs in the order the page lists them; roles sharing a list appear together. */
@@ -462,10 +458,33 @@ export function ensureModel(
   return [{ ...manifest, models: { ...manifest.models, [alias]: binding } }, alias];
 }
 
-const withList = (manifest: Manifest, list: string, entries: ReadonlyArray<AgentListEntry>) => ({
+const withList = (manifest: Manifest, list: string, value: AgentModelList) => ({
   ...manifest,
-  lists: { ...manifest.lists, [list]: entries },
+  lists: { ...manifest.lists, [list]: value },
 });
+
+const catalogModelFromEntry = (entry: ResolvedPolicyEntry): CatalogModel => ({
+  key:
+    entry.pooledModel === undefined
+      ? `${entry.binding.driverKind}:${entry.binding.model}`
+      : `pooled:${entry.pooledModel.key}`,
+  label: entry.pooledModel?.displayName ?? entry.binding.model,
+  ...(entry.pooledModel === undefined ? {} : { pooledKey: entry.pooledModel.key }),
+  binding: entry.binding,
+  efforts: [],
+});
+
+/** Ensures a resolved entry (including an unconfigured favourite) has an alias in `manifest.models`. */
+export function ensureResolvedEntry(
+  manifest: Manifest,
+  entry: ResolvedPolicyEntry,
+  pools: ReadonlyArray<PooledModel> = [],
+): [Manifest, string] {
+  if (entry.inManifest && manifest.models[entry.alias] !== undefined) {
+    return [manifest, entry.alias];
+  }
+  return ensureModel(manifest, catalogModelFromEntry(entry), pools);
+}
 
 const withRole = (
   manifest: Manifest,
@@ -476,14 +495,246 @@ const withRole = (
   roles: { ...manifest.roles, [role]: edit(rolePolicy(manifest, role)) },
 });
 
-export function setEntryEffort(manifest: Manifest, list: string, model: string, effort: string) {
+const normalizeFavoriteList = (list: {
+  readonly exclude?: ReadonlyArray<string> | undefined;
+  readonly overrides?: ReadonlyArray<AgentListEntry> | undefined;
+}): AgentFavoriteList => {
+  const exclude = (list.exclude ?? []).filter((alias, index, arr) => arr.indexOf(alias) === index);
+  const overrides = (list.overrides ?? []).filter(
+    (entry) => entry.effort !== undefined && !exclude.includes(entry.model),
+  );
+  return {
+    source: "favorites",
+    ...(exclude.length > 0 ? { exclude } : {}),
+    ...(overrides.length > 0 ? { overrides } : {}),
+  };
+};
+
+export function setEntryEffort(
+  manifest: Manifest,
+  list: string,
+  model: string,
+  effort: string | undefined,
+): Manifest {
+  const current = manifest.lists[list];
+  if (current === undefined) return manifest;
+  if (isFavoriteModelList(current)) {
+    const rest = (current.overrides ?? []).filter((entry) => entry.model !== model);
+    return withList(
+      manifest,
+      list,
+      normalizeFavoriteList({
+        ...current,
+        overrides: effort === undefined ? rest : [...rest, { model, effort }],
+      }),
+    );
+  }
   return withList(
     manifest,
     list,
-    (manifest.lists[list] ?? []).map((entry) =>
-      entry.model === model ? { ...entry, effort } : entry,
-    ),
+    current.map((entry) => {
+      if (entry.model !== model) return entry;
+      const { effort: _prev, ...rest } = entry;
+      return effort === undefined ? rest : { ...rest, effort };
+    }),
   );
+}
+
+export function setResolvedEntryEffort(
+  manifest: Manifest,
+  list: string,
+  entry: ResolvedPolicyEntry,
+  effort: string | undefined,
+  pools: ReadonlyArray<PooledModel> = [],
+): Manifest {
+  if (effort === undefined && !entry.inManifest) return manifest;
+  const [next, alias] = ensureResolvedEntry(manifest, entry, pools);
+  return setEntryEffort(next, list, alias, effort);
+}
+
+export function setResolvedModelOptions(
+  manifest: Manifest,
+  entry: ResolvedPolicyEntry,
+  options: ReadonlyArray<ProviderOptionSelection> | undefined,
+  pools: ReadonlyArray<PooledModel> = [],
+): Manifest {
+  const [next, alias] = ensureResolvedEntry(manifest, entry, pools);
+  return setModelOptions(next, alias, options);
+}
+
+export function setResolvedModelFast(
+  manifest: Manifest,
+  entry: ResolvedPolicyEntry,
+  fast: boolean,
+  pools: ReadonlyArray<PooledModel> = [],
+): Manifest {
+  const [next, alias] = ensureResolvedEntry(manifest, entry, pools);
+  return setModelFast(next, alias, fast);
+}
+
+const dropCallersTargeting = (manifest: Manifest, list: string, aliases: ReadonlySet<string>) => {
+  let next = manifest;
+  for (const role of AgentRole.literals) {
+    if (next.roles[role]?.list !== list) continue;
+    next = withRole(next, role, ({ callers, ...policy }) => {
+      const kept = Object.entries(callers ?? {}).filter(([, first]) => !aliases.has(first));
+      return {
+        ...policy,
+        ...(kept.length === 0 ? {} : { callers: Object.fromEntries(kept) }),
+      };
+    });
+  }
+  return next;
+};
+
+/** Adds a model to a favourites-backed list's ban list, removing any effort override or caller exception for it. */
+export function excludeFromFavoriteList(
+  manifest: Manifest,
+  list: string,
+  model: CatalogModel,
+  pools: ReadonlyArray<PooledModel> = [],
+): Manifest {
+  const current = manifest.lists[list];
+  if (!isFavoriteModelList(current)) return manifest;
+  const [withModel, alias] = ensureModel(manifest, model, pools);
+  const matchingAliases = new Set(
+    Object.entries(withModel.models)
+      .filter(([, binding]) => matchesCatalogModel(binding, model, pools))
+      .map(([candidate]) => candidate),
+  );
+  matchingAliases.add(alias);
+  const next = withList(
+    withModel,
+    list,
+    normalizeFavoriteList({
+      exclude: [...(current.exclude ?? []), alias],
+      overrides: (current.overrides ?? []).filter((entry) => !matchingAliases.has(entry.model)),
+    }),
+  );
+  return dropCallersTargeting(next, list, matchingAliases);
+}
+
+export function excludeResolvedFromFavoriteList(
+  manifest: Manifest,
+  list: string,
+  entry: ResolvedPolicyEntry,
+  pools: ReadonlyArray<PooledModel> = [],
+): Manifest {
+  return excludeFromFavoriteList(manifest, list, catalogModelFromEntry(entry), pools);
+}
+
+/** Removes a model (and any sibling alias for the same pooled model) from a favourites-backed list's ban list. */
+export function unexcludeFromFavoriteList(
+  manifest: Manifest,
+  list: string,
+  alias: string,
+  pools: ReadonlyArray<PooledModel> = [],
+): Manifest {
+  const current = manifest.lists[list];
+  if (!isFavoriteModelList(current)) return manifest;
+  const binding = manifest.models[alias];
+  const pool = binding === undefined ? undefined : pooledModelForBinding(binding, pools);
+  const sameModel = (candidate: string) => {
+    if (candidate === alias) return true;
+    const other = manifest.models[candidate];
+    if (binding === undefined || other === undefined) return false;
+    if (pool !== undefined) return pooledModelForBinding(other, pools)?.key === pool.key;
+    return other.driverKind === binding.driverKind && other.model === binding.model;
+  };
+  return withList(
+    manifest,
+    list,
+    normalizeFavoriteList({
+      ...current,
+      exclude: (current.exclude ?? []).filter((candidate) => !sameModel(candidate)),
+    }),
+  );
+}
+
+/**
+ * Switches a job's list between "All favourites" and a fixed custom list.
+ * - Custom -> favourites: preserves overrides that differ from each model's default effort.
+ * - Favourites -> custom: snapshots the active (non-excluded) favourite models into an explicit list.
+ */
+export function setListSource(
+  manifest: Manifest,
+  list: string,
+  source: "favorites" | "custom",
+  context: {
+    readonly providers: ReadonlyArray<ServerProvider>;
+    readonly routing?: RoutingSettings | undefined;
+    readonly pools: ReadonlyArray<PooledModel>;
+    readonly favorites: ServerSettings["favorites"];
+    readonly catalog: ReadonlyArray<CatalogModel>;
+  },
+): Manifest {
+  const current = manifest.lists[list];
+  if (current === undefined) return manifest;
+  if (source === "favorites") {
+    if (isFavoriteModelList(current)) return manifest;
+    const overrides: Array<AgentListEntry> = [];
+    for (const entry of current) {
+      if (entry.effort === undefined) continue;
+      const binding = manifest.models[entry.model];
+      if (binding === undefined) continue;
+      const defaultEffort = resolveBindingDefaultEffort({
+        binding,
+        providers: context.providers,
+        pools: context.pools,
+        routing: context.routing,
+      }).effort;
+      if (defaultEffort === undefined || entry.effort !== defaultEffort) {
+        overrides.push({ model: entry.model, effort: entry.effort });
+      }
+    }
+    return withList(
+      manifest,
+      list,
+      normalizeFavoriteList({
+        overrides,
+      }),
+    );
+  }
+  if (!isFavoriteModelList(current)) return manifest;
+  const resolved = resolveRoleModelEntries({
+    list: current,
+    manifest,
+    providers: context.providers,
+    routing: context.routing,
+    pools: context.pools,
+    favorites: context.favorites,
+  });
+  let next = manifest;
+  const entries: Array<AgentListEntry> = [];
+  for (const entry of resolved) {
+    const [updated, alias] = ensureResolvedEntry(next, entry, context.pools);
+    next = updated;
+    if (entries.some((candidate) => candidate.model === alias)) continue;
+    entries.push({
+      model: alias,
+      ...(entry.effortOverride === undefined ? {} : { effort: entry.effortOverride }),
+    });
+  }
+  if (entries.length === 0) {
+    const fallback = context.catalog[0];
+    if (fallback === undefined) return manifest;
+    const [updated, alias] = ensureModel(next, fallback, context.pools);
+    next = updated;
+    entries.push({ model: alias });
+  }
+  const keptAliases = new Set(entries.map((entry) => entry.model));
+  next = withList(next, list, entries);
+  for (const role of AgentRole.literals) {
+    if (next.roles[role]?.list !== list) continue;
+    next = withRole(next, role, ({ callers, ...policy }) => {
+      const kept = Object.entries(callers ?? {}).filter(([, first]) => keptAliases.has(first));
+      return {
+        ...policy,
+        ...(kept.length === 0 ? {} : { callers: Object.fromEntries(kept) }),
+      };
+    });
+  }
+  return next;
 }
 
 /** The service tier that makes a model faster; a model that offers it can run fast by policy. */
@@ -625,12 +876,15 @@ export function setModelListedOnly(
   );
 }
 
-interface ListedModel {
+export interface ListedModel {
   readonly alias: string;
+  readonly inManifest: boolean;
+  readonly binding: Binding;
   /** The model slug, or `pooled:<key>` for a pooled model; it keys the row's note. */
   readonly model: string;
   readonly pooledModel?: PooledModel;
   readonly roles: AgentRole[];
+  readonly resolved?: ResolvedPolicyEntry;
 }
 
 /**
@@ -642,41 +896,80 @@ export function listedModels(
   manifest: Manifest,
   jobs: ReadonlyArray<Job>,
   pools: ReadonlyArray<PooledModel> = [],
+  options?: {
+    readonly providers?: ReadonlyArray<ServerProvider> | undefined;
+    readonly routing?: RoutingSettings | undefined;
+    readonly favorites?: ServerSettings["favorites"] | undefined;
+  },
 ): ListedModel[] {
   const models = new Map<string, ListedModel>();
   for (const job of jobs)
-    for (const section of job.sections)
-      for (const entry of manifest.lists[section.list] ?? []) {
-        const binding = manifest.models[entry.model];
-        if (binding === undefined) continue;
-        const pooledModel = pooledModelForBinding(binding, pools);
+    for (const section of job.sections) {
+      const rawList = manifest.lists[section.list];
+      const entries: ReadonlyArray<ResolvedPolicyEntry> =
+        options?.providers !== undefined
+          ? resolveRoleModelEntries({
+              list: rawList,
+              manifest,
+              providers: options.providers,
+              routing: options.routing,
+              pools,
+              favorites: options.favorites,
+            })
+          : rawList === undefined || isFavoriteModelList(rawList)
+            ? []
+            : rawList.flatMap((entry) => {
+                const binding = manifest.models[entry.model];
+                if (binding === undefined) return [];
+                const pooledModel = pooledModelForBinding(binding, pools);
+                return [
+                  {
+                    alias: entry.model,
+                    inManifest: true,
+                    binding,
+                    ...(entry.effort === undefined ? {} : { effortOverride: entry.effort }),
+                    ...(pooledModel === undefined ? {} : { pooledModel }),
+                  },
+                ];
+              });
+      for (const entry of entries) {
+        const binding = entry.binding;
+        const pooledModel = entry.pooledModel ?? pooledModelForBinding(binding, pools);
         const key = pooledModel === undefined ? binding.model : `pooled:${pooledModel.key}`;
         const existing = models.get(key);
         const listed: ListedModel =
           existing === undefined
             ? {
-                alias: entry.model,
+                alias: entry.alias,
+                inManifest: entry.inManifest,
+                binding,
                 model: key,
                 ...(pooledModel === undefined ? {} : { pooledModel }),
                 roles: [],
+                resolved: entry,
               }
             : existing;
         for (const role of job.roles) if (!listed.roles.includes(role)) listed.roles.push(role);
         models.set(key, listed);
       }
+    }
   return [...models.values()];
 }
 
 export function addEntry(manifest: Manifest, list: string, entry: AgentListEntry) {
-  return withList(manifest, list, [...(manifest.lists[list] ?? []), entry]);
+  const current = manifest.lists[list];
+  if (isFavoriteModelList(current)) return manifest;
+  return withList(manifest, list, [...(current ?? []), entry]);
 }
 
 /** Removes a model from a list, its exceptions. */
 export function removeEntry(manifest: Manifest, list: string, model: string): Manifest {
+  const current = manifest.lists[list];
+  if (isFavoriteModelList(current)) return manifest;
   let next = withList(
     manifest,
     list,
-    (manifest.lists[list] ?? []).filter((entry) => entry.model !== model),
+    (current ?? []).filter((entry) => entry.model !== model),
   );
   for (const role of AgentRole.literals) {
     if (next.roles[role]?.list !== list) continue;
@@ -703,7 +996,11 @@ export function listModel(
   pools: ReadonlyArray<PooledModel> = [],
 ): [Manifest, string] {
   const [next, alias] = ensureModel(manifest, model, pools);
-  if ((next.lists[list] ?? []).some((entry) => entry.model === alias)) return [next, alias];
+  const current = next.lists[list];
+  if (isFavoriteModelList(current)) {
+    return [unexcludeFromFavoriteList(next, list, alias, pools), alias];
+  }
+  if ((current ?? []).some((entry) => entry.model === alias)) return [next, alias];
   return [
     addEntry(next, list, { model: alias, ...(effort === undefined ? {} : { effort }) }),
     alias,
@@ -720,7 +1017,9 @@ export function replaceEntry(
   pools: ReadonlyArray<PooledModel> = [],
 ): Manifest {
   const [withModel, alias] = ensureModel(manifest, model, pools);
-  const entries = withModel.lists[list] ?? [];
+  const current = withModel.lists[list];
+  if (isFavoriteModelList(current)) return manifest;
+  const entries = current ?? [];
   if (alias === from || entries.some((entry) => entry.model === alias)) return manifest;
   let next = withList(
     withModel,

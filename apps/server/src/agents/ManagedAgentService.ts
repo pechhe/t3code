@@ -4,6 +4,7 @@ import * as PhiBrowser from "../preview/PhiBrowser.ts";
 import * as Settings from "../serverSettings.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { pooledModelOfBinding, pooledModels } from "@t3tools/shared/accountPools";
+import { resolveRoleModelEntries } from "@t3tools/shared/agentPolicyList";
 import { RUNNABLE_CANDIDATE_REASONS, roleModelAvailability } from "./roleModelAvailability.ts";
 import { defaultChildMode, exceedsCaller } from "./delegationRuntime.ts";
 import { checkWriterWorkspace } from "./writerWorkspacePreflight.ts";
@@ -385,21 +386,25 @@ const make = Effect.gen(function* () {
       .snapshot(root.value)
       .pipe(Effect.mapError((cause) => new ManagedAgentError({ reason: "policy", cause })));
   });
-  const configuredRouting = Effect.gen(function* () {
+  const configuredModelSettings = Effect.gen(function* () {
     const settings = yield* Effect.serviceOption(Settings.ServerSettingsService);
-    if (Option.isNone(settings)) return undefined;
+    if (Option.isNone(settings)) return { routing: undefined, favorites: undefined };
     return yield* settings.value.getSettings.pipe(
       Effect.map((current) => ({
-        pooledModelKeys: current.pooledModelKeys ?? [],
-        modelRouting: current.modelRouting,
-        accountReserves: current.accountReserves,
-        modelAccounts: current.modelAccounts,
-        modelLinks: current.modelLinks,
-        providerModelPreferences: current.providerModelPreferences,
+        routing: {
+          pooledModelKeys: current.pooledModelKeys ?? [],
+          modelRouting: current.modelRouting,
+          accountReserves: current.accountReserves,
+          modelAccounts: current.modelAccounts,
+          modelLinks: current.modelLinks,
+          providerModelPreferences: current.providerModelPreferences,
+        },
+        favorites: current.favorites ?? undefined,
       })),
-      Effect.orElseSucceed(() => undefined),
+      Effect.orElseSucceed(() => ({ routing: undefined, favorites: undefined })),
     );
   });
+  const configuredRouting = configuredModelSettings.pipe(Effect.map((value) => value.routing));
   const execution = Effect.fn(function* (
     input: { ceiling: RuntimeMode; runtimeMode?: RuntimeMode },
     request: AgentTaskRequest,
@@ -847,7 +852,7 @@ const make = Effect.gen(function* () {
     );
     const reviewScope = input.request.reviewScope ?? "change";
     const unpinnedReview = isReviewerRole(role) && context.request.sourceRevision === undefined;
-    const routing = yield* configuredRouting;
+    const { routing, favorites } = yield* configuredModelSettings;
     const result = yield* resolver.preview({
       ...context,
       snapshot,
@@ -855,6 +860,7 @@ const make = Effect.gen(function* () {
       ...(browser === undefined ? {} : { browser }),
       providers: input.providers,
       ...(routing === undefined ? {} : { routing }),
+      ...(favorites === undefined ? {} : { favorites }),
       ...(input.selection === undefined ? {} : { selection: input.selection }),
       requireExplicitSelection,
       ...(input.callerModel === undefined ? {} : { callerModel: input.callerModel }),
@@ -883,16 +889,25 @@ const make = Effect.gen(function* () {
       input.request.readOnly === true
         ? readOnlyToolProfile(policy.toolProfile)
         : policy.toolProfile;
-    const list = snapshot.manifest.lists[policy.list] ?? [];
+    const pools = pooledModels(input.providers, routing ?? {});
+    const entries = resolveRoleModelEntries({
+      list: snapshot.manifest.lists[policy.list],
+      manifest: snapshot.manifest,
+      providers: input.providers,
+      routing,
+      pools,
+      favorites,
+    });
     // Out of allowance, or ruled out for this role, is not a model that can start now.
     const runnable = result.candidates.filter((candidate) =>
       RUNNABLE_CANDIDATE_REASONS.has(candidate.reason),
     );
     const startable = new Set(runnable.map((candidate) => candidate.alias));
     const models = roleModelAvailability({
-      list,
+      entries,
       manifest: snapshot.manifest,
-      pools: pooledModels(input.providers, routing ?? {}),
+      providers: input.providers,
+      pools,
       settings: routing ?? {},
       candidates: result.candidates,
       startable,
@@ -1213,13 +1228,14 @@ const make = Effect.gen(function* () {
           true,
           input.binding.sourceAccess === "read-only",
         );
-        const routing = yield* configuredRouting;
+        const { routing, favorites } = yield* configuredModelSettings;
         const result = yield* resolver.preview({
           ...context,
           snapshot,
           blocks: yield* currentBlocks,
           providers: input.providers,
           ...(routing === undefined ? {} : { routing }),
+          ...(favorites === undefined ? {} : { favorites }),
         });
         // An overloaded or exhausted model is no model to pass to.
         return result.candidates.flatMap((candidate) => {
@@ -1241,13 +1257,14 @@ const make = Effect.gen(function* () {
     ),
     rankedTextModels: Effect.fn("ManagedAgentService.rankedTextModels")(function* (input) {
       const snapshot = yield* currentPolicy;
-      const routing = yield* configuredRouting;
+      const { routing, favorites } = yield* configuredModelSettings;
       return yield* resolver
         .rank({
           snapshot,
           blocks: yield* currentBlocks,
           providers: input.providers.filter(isProviderTextGenerationCapable),
           ...(routing === undefined ? {} : { routing }),
+          ...(favorites === undefined ? {} : { favorites }),
           ceiling: "full-access",
           runtimeMode: "full-access",
           allowTrustedClaudeWriters: true,
@@ -1303,7 +1320,7 @@ const make = Effect.gen(function* () {
         input.recordedBinding === undefined ? "launch" : "resume",
         context.request,
       );
-      const routing = yield* configuredRouting;
+      const { routing, favorites } = yield* configuredModelSettings;
       const { selection, routing: decision } = yield* resolver
         .decide({
           ...input,
@@ -1311,6 +1328,7 @@ const make = Effect.gen(function* () {
           snapshot,
           providers: input.providers,
           ...(routing === undefined ? {} : { routing }),
+          ...(favorites === undefined ? {} : { favorites }),
           blocks: yield* currentBlocks,
           ignoreAvailability: input.recordedBinding !== undefined,
           ...(browser === undefined ? {} : { browser }),
@@ -1459,13 +1477,14 @@ const make = Effect.gen(function* () {
         "resume",
         input.binding,
       );
-      const routing = yield* configuredRouting;
+      const { routing, favorites } = yield* configuredModelSettings;
       yield* resolver
         .resolve({
           ...input,
           ...context,
           snapshot,
           ...(routing === undefined ? {} : { routing }),
+          ...(favorites === undefined ? {} : { favorites }),
           ignoreAvailability: true,
           ...(treatment === undefined ? {} : { treatment }),
           ...(browser === undefined ? {} : { browser }),
@@ -1479,15 +1498,22 @@ const make = Effect.gen(function* () {
         current.manifest.roles[input.binding.role] ??
         (input.binding.role === "ui-verifier" ? current.manifest.roles.browser : undefined);
       if (role === undefined) return yield* new ManagedAgentError({ reason: "revoked" });
-      const allowed = (current.manifest.lists[role.list] ?? []).map((entry) => entry.model);
       const pools = routing === undefined ? [] : pooledModels(input.providers, routing);
-      const selectionAllowedByAlias = (alias: string) => {
-        const model = current.manifest.models[alias];
-        if (model === undefined) return false;
+      const allowedEntries = resolveRoleModelEntries({
+        list: current.manifest.lists[role.list],
+        manifest: current.manifest,
+        providers: input.providers,
+        routing,
+        pools,
+        favorites,
+      });
+      const selectionAllowedByEntry = (entry: (typeof allowedEntries)[number]) => {
+        const model = entry.binding;
         if (model.driverKind === provider?.driver && model.model === input.selection.model)
           return true;
         const pool =
-          routing === undefined ? undefined : pooledModelOfBinding(pools, routing, model);
+          entry.pooledModel ??
+          (routing === undefined ? undefined : pooledModelOfBinding(pools, routing, model));
         return (
           pool?.accounts.some(
             (account) =>
@@ -1506,7 +1532,7 @@ const make = Effect.gen(function* () {
         (input.binding.sourceAccess === "scoped-write" && role.sourceAccess === "read-only") ||
         (treatment?.model !== input.selection.model &&
           !offPolicyAllowed &&
-          !allowed.some(selectionAllowedByAlias))
+          !allowedEntries.some(selectionAllowedByEntry))
       )
         return yield* new ManagedAgentError({ reason: "revoked" });
     }),

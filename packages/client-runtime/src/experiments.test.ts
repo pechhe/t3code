@@ -4,7 +4,9 @@ import {
   type ExperimentResults,
   type ExperimentVariantResults,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  type ServerProvider,
   ThreadId,
   type ExperimentAssignment,
   type ModelSelection,
@@ -19,6 +21,7 @@ import {
   describeTrialFailure,
   emptyTrialDraft,
   isDiscardedDraft,
+  isModelInDelegation,
   measureCell,
   needsAnOutcome,
   resultRows,
@@ -663,5 +666,81 @@ describe("assignment description used by mobile", () => {
       owner: "Thread thread-1",
       modelLabel: "Model",
     });
+  });
+});
+
+describe("favourites-backed Delegation lists in trial validation", () => {
+  const providers: ReadonlyArray<ServerProvider> = [
+    {
+      instanceId: instance,
+      driver: ProviderDriverKind.make("codex"),
+      displayName: "Codex",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-01T00:00:00.000Z",
+      slashCommands: [],
+      skills: [],
+      models: [
+        { slug: "gpt-sol", name: "Sol", isCustom: false, capabilities: null },
+        { slug: "gpt-unfav", name: "Unfav", isCustom: false, capabilities: null },
+      ],
+    },
+    {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      driver: ProviderDriverKind.make("claudeAgent"),
+      displayName: "Claude",
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "ready",
+      auth: { status: "authenticated" },
+      checkedAt: "2026-12-01T00:00:00.000Z",
+      slashCommands: [],
+      skills: [],
+      models: [{ slug: "claude-opus", name: "Opus", isCustom: false, capabilities: null }],
+    },
+  ];
+  const favManifest = {
+    ...manifest,
+    lists: {
+      fast: { source: "favorites", exclude: ["opus"] },
+      reviewChange: { source: "favorites", exclude: ["opus"] },
+    },
+  } as unknown as AgentPolicyManifest;
+  const favorites = [
+    { provider: instance, model: "gpt-sol" },
+    { provider: ProviderInstanceId.make("claudeAgent"), model: "claude-opus" },
+  ];
+
+  it("permits only live non-excluded favourites and blocks banned or non-favourite models", () => {
+    expect(isModelInDelegation(favManifest, "gpt-sol", { providers, favorites })).toBe(true);
+    expect(isModelInDelegation(favManifest, "claude-opus", { providers, favorites })).toBe(false);
+    expect(isModelInDelegation(favManifest, "gpt-unfav", { providers, favorites })).toBe(false);
+
+    const allowedIssues = trialDraftIssues(
+      draft(),
+      context({ manifest: favManifest, providers, favorites }),
+    );
+    expect(allowedIssues.blocked).toBe(false);
+
+    const bannedIssues = trialDraftIssues(
+      draft({
+        variants: [
+          { type: "model", selection: sol("medium") },
+          {
+            type: "model",
+            selection: {
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              model: "claude-opus",
+            },
+          },
+        ],
+      }),
+      context({ manifest: favManifest, providers, favorites }),
+    );
+    expect(bannedIssues.blocked).toBe(true);
   });
 });

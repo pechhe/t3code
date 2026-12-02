@@ -132,7 +132,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("policy settings"
       expect(result.reread.snapshot.manifest.models.sol?.defaultStance).toBe("auto");
       // The result also says whether the file reached the shared checkout's remote.
       expect(result.saved.publish).toEqual({ pushed: false, detail: "not a git checkout" });
-      expect(result.saved.snapshot.manifest.lists["workhorse"]?.map((e) => e.model)).toEqual([
+      const savedWorkhorse = result.saved.snapshot.manifest.lists["workhorse"];
+      expect(Array.isArray(savedWorkhorse) ? savedWorkhorse.map((e) => e.model) : null).toEqual([
         "sol",
         "sonnet",
       ]);
@@ -202,7 +203,9 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("policy settings"
             lists: {
               ...f.manifest.lists,
               workhorse: [
-                ...f.manifest.lists["workhorse"]!,
+                ...(Array.isArray(f.manifest.lists["workhorse"])
+                  ? f.manifest.lists["workhorse"]
+                  : []),
                 { model: "deepseek" },
                 { model: "remote", effort: "high" },
               ],
@@ -219,7 +222,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("policy settings"
         driverKind: "pi",
         model: "deepseek-v4",
       });
-      expect(saved.snapshot.manifest.lists["workhorse"]?.slice(-2)).toEqual([
+      const updatedWorkhorse = saved.snapshot.manifest.lists["workhorse"];
+      expect(Array.isArray(updatedWorkhorse) ? updatedWorkhorse.slice(-2) : null).toEqual([
         { model: "deepseek" },
         { model: "remote", effort: "high" },
       ]);
@@ -283,7 +287,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("policy settings"
           },
           lists: {
             ...f.manifest.lists,
-            workhorse: [...f.manifest.lists["workhorse"]!, { model: "neon", effort: "high" }],
+            workhorse: [
+              ...(Array.isArray(f.manifest.lists["workhorse"])
+                ? f.manifest.lists["workhorse"]
+                : []),
+              { model: "neon", effort: "high" },
+            ],
           },
         });
         yield* fs.writeFileString(`${f.root}/roles/policy.json`, encode(manifest));

@@ -1,5 +1,6 @@
 import {
   AgentPolicySettingsError,
+  isFavoriteModelList,
   type AgentPolicySettings,
   type AgentPolicySaveInput,
   type AgentPolicyManifest,
@@ -130,20 +131,19 @@ export const make = Effect.gen(function* () {
             (candidate.type === "select" && isReasoningDescriptor(candidate)),
         );
       const efforts = Object.values(manifest.lists)
-        .flat()
-        .filter((entry) => entry.model === alias)
-        .map((entry) => entry.effort);
+        .flatMap((list) => (isFavoriteModelList(list) ? (list.overrides ?? []) : list))
+        .filter((entry) => entry.model === alias && entry.effort !== undefined)
+        .map((entry) => entry.effort!);
       if (
         matching.length > 0 &&
-        (efforts.includes(undefined) ||
-          efforts.some(
-            (value) =>
-              !options.some(
-                (candidate) =>
-                  candidate.type === "select" &&
-                  candidate.options.some((choice) => choice.id === value),
-              ),
-          ))
+        efforts.some(
+          (value) =>
+            !options.some(
+              (candidate) =>
+                candidate.type === "select" &&
+                candidate.options.some((choice) => choice.id === value),
+            ),
+        )
       )
         return yield* new AgentPolicySettingsError({ reason: "unsupported-model" });
     }

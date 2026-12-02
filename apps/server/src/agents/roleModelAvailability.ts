@@ -1,14 +1,18 @@
 import {
   modelNote,
-  type AgentListEntry,
   type AgentPolicyCandidate,
   type AgentPolicyManifest,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import {
   pooledModelOfBinding,
   type AccountRoutingSettings,
   type PooledModel,
 } from "@t3tools/shared/accountPools";
+import {
+  resolveBindingDefaultEffort,
+  type ResolvedPolicyEntry,
+} from "@t3tools/shared/agentPolicyList";
 import * as DateTime from "effect/DateTime";
 
 /** Candidate reasons for an account that can start the role's work now. */
@@ -33,33 +37,43 @@ export interface RoleModel {
  * now; only one no account can serve reports why and the earliest known return.
  */
 export const roleModelAvailability = (input: {
-  readonly list: ReadonlyArray<AgentListEntry>;
+  readonly entries: ReadonlyArray<ResolvedPolicyEntry>;
   readonly manifest: AgentPolicyManifest;
+  readonly providers: ReadonlyArray<ServerProvider>;
   readonly pools: ReadonlyArray<PooledModel>;
-  readonly settings: Pick<AccountRoutingSettings, "modelLinks">;
+  readonly settings: Pick<AccountRoutingSettings, "modelLinks" | "providerModelPreferences">;
   readonly candidates: ReadonlyArray<AgentPolicyCandidate>;
   /** Entries with an account that can start now. */
   readonly startable: ReadonlySet<string>;
 }): ReadonlyArray<RoleModel> => {
   const groups = new Map<
     string,
-    { readonly first: AgentListEntry; readonly aliases: Set<string>; note: string | undefined }
+    { readonly first: ResolvedPolicyEntry; readonly aliases: Set<string>; note: string | undefined }
   >();
-  for (const entry of input.list) {
-    const binding = input.manifest.models[entry.model];
-    if (binding === undefined) continue;
-    const key = pooledModelOfBinding(input.pools, input.settings, binding)?.key ?? binding.model;
+  for (const entry of input.entries) {
+    const binding = entry.binding;
+    const key =
+      entry.pooledModel?.key ??
+      pooledModelOfBinding(input.pools, input.settings, binding)?.key ??
+      binding.model;
     const group = groups.get(key) ?? {
       first: entry,
       aliases: new Set<string>(),
       note: undefined,
     };
-    group.aliases.add(entry.model);
+    group.aliases.add(entry.alias);
     group.note ??= binding.note ?? modelNote(input.manifest, binding.model);
     groups.set(key, group);
   }
   return [...groups].map(([model, group]) => {
-    const effort = group.first.effort;
+    const effort =
+      group.first.effortOverride ??
+      resolveBindingDefaultEffort({
+        binding: group.first.binding,
+        providers: input.providers,
+        pools: input.pools,
+        routing: input.settings,
+      }).effort;
     const base = {
       model,
       ...(effort === undefined ? {} : { effort }),
