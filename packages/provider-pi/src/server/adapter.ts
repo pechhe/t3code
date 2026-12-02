@@ -2836,6 +2836,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             }
             const promptCache = piPromptCache(message);
             if (promptCache !== undefined) turn.promptCache = promptCache;
+            // Some models (Codex) stream zero usage and report it only here.
+            const messageUsage = recordField(message, "usage");
+            const messageTotalTokens = nonNegativeInteger(messageUsage, "totalTokens");
+            if (messageTotalTokens !== undefined && messageTotalTokens > 0) {
+              turn.lastMessageUsage = piMessageTokenUsage(messageUsage);
+            }
             if (stopReason === "error" && turn.failure === null) {
               turn.failure = yield* piModelFailure(
                 recordString(message, "errorMessage") ?? "Pi reported a model error.",

@@ -26,7 +26,8 @@ function lastPiResponseData(transcript: ProviderReplayTranscript, command: strin
 
 /**
  * Settled Pi usage takes the context size from each turn's get_session_stats response and the
- * input breakdown from the turn's last streamed message usage, since stats tokens are session totals.
+ * input breakdown from the turn's last message usage (streamed, or the message_end report for
+ * models such as Codex that stream zeros), since stats tokens are session totals.
  */
 export function assertPiSettledTokenUsage(
   result: OrchestratorV2ScenarioResult,
@@ -36,8 +37,15 @@ export function assertPiSettledTokenUsage(
   let messageUsage: unknown;
   for (const entry of transcript.entries) {
     if (entry.type !== "emit_inbound") continue;
-    const usage = field(entry.frame, "usage");
-    if (field(entry.frame, "type") === "message_update" && field(usage, "totalTokens") !== 0) {
+    const type = field(entry.frame, "type");
+    const usage =
+      type === "message_end"
+        ? field(field(entry.frame, "message"), "usage")
+        : field(entry.frame, "usage");
+    if (
+      (type === "message_update" || type === "message_end") &&
+      Number(field(usage, "totalTokens")) > 0
+    ) {
       messageUsage = usage;
     }
     if (
@@ -46,17 +54,12 @@ export function assertPiSettledTokenUsage(
     ) {
       const contextUsage = field(field(entry.frame, "data"), "contextUsage");
       const count = (key: string) => Number(field(messageUsage, key));
-      // Codex streams zero usage until the message ends, so there is no breakdown to settle on.
       expected.push({
         usedTokens: field(contextUsage, "tokens"),
         maxTokens: field(contextUsage, "contextWindow"),
-        ...(messageUsage === undefined
-          ? {}
-          : {
-              inputTokens: count("input") + count("cacheRead") + count("cacheWrite"),
-              cachedInputTokens: count("cacheRead"),
-              outputTokens: count("output"),
-            }),
+        inputTokens: count("input") + count("cacheRead") + count("cacheWrite"),
+        cachedInputTokens: count("cacheRead"),
+        outputTokens: count("output"),
       });
     }
   }
