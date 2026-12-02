@@ -118,6 +118,7 @@ const layerTestProviderInstanceRegistry = Layer.succeed(
 const makeLayer = (
   classify: (reply: string, hasBackgroundWaits: boolean) => boolean | Effect.Effect<boolean>,
   onCall?: () => void,
+  onReactorGetThreadShell?: (threadId: ThreadId) => void,
 ) => {
   const layerRuntime = Layer.mergeAll(
     RuntimeLayer.layerWithCustody(layerNonSlipJay),
@@ -213,8 +214,25 @@ const makeLayer = (
     },
   });
 
+  const reactorProjectionLayer =
+    onReactorGetThreadShell === undefined
+      ? ProjectionStore.layer
+      : Layer.effect(
+          ProjectionStore.ProjectionStoreV2,
+          Effect.gen(function* () {
+            const inner = yield* ProjectionStore.ProjectionStoreV2;
+            return ProjectionStore.ProjectionStoreV2.of({
+              ...inner,
+              getThreadShell: (threadId) =>
+                Effect.sync(() => onReactorGetThreadShell(threadId)).pipe(
+                  Effect.andThen(inner.getThreadShell(threadId)),
+                ),
+            });
+          }),
+        ).pipe(Layer.provide(ProjectionStore.layer));
+
   return InferredAttentionReactor.layer.pipe(
-    Layer.provide(ProjectionStore.layer),
+    Layer.provide(reactorProjectionLayer),
     Layer.provide(decisionLayer),
     Layer.provideMerge(layerRuntime),
     Layer.provideMerge(ProjectionStore.layer.pipe(Layer.provide(layerRuntime))),
@@ -1098,4 +1116,140 @@ it.effect(
       }),
     );
   },
+);
+
+it.effect("skips redundant shell probes during active runs and once a thread is quiescent", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const classified = yield* Deferred.make<void>();
+      const probedThreads: Array<ThreadId> = [];
+      const layer = makeLayer(
+        () => Deferred.succeed(classified, undefined).pipe(Effect.as(false)),
+        undefined,
+        (threadId) => {
+          probedThreads.push(threadId);
+        },
+      );
+
+      yield* Effect.gen(function* () {
+        const reactor = yield* InferredAttentionReactor.InferredAttentionReactor;
+        const eventSink = yield* EventSink.EventSinkV2;
+        yield* reactor.start();
+        yield* Effect.yieldNow;
+
+        const threadId = yield* createThread("inferred-no-probe-storm");
+        const runId = RunId.make(`${threadId}:run:1`);
+        const run: OrchestrationV2Run = {
+          id: runId,
+          threadId,
+          ordinal: 1,
+          providerInstanceId: modelSelection.instanceId,
+          modelSelection,
+          providerThreadId: null,
+          userMessageId: MessageId.make(`${threadId}:prompt:1`),
+          rootNodeId,
+          activeAttemptId: null,
+          status: "running",
+          requestedAt: now,
+          startedAt: now,
+          completedAt: null,
+          checkpointId: null,
+          contextHandoffId: null,
+        };
+
+        yield* eventSink.write({
+          commandId: CommandId.make("command:probe-storm:run-created"),
+          events: [
+            {
+              id: EventId.make("event:probe-storm:run-created"),
+              threadId,
+              runId,
+              nodeId: rootNodeId,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: now,
+              type: "run.created",
+              payload: run,
+            },
+          ],
+        });
+
+        const makeIdleProviderThread = (idx: number): OrchestrationV2ProviderThread => ({
+          id: ProviderThreadId.make("provider-thread:probe-storm"),
+          driver: ProviderDriverKind.make("codex"),
+          providerInstanceId: modelSelection.instanceId,
+          providerSessionId: null,
+          appThreadId: threadId,
+          ownerNodeId: rootNodeId,
+          nativeThreadRef: null,
+          nativeConversationHeadRef: null,
+          status: "idle",
+          firstRunOrdinal: 1,
+          lastRunOrdinal: 1,
+          handoffIds: [],
+          forkedFrom: null,
+          pendingBackgroundTasks: [],
+          contextUsage: null,
+          nativeMetadata: null,
+          goal: null,
+          createdAt: now,
+          updatedAt: DateTime.makeUnsafe(`2026-11-12T10:00:0${idx}.000Z`),
+        });
+
+        // Emit a burst of secondary events while the run is active; none should probe SQLite.
+        for (let i = 1; i <= 5; i += 1) {
+          yield* eventSink.write({
+            commandId: CommandId.make(`command:probe-storm:active-${i}`),
+            events: [
+              {
+                id: EventId.make(`event:probe-storm:active-pt-${i}`),
+                threadId,
+                nodeId: rootNodeId,
+                providerInstanceId: modelSelection.instanceId,
+                occurredAt: DateTime.makeUnsafe(`2026-11-12T10:00:0${i}.000Z`),
+                type: "provider-thread.updated",
+                payload: makeIdleProviderThread(i),
+              },
+            ],
+          });
+        }
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        assert.equal(probedThreads.length, 0);
+
+        // Complete the run; it probes and classifies once, then enters quiescent state.
+        yield* seedCompletedRun(
+          threadId,
+          1,
+          "All finished, no action needed.",
+          DateTime.makeUnsafe("2026-11-12T10:00:10.000Z"),
+        );
+        yield* Deferred.await(classified);
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        const probesAfterClassification = probedThreads.length;
+        assert.isAtLeast(probesAfterClassification, 1);
+
+        // Further secondary metadata updates after classification must not re-probe SQLite.
+        for (let i = 6; i <= 9; i += 1) {
+          yield* eventSink.write({
+            commandId: CommandId.make(`command:probe-storm:quiescent-${i}`),
+            events: [
+              {
+                id: EventId.make(`event:probe-storm:quiescent-pt-${i}`),
+                threadId,
+                nodeId: rootNodeId,
+                providerInstanceId: modelSelection.instanceId,
+                occurredAt: DateTime.makeUnsafe(`2026-11-12T10:00:0${i}.000Z`),
+                type: "provider-thread.updated",
+                payload: makeIdleProviderThread(i),
+              },
+            ],
+          });
+        }
+        yield* Effect.yieldNow;
+        yield* Effect.yieldNow;
+        assert.equal(probedThreads.length, probesAfterClassification);
+      }).pipe(Effect.provide(layer));
+    }),
+  ),
 );

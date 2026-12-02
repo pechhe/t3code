@@ -2,6 +2,7 @@ import {
   CommandId,
   isOrchestrationV2WorkActive,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2Run,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -33,6 +34,16 @@ const MAX_CONCURRENT_CLASSIFICATIONS = 4;
 const MAX_REMEMBERED_RUNS = 2000;
 
 type ThreadEventAction = "probe" | "cancel" | "ignore";
+
+function isRunActiveStatus(status: OrchestrationV2Run["status"]): boolean {
+  return (
+    status === "queued" ||
+    status === "preparing" ||
+    status === "starting" ||
+    status === "running" ||
+    status === "waiting"
+  );
+}
 
 function classifyEventAction(event: OrchestrationV2DomainEvent): ThreadEventAction {
   switch (event.type) {
@@ -80,18 +91,31 @@ const make = Effect.gen(function* () {
   const crypto = yield* SecureRandom.SecureRandom;
   const concurrency = yield* Semaphore.make(MAX_CONCURRENT_CLASSIFICATIONS);
   const classifiedRuns = new Set<RunId>();
+  const activeRunThreads = new Set<ThreadId>();
+  const quiescentThreads = new Set<ThreadId>();
   const inFlightRunByThread = new Map<ThreadId, RunId>();
   const pendingPositiveByThread = new Map<
     ThreadId,
     { readonly runId: RunId; readonly at: string }
   >();
 
-  const rememberRun = (runId: RunId) => {
-    classifiedRuns.add(runId);
-    while (classifiedRuns.size > MAX_REMEMBERED_RUNS) {
-      const oldest = classifiedRuns.values().next().value;
+  const rememberBounded = <T>(set: Set<T>, value: T) => {
+    set.delete(value);
+    set.add(value);
+    while (set.size > MAX_REMEMBERED_RUNS) {
+      const oldest = set.values().next().value;
       if (oldest === undefined) break;
-      classifiedRuns.delete(oldest);
+      set.delete(oldest);
+    }
+  };
+
+  const rememberRun = (runId: RunId) => {
+    rememberBounded(classifiedRuns, runId);
+  };
+
+  const markQuiescent = (threadId: ThreadId) => {
+    if (!activeRunThreads.has(threadId)) {
+      rememberBounded(quiescentThreads, threadId);
     }
   };
 
@@ -122,6 +146,7 @@ const make = Effect.gen(function* () {
         if (shell === null || !isSameCompletedRunCandidate(shell, runId)) {
           clearPendingPositive(threadId, runId);
           rememberRun(runId);
+          if (shell === null) markQuiescent(threadId);
           return;
         }
 
@@ -129,6 +154,7 @@ const make = Effect.gen(function* () {
         if (records.thread.inferredOwnerAttention?.runId === runId) {
           clearPendingPositive(threadId, runId);
           rememberRun(runId);
+          markQuiescent(threadId);
           return;
         }
 
@@ -150,6 +176,7 @@ const make = Effect.gen(function* () {
         if (afterRecords.thread.inferredOwnerAttention?.runId === runId) {
           clearPendingPositive(threadId, runId);
           rememberRun(runId);
+          markQuiescent(threadId);
           return;
         }
 
@@ -157,6 +184,7 @@ const make = Effect.gen(function* () {
         if (afterShell === null || !isSameCompletedRunCandidate(afterShell, runId)) {
           clearPendingPositive(threadId, runId);
           rememberRun(runId);
+          if (afterShell === null) markQuiescent(threadId);
           return;
         }
 
@@ -183,12 +211,14 @@ const make = Effect.gen(function* () {
       });
       if (records.thread.inferredOwnerAttention?.runId === runId) {
         rememberRun(runId);
+        markQuiescent(threadId);
         return;
       }
 
       const reply = extractFinalAssistantReply(records.messages, runId);
       if (reply === null) {
         rememberRun(runId);
+        markQuiescent(threadId);
         return;
       }
 
@@ -213,6 +243,7 @@ const make = Effect.gen(function* () {
         // Remember only after the check completes so an interrupted in-flight fiber never poisons
         // a run from being checked once it becomes idle.
         rememberRun(runId);
+        markQuiescent(threadId);
         return;
       }
 
@@ -247,13 +278,40 @@ const make = Effect.gen(function* () {
       function* (threadId: ThreadId) {
         if (pendingPositiveByThread.has(threadId)) {
           yield* applyPendingPositive(threadId);
+          if (pendingPositiveByThread.has(threadId) || quiescentThreads.has(threadId)) {
+            return;
+          }
         }
         const shell = yield* projections.getThreadShell(threadId);
-        if (shell === null || !isEligibleForInferredOwnerAttention(shell)) return;
+        if (shell === null) {
+          markQuiescent(threadId);
+          return;
+        }
+        if (shell.activeRunId !== null) {
+          rememberBounded(activeRunThreads, threadId);
+          quiescentThreads.delete(threadId);
+          return;
+        }
+        if (!isSameCompletedRunCandidate(shell)) {
+          markQuiescent(threadId);
+          return;
+        }
         const runId = shell.latestRunId;
+        if (runId === null || classifiedRuns.has(runId)) {
+          markQuiescent(threadId);
+          return;
+        }
         if (
-          runId === null ||
-          classifiedRuns.has(runId) ||
+          shell.standing?.state === "needs_you" &&
+          shell.standing.reason === "inferred" &&
+          shell.standing.inferredRunId === runId
+        ) {
+          rememberRun(runId);
+          markQuiescent(threadId);
+          return;
+        }
+        if (!isEligibleForInferredOwnerAttention(shell)) return;
+        if (
           pendingPositiveByThread.get(threadId)?.runId === runId ||
           inFlightRunByThread.get(threadId) === runId
         ) {
@@ -292,6 +350,25 @@ const make = Effect.gen(function* () {
         return Effect.sync(() => {
           inFlightRunByThread.delete(event.threadId);
           pendingPositiveByThread.delete(event.threadId);
+          if (event.type === "run.created") {
+            rememberBounded(activeRunThreads, event.threadId);
+            quiescentThreads.delete(event.threadId);
+          } else if (event.type === "run.updated") {
+            if (isRunActiveStatus(event.payload.status)) {
+              rememberBounded(activeRunThreads, event.threadId);
+              quiescentThreads.delete(event.threadId);
+            } else {
+              activeRunThreads.delete(event.threadId);
+              rememberBounded(quiescentThreads, event.threadId);
+            }
+          } else {
+            activeRunThreads.delete(event.threadId);
+            if (event.type === "thread.deleted") {
+              quiescentThreads.delete(event.threadId);
+            } else {
+              rememberBounded(quiescentThreads, event.threadId);
+            }
+          }
         }).pipe(
           Effect.andThen(
             Effect.all([
@@ -302,11 +379,23 @@ const make = Effect.gen(function* () {
           Effect.asVoid,
         );
       }
-      if (
-        event.type === "run.updated" &&
-        (classifiedRuns.has(event.payload.id) ||
-          inFlightRunByThread.get(event.threadId) === event.payload.id)
+      if (event.type === "run.updated") {
+        activeRunThreads.delete(event.threadId);
+        quiescentThreads.delete(event.threadId);
+        if (classifiedRuns.has(event.payload.id)) {
+          rememberBounded(quiescentThreads, event.threadId);
+          return Effect.void;
+        }
+        if (inFlightRunByThread.get(event.threadId) === event.payload.id) {
+          return Effect.void;
+        }
+      } else if (
+        activeRunThreads.has(event.threadId) ||
+        quiescentThreads.has(event.threadId) ||
+        (inFlightRunByThread.has(event.threadId) && !pendingPositiveByThread.has(event.threadId))
       ) {
+        // Secondary background-work/session/node events cannot make an active-run, quiescent,
+        // or already-classifying thread eligible; skip SQLite shell reads until state changes.
         return Effect.void;
       }
       return FiberMap.run(probes, event.threadId, probeThread(event.threadId)).pipe(Effect.asVoid);
