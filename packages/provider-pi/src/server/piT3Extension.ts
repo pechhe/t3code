@@ -722,7 +722,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   };
 
   const helper = delegatedTask && env(ROLE_ENV) !== "lead";
-  const directTools = helper ? ["ask_advice", "task_status"] : ["agent_roles", "delegate_task", "task_status"];
+  const directTools = helper
+    ? ["ask_advice", "request_secret", "task_status", "watch"]
+    : ["agent_roles", "ask_advice", "delegate_task", "request_secret", "t3_thread_update", "task_status", "watch"];
   // A Champion check prompt names its tools directly, so they are declared rather than found through
   // codemode; the server lists them only to Champion threads.
   const directPatterns = ["t3_champions_*"];

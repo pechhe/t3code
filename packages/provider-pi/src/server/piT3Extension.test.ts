@@ -231,11 +231,21 @@ describe("Pi MCP server registration", () => {
   const direct = {
     lead: {
       agent_roles: "direct",
+      ask_advice: "direct",
       delegate_task: "direct",
+      request_secret: "direct",
+      t3_thread_update: "direct",
       task_status: "direct",
+      watch: "direct",
       ...championDirect,
     },
-    helper: { ask_advice: "direct", task_status: "direct", ...championDirect },
+    helper: {
+      ask_advice: "direct",
+      request_secret: "direct",
+      task_status: "direct",
+      watch: "direct",
+      ...championDirect,
+    },
   };
 
   it.each([
@@ -285,6 +295,35 @@ describe("Pi MCP server registration", () => {
       }
     },
   );
+
+  it("declares watch, ask_advice, request_secret and t3_thread_update directly for top-level and lead sessions, keeping t3_thread_update off helpers", async () => {
+    for (const tools of [[builtinCodemode], [builtinSearch, builtinCodemode]]) {
+      const topLevel = await loadPiT3Extension({ allTools: tools });
+      topLevel.hook<SessionStartHook>("session_start")({});
+      assert.deepEqual(topLevel.servers[0]?.config.toolExposure, direct.lead);
+
+      const lead = await loadPiT3Extension({
+        allTools: tools,
+        delegatedInstructions: "child",
+        role: "lead",
+      });
+      lead.hook<SessionStartHook>("session_start")({});
+      assert.deepEqual(lead.servers[0]?.config.toolExposure, direct.lead);
+
+      for (const role of ["implementer", "scout", "reviewer", "advisor", "browser", undefined]) {
+        const helper = await loadPiT3Extension({
+          allTools: tools,
+          delegatedInstructions: "child",
+          ...(role === undefined ? {} : { role }),
+        });
+        helper.hook<SessionStartHook>("session_start")({});
+        assert.deepEqual(helper.servers[0]?.config.toolExposure, direct.helper);
+        assert.isUndefined(helper.servers[0]?.config.toolExposure?.t3_thread_update);
+        assert.isUndefined(helper.servers[0]?.config.toolExposure?.delegate_task);
+        assert.isUndefined(helper.servers[0]?.config.toolExposure?.agent_roles);
+      }
+    }
+  });
 
   it("registers nothing and says why on the first turn when Pi's builtin MCP is off", async () => {
     const extension = await loadPiT3Extension({ builtinMcp: false, agentServers });
