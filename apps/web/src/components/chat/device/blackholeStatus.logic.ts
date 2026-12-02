@@ -76,6 +76,28 @@ export function summarizeThreadCompactionSavings(
  * every other harness has it when T3 compacts its threads with Blackhole (the server's
  * `blackhole.compaction`). Either way the glyph stays while no session reports a status.
  */
+export type CompactionGlyphMode = "memory" | "compaction" | null;
+
+/**
+ * Memory mode renders the full observational-memory popover when Blackhole status is live or
+ * installed; compaction mode keeps the black hole glyph and a minimal Compaction popover on
+ * any compactable thread (such as Pi without pi-blackhole).
+ */
+export function resolveCompactionGlyphMode(input: {
+  readonly hasBlackholeStatus: boolean;
+  readonly blackholeInstalled: boolean;
+  readonly canCompact: boolean;
+  readonly compacting: boolean;
+  readonly hasCompactLine: boolean;
+  readonly compactionCount: number;
+}): CompactionGlyphMode {
+  if (input.hasBlackholeStatus || input.blackholeInstalled) return "memory";
+  if (input.canCompact || input.compacting || input.hasCompactLine || input.compactionCount > 0) {
+    return "compaction";
+  }
+  return null;
+}
+
 export function providerHasBlackhole(
   driver: string | null | undefined,
   slashCommands: ReadonlyArray<{ readonly name: string }>,

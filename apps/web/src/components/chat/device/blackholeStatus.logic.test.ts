@@ -3,6 +3,7 @@ import {
   parseBlackholeExtensionStatus,
   blackholeCompactLineThreshold,
   providerHasBlackhole,
+  resolveCompactionGlyphMode,
   resolveThreadCompactionSavings,
   summarizeThreadCompactionSavings,
 } from "./blackholeStatus.logic";
@@ -94,6 +95,64 @@ describe("blackholeCompactLineThreshold", () => {
   it("keeps the harness's point on Pi and with Blackhole compaction off", () => {
     expect(at("pi", 120_000)).toBe(190_000);
     expect(at("codex", 120_000, false)).toBe(190_000);
+  });
+});
+
+describe("resolveCompactionGlyphMode", () => {
+  const base = {
+    hasBlackholeStatus: false,
+    blackholeInstalled: false,
+    canCompact: false,
+    compacting: false,
+    hasCompactLine: false,
+    compactionCount: 0,
+  };
+
+  it("returns memory when Pi lists /blackhole or reports live blackhole status", () => {
+    expect(
+      resolveCompactionGlyphMode({
+        ...base,
+        blackholeInstalled: true,
+        canCompact: true,
+      }),
+    ).toBe("memory");
+    expect(
+      resolveCompactionGlyphMode({
+        ...base,
+        hasBlackholeStatus: true,
+      }),
+    ).toBe("memory");
+  });
+
+  it("returns memory on non-Pi harnesses when server Blackhole is installed", () => {
+    expect(
+      resolveCompactionGlyphMode({
+        ...base,
+        blackholeInstalled: true,
+        hasCompactLine: true,
+      }),
+    ).toBe("memory");
+  });
+
+  it("returns compaction on Pi without /blackhole (such as vcc-hybrid) when compactable", () => {
+    expect(
+      resolveCompactionGlyphMode({
+        ...base,
+        canCompact: true,
+        hasCompactLine: true,
+      }),
+    ).toBe("compaction");
+    expect(resolveCompactionGlyphMode({ ...base, canCompact: true })).toBe("compaction");
+  });
+
+  it("returns compaction when compacting, a compact line exists, or past compactions occurred", () => {
+    expect(resolveCompactionGlyphMode({ ...base, compacting: true })).toBe("compaction");
+    expect(resolveCompactionGlyphMode({ ...base, hasCompactLine: true })).toBe("compaction");
+    expect(resolveCompactionGlyphMode({ ...base, compactionCount: 1 })).toBe("compaction");
+  });
+
+  it("returns null when neither Blackhole nor compaction capability is present", () => {
+    expect(resolveCompactionGlyphMode(base)).toBeNull();
   });
 });
 
