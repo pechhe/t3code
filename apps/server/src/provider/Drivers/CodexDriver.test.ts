@@ -47,56 +47,46 @@ import * as PortScanner from "../../preview/PortScanner.ts";
 import * as ProviderCredentialStore from "../ProviderCredentialStore.ts";
 import * as ProviderHostLive from "../ProviderHostLive.ts";
 
-const layerDeps = ServerConfig.layerTest(process.cwd(), {
-  prefix: "t3-codex-driver-maintenance-",
-}).pipe(
+const layerDeps = Layer.mergeAll(
+  IdAllocator.layer,
+  McpProviderSessions.layer,
+  PortScanner.layerTest,
+  Layer.mock(CodexAdapterV2.CodexAppServerClientFactory)({
+    open: () => Effect.die("Maintenance resolution must not open a Codex session"),
+  }),
+  Layer.mock(CodexInstallation.CodexInstallation)({
+    managedDirectory: "unused-managed-installation",
+  }),
+  Layer.mock(ServerSecretStore.ServerSecretStore)({}),
+  Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
+    endpoint: Effect.succeed("unused-private-pipe"),
+    awaitIdle: Effect.void,
+  }),
+  Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+    getEnvironmentId: Effect.succeed(EnvironmentId.make("00000000-0000-4000-8000-000000000001")),
+  }),
+  ServerSettings.layerTest(),
+  ModelManifest.layerTest,
+  ResetCreditCoordinator.layerTest,
+  Layer.mock(BackgroundPolicy.BackgroundPolicy)({
+    shouldRunScopeWork: () => Effect.succeed(false),
+  }),
+  Layer.succeed(
+    ProviderEventLoggers.ProviderEventLoggers,
+    ProviderEventLoggers.NoOpProviderEventLoggers,
+  ),
+  ProviderLatestVersions.layer,
+  Layer.succeed(
+    HttpClient.HttpClient,
+    HttpClient.make(() => Effect.die("Disabled Codex must not make an HTTP request")),
+  ),
+).pipe(
+  Layer.provideMerge(
+    ServerConfig.layerTest(process.cwd(), {
+      prefix: "t3-codex-driver-maintenance-",
+    }),
+  ),
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  Layer.provideMerge(IdAllocator.layer),
-  Layer.provideMerge(McpProviderSessions.layer),
-  Layer.provideMerge(PortScanner.layerTest),
-  Layer.provideMerge(
-    Layer.mock(CodexAdapterV2.CodexAppServerClientFactory)({
-      open: () => Effect.die("Maintenance resolution must not open a Codex session"),
-    }),
-  ),
-  Layer.provideMerge(
-    Layer.mock(CodexInstallation.CodexInstallation)({
-      managedDirectory: "unused-managed-installation",
-    }),
-  ),
-  Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
-  Layer.provideMerge(
-    Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
-      endpoint: Effect.succeed("unused-private-pipe"),
-      awaitIdle: Effect.void,
-    }),
-  ),
-  Layer.provideMerge(
-    Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-      getEnvironmentId: Effect.succeed(EnvironmentId.make("00000000-0000-4000-8000-000000000001")),
-    }),
-  ),
-  Layer.provideMerge(ServerSettings.layerTest()),
-  Layer.provideMerge(ModelManifest.layerTest),
-  Layer.provideMerge(ResetCreditCoordinator.layerTest),
-  Layer.provideMerge(
-    Layer.mock(BackgroundPolicy.BackgroundPolicy)({
-      shouldRunScopeWork: () => Effect.succeed(false),
-    }),
-  ),
-  Layer.provideMerge(
-    Layer.succeed(
-      ProviderEventLoggers.ProviderEventLoggers,
-      ProviderEventLoggers.NoOpProviderEventLoggers,
-    ),
-  ),
-  Layer.provideMerge(ProviderLatestVersions.layer),
-  Layer.provideMerge(
-    Layer.succeed(
-      HttpClient.HttpClient,
-      HttpClient.make(() => Effect.die("Disabled Codex must not make an HTTP request")),
-    ),
-  ),
 );
 const layerTest = ProviderHostLive.layer.pipe(Layer.provideMerge(layerDeps));
 

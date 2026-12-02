@@ -36,8 +36,11 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
@@ -175,44 +178,38 @@ const makeTildeProviderFixtures = Effect.fn(
 });
 
 describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
-  const layerBaseDeps = ServerConfig.layerTest(process.cwd(), {
-    prefix: "provider-instance-registry-test",
-  }).pipe(
+  const layerBaseDeps = Layer.mergeAll(
+    Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
+      endpoint: Effect.succeed("unused-private-pipe"),
+    }),
+    Layer.mock(CodexInstallation.CodexInstallation)({
+      managedDirectory: "unused-managed-installation",
+    }),
+    Layer.mock(ServerSecretStore.ServerSecretStore)({}),
+    Layer.mock(SecretResolver.SecretResolver)({}),
+    Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
+      getEnvironmentId: Effect.succeed(EnvironmentId.make("00000000-0000-4000-8000-000000000001")),
+    }),
+    layerBackgroundPolicyAlwaysRun,
+    ServerSettings.layerTest(),
+    layerTestHttpClient,
+    Layer.succeed(
+      ProviderEventLoggers.ProviderEventLoggers,
+      ProviderEventLoggers.NoOpProviderEventLoggers,
+    ),
+    // Tear down after any in-flight version lookups stop writing into the test state dir.
+    ProviderLatestVersions.layer,
+    McpProviderSessions.layer,
+    ProviderInstallationGate.layer,
+    ModelManifest.layerTest,
+    ResetCreditCoordinator.layerTest,
+  ).pipe(
     Layer.provideMerge(
-      Layer.mock(CodexManagedTokenBroker.CodexManagedTokenBroker)({
-        endpoint: Effect.succeed("unused-private-pipe"),
+      ServerConfig.layerTest(process.cwd(), {
+        prefix: "provider-instance-registry-test",
       }),
     ),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-    Layer.provideMerge(
-      Layer.mock(CodexInstallation.CodexInstallation)({
-        managedDirectory: "unused-managed-installation",
-      }),
-    ),
-    Layer.provideMerge(Layer.mock(ServerSecretStore.ServerSecretStore)({})),
-    Layer.provideMerge(Layer.mock(SecretResolver.SecretResolver)({})),
-    Layer.provideMerge(
-      Layer.succeed(ServerEnvironment.ServerEnvironmentIdentity, {
-        getEnvironmentId: Effect.succeed(
-          EnvironmentId.make("00000000-0000-4000-8000-000000000001"),
-        ),
-      }),
-    ),
-    Layer.provideMerge(layerBackgroundPolicyAlwaysRun),
-    Layer.provideMerge(ServerSettings.layerTest()),
-    Layer.provideMerge(layerTestHttpClient),
-    Layer.provideMerge(ServerSettings.layerTest()),
-    Layer.provideMerge(
-      Layer.succeed(
-        ProviderEventLoggers.ProviderEventLoggers,
-        ProviderEventLoggers.NoOpProviderEventLoggers,
-      ),
-    ),
-    Layer.provideMerge(ProviderLatestVersions.layer),
-    Layer.provideMerge(McpProviderSessions.layer),
-    Layer.provideMerge(ProviderInstallationGate.layer),
-    Layer.provideMerge(ModelManifest.layerTest),
-    Layer.provideMerge(ResetCreditCoordinator.layerTest),
   );
   const layerBase = ProviderHostLive.layer.pipe(Layer.provideMerge(layerBaseDeps));
   const layerTest = ProviderOrchestrationAdapterInfrastructure.layer.pipe(
@@ -552,6 +549,51 @@ describe("ProviderInstanceRegistry — multi-instance codex slice", () => {
         version: "2.1.219",
         auth: { status: "authenticated" },
       });
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("interrupts in-flight version lookups before removing the server state dir", () =>
+    Effect.gen(function* () {
+      const { providerStatusCacheDir } = yield* ServerConfig.ServerConfig;
+      const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const cacheTmpDir = path.join(providerStatusCacheDir, "npm", "test-pkg", "_cacache", "tmp");
+      yield* fs.makeDirectory(cacheTmpDir, { recursive: true });
+
+      const writing = yield* Deferred.make<void>();
+      yield* latestVersions
+        .cached(
+          "teardown-order-probe",
+          Effect.gen(function* () {
+            const child = yield* spawner.spawn(
+              ChildProcess.make(process.execPath, [
+                "-e",
+                [
+                  'const fs = require("node:fs"), path = require("node:path");',
+                  "const dir = process.argv[1];",
+                  "let n = 0;",
+                  'const write = () => { try { fs.writeFileSync(path.join(dir, "f-" + n++), "x"); } catch {} };',
+                  "write();",
+                  'process.stdout.write("ready\\n");',
+                  "setInterval(write, 1);",
+                  "setTimeout(() => {}, 10_000);",
+                ].join(" "),
+                cacheTmpDir,
+              ]),
+            );
+            yield* Effect.addFinalizer(() => child.kill().pipe(Effect.ignore));
+            yield* Stream.runHead(child.stdout).pipe(
+              Effect.andThen(Deferred.succeed(writing, undefined)),
+              Effect.forkScoped,
+            );
+            yield* child.exitCode;
+            return "1.0.0";
+          }).pipe(Effect.scoped),
+        )
+        .pipe(Effect.forkDetach);
+      yield* Deferred.await(writing);
     }).pipe(Effect.provide(layerTest)),
   );
 

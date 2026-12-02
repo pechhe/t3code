@@ -316,7 +316,9 @@ it.effect.each(["no-settings", "settings-present", "settings-event"] as const)(
         ),
       );
       const layerDependencies = Layer.mergeAll(
-        ProviderLatestVersions.layer,
+        ServerConfig.layerTest(process.cwd(), { prefix: "compatibility-registry-test" }).pipe(
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
         Layer.succeed(ModelManifest.ModelManifest, {
           current: Ref.get(manifest),
           refresh,
@@ -331,9 +333,7 @@ it.effect.each(["no-settings", "settings-present", "settings-event"] as const)(
           streamChanges: Stream.empty,
           subscribeChanges: Effect.flatMap(PubSub.unbounded<void>(), PubSub.subscribe),
         }),
-        ServerConfig.layerTest(process.cwd(), { prefix: "compatibility-registry-test" }).pipe(
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
+        ProviderLatestVersions.layer,
       );
       yield* Effect.gen(function* () {
         const registry = yield* ProviderRegistry.ProviderRegistry;
