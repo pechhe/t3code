@@ -315,13 +315,18 @@ const readAt =
   (head: string) =>
   (path: string): string => {
     const relative = NodePath.relative(REPOSITORY_ROOT, path).replaceAll("\\", "/");
-    // Skill bodies may resolve outside the repository, where only the working tree has them.
-    if (relative.startsWith("..")) return NodeFS.readFileSync(path, "utf8");
+    // Skill bodies may resolve outside the repository, where only the working tree has them, and a host's skill catalog changes.
+    if (relative.startsWith(".."))
+      return NodeFS.existsSync(path) ? NodeFS.readFileSync(path, "utf8") : "";
     const result = NodeChildProcess.spawnSync("git", ["show", `${head}:${relative}`], {
       cwd: REPOSITORY_ROOT,
       maxBuffer: 64 * 1024 * 1024,
     });
-    if (result.status !== 0) throw new Error(`git show ${head}:${relative} failed`);
+    // A skill the catalog no longer carries has no body at that commit; only titles are asserted.
+    if (result.status !== 0) {
+      if (relative.startsWith(".agents/skills/")) return "";
+      throw new Error(`git show ${head}:${relative} failed`);
+    }
     return result.stdout.toString("utf8");
   };
 

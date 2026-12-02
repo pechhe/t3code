@@ -101,10 +101,11 @@ const bodyOf = (
   const item = POOL_BY_ID.get(id)!;
   if (item.kind === "finding") return item.description;
   const path = id.startsWith("skill:")
-    ? [
+    ? ([
         NodePath.join(NodeOS.homedir(), ".agents/skills", id.slice(6), "SKILL.md"),
         NodePath.join(repoRoot, ".agents/skills", id.slice(6), "SKILL.md"),
-      ].find((p) => NodeFS.existsSync(p))!
+      ].find((p) => NodeFS.existsSync(p)) ??
+      NodePath.join(repoRoot, ".agents/skills", id.slice(6), "SKILL.md"))
     : NodePath.join(repoRoot, id.slice(5));
   return read(path).slice(0, limit);
 };
