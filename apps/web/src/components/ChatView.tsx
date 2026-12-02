@@ -3423,7 +3423,7 @@ export default function ChatView(props: ChatViewProps) {
   // when its project lives on one of the two machines only.
   const switchLocked = envLocked || !draftId;
   const switchEnvironments = (() => {
-    if (isMobileViewport) return null;
+    if (isMobileViewport || embedded) return null;
     const candidates =
       logicalProjectEnvironments.length >= 2 || !switchLocked
         ? logicalProjectEnvironments
@@ -4268,6 +4268,7 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                embedded={embedded}
                                 screenRecordingEnabled={!overlayPresentation}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}

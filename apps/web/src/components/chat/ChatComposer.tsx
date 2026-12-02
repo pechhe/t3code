@@ -283,6 +283,7 @@ import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation
 import { pendingDraftWork } from "./pendingDraftWork";
 import { importComposerThreadAttachment } from "./composerThreadImport";
 import { observeResize } from "~/lib/observeResize";
+import { shouldUseDeviceComposer } from "./device/deviceComposerMode.logic";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
@@ -417,6 +418,8 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   /** False in the SnapShot overlay, which sits on top of the screen being recorded. */
   screenRecordingEnabled: boolean;
+  /** Side-panel threads use the default composer rather than the machined deck. */
+  embedded: boolean;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -1282,8 +1285,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
-  // Desktop-width composers render as the machined device; phones keep the compact composer.
-  const deviceComposer = !isMobileViewport;
+  const [composerWidth, setComposerWidth] = useState<number | null>(null);
+  const deviceComposer = shouldUseDeviceComposer({
+    isMobileViewport,
+    embedded: props.embedded,
+    composerWidth,
+    hasEnvironmentSwitch: Boolean(props.deviceEnvironmentSwitch),
+  });
   const setCompactAt = useOrchestrationCommand(threadEnvironment.setCompactAt, {
     label: "thread compact-at point",
   });
@@ -1856,6 +1864,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (!composerForm) return;
     const measureCompactLayouts = () => {
       const composerFormWidth = composerForm.clientWidth;
+      setComposerWidth(composerFormWidth);
       const options = { hasWideActions: composerFooterHasWideActions };
       setIsComposerFooterCompact(shouldUseCompactComposerFooter(composerFormWidth));
       setIsComposerPrimaryActionsCompact(
@@ -4481,7 +4490,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   }
                   className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
                 >
-                  {composerAttachButton}
                   {deviceComposer ? null : screenRecording.control}
                   <div
                     ref={attachExpandedComposerControls}
