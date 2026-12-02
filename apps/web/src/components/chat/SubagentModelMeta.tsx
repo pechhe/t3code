@@ -7,6 +7,7 @@ import { BotIcon } from "lucide-react";
 import { cn } from "~/lib/utils";
 import { serverEnvironment } from "~/state/server";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+import { compactSubagentModelLabel } from "./SubagentPanel.logic";
 
 /** A subagent's harness logo, short model name and tokens, as one piece of a row. */
 export function SubagentModelMeta(props: {
@@ -41,10 +42,11 @@ export function SubagentModelMeta(props: {
     (providers) => providers?.find((p) => p.instanceId === providerInstanceId)?.driver,
   );
   const driver = providerDriver ?? props.driver;
+  const compactLabel = compactSubagentModelLabel(label);
   return (
     <span
       className={cn(
-        "hidden flex-none items-center gap-1.5 text-muted-foreground tabular-nums sm:inline-flex",
+        "hidden flex-none items-center gap-1 text-muted-foreground tabular-nums sm:inline-flex",
         props.className,
       )}
     >
@@ -60,8 +62,15 @@ export function SubagentModelMeta(props: {
       ) : (
         <BotIcon aria-hidden className="size-3 shrink-0" />
       )}
-      {label}
-      {props.totalTokens === undefined ? null : ` · ${formatTokens(props.totalTokens)}`}
+      <span>{compactLabel}</span>
+      {props.totalTokens === undefined ? null : (
+        <>
+          <span aria-hidden className="opacity-45">
+            ·
+          </span>
+          <span>{formatTokens(props.totalTokens)}</span>
+        </>
+      )}
     </span>
   );
 }

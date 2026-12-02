@@ -700,9 +700,17 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
   const [priorVisit, setPriorVisit] = useState({
     key: activeThreadKey,
     at: activeThreadLastVisitedAt,
+    loaded: activeThreadShell !== undefined,
   });
-  if (priorVisit.key !== activeThreadKey) {
-    setPriorVisit({ key: activeThreadKey, at: activeThreadLastVisitedAt });
+  if (
+    priorVisit.key !== activeThreadKey ||
+    (!priorVisit.loaded && activeThreadShell !== undefined)
+  ) {
+    setPriorVisit({
+      key: activeThreadKey,
+      at: activeThreadLastVisitedAt,
+      loaded: activeThreadShell !== undefined,
+    });
   }
   const { finished: finishedSubagents, seen: seenFinishedSubagents } = finishedPanelSubagents({
     subagents,
@@ -745,7 +753,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
           isWorking ? null : (
             <Button
               size="xs"
-              variant="ghost"
+              variant="ghost-destructive"
               disabled={runIsLive || !canOperateThread || isStoppingBackgroundWork}
               onClick={() => void handleStopBackgroundWorkStable()}
             >

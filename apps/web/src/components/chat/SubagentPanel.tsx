@@ -2,29 +2,29 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { isSubagentPausedByParentStop } from "@t3tools/client-runtime/state/subagentRuntime";
-import { isSubagentDoer } from "@t3tools/client-runtime/state/threads";
+import type { SubagentStatus } from "@t3tools/client-runtime/state/threads";
 import { removedDetailText } from "@t3tools/client-runtime/work-log/item-detail";
 import {
   agentTaskTopic,
+  type AgentRole,
+  type OrchestrationV2ParkedWait,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadStanding,
-  type OrchestrationV2ParkedWait,
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Schema from "effect/Schema";
-import { ChevronRightIcon } from "lucide-react";
+import { T, useGT, useMessages } from "gt-react";
+import { CheckIcon, ChevronRightIcon, CircleXIcon } from "lucide-react";
 import { Fragment, useState, type ComponentProps, type ReactNode } from "react";
-
-import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { cn } from "~/lib/utils";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useSubagentStatus, useThreadShell } from "~/state/entities";
 import { environmentThreadShells, threadEnvironment } from "~/state/threads";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
-import { AgentRoleChip } from "../AgentRoleChip";
+import { projectIconColorClassName } from "~/projectIconColors";
+import { AGENT_ROLE_PRESENTATION } from "../AgentRoleChip";
 import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
@@ -40,11 +40,19 @@ import {
   subagentFinishedOutcome,
 } from "./subagentStatusPresentation";
 import {
+  deriveSubagentPanelPresentation,
+  inferSubagentRoleFromTitle,
+  initialSubagentPanelFoldState,
+  isSubagentRecentTimerVisible,
+  latestFinishedCompletedAt,
   panelRowThreadIds,
   panelSummaryParts,
   panelWaitKind,
   panelWaitsOnYou,
+  reconcileSubagentPanelFoldState,
   stalledChildWithoutRow,
+  toggleFinishedSubagentsDrawer,
+  toggleSubagentPanelOpen,
   type PanelWait,
 } from "./SubagentPanel.logic";
 import { useSettledFinished } from "./useSettledFinished";
@@ -58,9 +66,75 @@ import {
 } from "./WaitingPanelRows";
 import { subagentSummaryLine } from "./V2LifecycleRow.logic";
 
-const COLLAPSED_STORAGE_KEY = "t3code:subagent-panel-collapsed";
-const FINISHED_OPEN_STORAGE_KEY = "t3code:subagent-panel-finished-open";
 const HOVER_CARD_DELAY_MS = 200;
+
+function SubagentRoleLabel(props: {
+  readonly role: AgentRole;
+  readonly settled?: boolean;
+  readonly hasTopic?: boolean;
+}) {
+  const presentation = AGENT_ROLE_PRESENTATION[props.role];
+  return (
+    <>
+      <span
+        className={cn(
+          "flex-none font-medium",
+          projectIconColorClassName(presentation.tint),
+          props.settled &&
+            "opacity-80 transition-opacity duration-100 group-hover/subagent:opacity-100",
+        )}
+      >
+        {presentation.label}
+      </span>
+      {props.hasTopic === false ? null : (
+        <span aria-hidden className="mx-1.5 flex-none text-muted-foreground/40">
+          ·
+        </span>
+      )}
+    </>
+  );
+}
+
+function SubagentLiveStatusMark(props: {
+  readonly status: SubagentStatus | null;
+  readonly stalled: boolean;
+}) {
+  const toneClass = props.stalled
+    ? "text-warning-foreground"
+    : props.status !== null
+      ? SUBAGENT_STATUS_PRESENTATION[props.status].className
+      : "text-muted-foreground/50";
+  return (
+    <span
+      aria-hidden
+      className={cn("inline-flex w-3.5 flex-none items-center justify-center", toneClass)}
+    >
+      <span className="size-1.5 rounded-full bg-current" />
+    </span>
+  );
+}
+
+function SubagentFinishedStatusMark(props: { readonly status: string }) {
+  if (props.status === "completed") {
+    return (
+      <span aria-hidden className="inline-flex w-3.5 flex-none items-center justify-center">
+        <CheckIcon className="size-3 text-success-foreground/85" />
+      </span>
+    );
+  }
+  if (props.status === "failed") {
+    return (
+      <span aria-hidden className="inline-flex w-3.5 flex-none items-center justify-center">
+        <CircleXIcon className="size-3 text-destructive" />
+      </span>
+    );
+  }
+  return (
+    <span aria-hidden className="inline-flex w-3.5 flex-none items-center justify-center">
+      <span className="size-1.5 rounded-full bg-muted-foreground/45" />
+    </span>
+  );
+}
 
 /** A subagent's live status and how long its run has gone, read from its shell alone. */
 function SubagentStatusText({ threadRef }: { readonly threadRef: ScopedThreadRef }) {
@@ -70,7 +144,9 @@ function SubagentStatusText({ threadRef }: { readonly threadRef: ScopedThreadRef
   const { label, className } = SUBAGENT_STATUS_PRESENTATION[status];
   const timed = status === "working" || status === "waiting";
   return (
-    <span className={cn("inline-flex flex-none items-center gap-1 tabular-nums", className)}>
+    <span
+      className={cn("inline-flex flex-none items-center gap-1 font-medium tabular-nums", className)}
+    >
       {label}
       {timed && startedAt !== null ? (
         <AgentElapsed
@@ -98,7 +174,7 @@ function SubagentSummaryCard(props: { readonly text: string; readonly removed?: 
     <ThreadHoverCardPopup side="top" align="start">
       {text === "" && removed !== null ? null : (
         <p className="line-clamp-8 px-1 py-1.5 text-xs/4 text-foreground/85">
-          {text === "" ? "No update yet." : subagentSummaryLine(text)}
+          {text === "" ? <T>No update yet.</T> : subagentSummaryLine(text)}
         </p>
       )}
       {removed === null ? null : (
@@ -124,12 +200,15 @@ function Reveal(props: { readonly open: boolean; readonly children: ReactNode })
 }
 
 // Its ::after covers the row, so the whole row opens the thread and shows its card.
-function SubagentRowLink(props: ComponentProps<"button">) {
+function SubagentRowLink({ className, ...props }: ComponentProps<"button">) {
   return (
     <button
       type="button"
       {...props}
-      className="min-w-0 flex-1 cursor-pointer truncate text-start font-medium text-foreground after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/70"
+      className={cn(
+        "min-w-0 flex-1 cursor-pointer truncate text-start font-medium text-foreground after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/70",
+        className,
+      )}
     />
   );
 }
@@ -144,13 +223,18 @@ function SubagentRow(props: {
   readonly stalledSince: string | null;
 }) {
   const { threadRef, request } = props;
+  const gt = useGT();
   const shell = useThreadShell(threadRef);
   const status = useSubagentStatus(threadRef);
   const interruptTurn = useOrchestrationCommand(threadEnvironment.interruptTurn);
   const [stopping, setStopping] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
-  const title = shell?.title ?? "";
-  const role = shell?.source.agentTask?.role;
+  const title = shell?.title ?? props.subagent?.title ?? "";
+  const role =
+    shell?.source.agentTask?.role ??
+    props.subagent?.remoteChild?.agentTask?.role ??
+    inferSubagentRoleFromTitle(title);
+  const topic = role ? agentTaskTopic(title, role) : title;
   const message = shell?.source.latestVisibleMessage;
   const text = message?.role === "assistant" ? message.text.trim() : "";
   const summary = text || (props.subagent?.progress?.trim() ?? "");
@@ -167,67 +251,63 @@ function SubagentRow(props: {
     setStopping(false);
   };
   return (
-    <div className="group/subagent relative px-3 py-2 not-first:border-t not-first:border-border/70">
+    <div className="group/subagent relative px-3 py-1.5 transition-colors duration-100 hover:bg-foreground/[0.035] not-first:border-t not-first:border-border/50">
       <div className="flex min-w-0 items-center gap-2">
-        {role ? <AgentRoleChip role={role} className="flex-none" /> : null}
-        <Tooltip>
-          <TooltipTrigger
-            delay={HOVER_CARD_DELAY_MS}
-            render={
-              <SubagentRowLink
-                aria-label={`Open ${title}`}
-                onClick={() => props.onOpenThread(threadRef.threadId)}
-              />
-            }
-          >
-            {role ? agentTaskTopic(title, role) : title}
-          </TooltipTrigger>
-          <SubagentSummaryCard text={summary} />
-        </Tooltip>
-        {shell ? (
-          <SubagentModelMeta
-            environmentId={threadRef.environmentId}
-            providerInstanceId={shell.source.providerInstanceId}
-            driver={props.subagent?.driver}
-            model={subagentModel(props.subagent, shell.source.modelSelection.model)}
-            totalTokens={props.subagent?.totalTokens}
-          />
-        ) : null}
-        {props.stalledSince === null ? (
-          <SubagentStatusText threadRef={threadRef} />
-        ) : (
-          <StalledStatus since={props.stalledSince} />
-        )}
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 flex-none text-muted-foreground/60 group-hover/subagent:text-foreground"
-        />
-        <span className="relative z-1 flex flex-none items-center gap-0.5">
-          {asking && askedThroughThisRow === null && text !== "" ? (
+        <SubagentLiveStatusMark status={status} stalled={props.stalledSince !== null} />
+        <div className="flex min-w-0 flex-1 items-center">
+          {role ? <SubagentRoleLabel role={role} hasTopic={topic !== ""} /> : null}
+          <Tooltip>
+            <TooltipTrigger
+              delay={HOVER_CARD_DELAY_MS}
+              render={
+                <SubagentRowLink
+                  aria-label={gt("Open {title}", { title })}
+                  onClick={() => props.onOpenThread(threadRef.threadId)}
+                />
+              }
+            >
+              {topic}
+            </TooltipTrigger>
+            <SubagentSummaryCard text={summary} />
+          </Tooltip>
+        </div>
+        <span className="flex flex-none items-center gap-3 text-2xs whitespace-nowrap tabular-nums">
+          {shell ? (
+            <SubagentModelMeta
+              environmentId={threadRef.environmentId}
+              providerInstanceId={shell.source.providerInstanceId}
+              driver={props.subagent?.driver}
+              model={subagentModel(props.subagent, shell.source.modelSelection.model)}
+              totalTokens={props.subagent?.totalTokens}
+            />
+          ) : null}
+          {props.stalledSince === null ? (
+            <SubagentStatusText threadRef={threadRef} />
+          ) : (
+            <StalledStatus since={props.stalledSince} />
+          )}
+          <span className="relative z-1 -me-1 flex flex-none items-center gap-0.5">
+            {asking && askedThroughThisRow === null && text !== "" ? (
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                aria-expanded={contextOpen}
+                onClick={() => setContextOpen((open) => !open)}
+              >
+                {contextOpen ? <T>Hide context</T> : <T>Show context</T>}
+              </Button>
+            ) : null}
             <Button
               size="xs"
-              variant="ghost"
-              aria-expanded={contextOpen}
-              onClick={() => setContextOpen((open) => !open)}
+              variant="ghost-destructive"
+              disabled={!props.canOperate || stopping}
+              onClick={() => void stop()}
             >
-              {contextOpen ? "Hide context" : "Show context"}
+              {stopping ? <T>Stopping...</T> : <T>Stop</T>}
             </Button>
-          ) : null}
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled={!props.canOperate || stopping}
-            onClick={() => void stop()}
-          >
-            {stopping ? "Stopping..." : "Stop"}
-          </Button>
+          </span>
         </span>
       </div>
-      {!asking && isSubagentDoer(role) && summary !== "" ? (
-        <p className="mt-0.5 truncate text-muted-foreground">
-          {subagentSummaryLine(summary).slice(0, 400)}
-        </p>
-      ) : null}
       {asking && contextOpen && askedThroughThisRow === null ? (
         <div className="relative z-1 mt-1.5">
           <DelegatedRequestContext threadRef={threadRef} text={text} cwd={shell?.worktreePath} />
@@ -256,6 +336,7 @@ function PanelSummary({
   threadRef,
   subagentIds,
   finishedCount,
+  recentCount,
   stalledChildId,
   extraSubagents,
   extraWorking,
@@ -267,6 +348,7 @@ function PanelSummary({
   readonly threadRef: ScopedThreadRef;
   readonly subagentIds: ReadonlyArray<ThreadId>;
   readonly finishedCount: number;
+  readonly recentCount: number;
   readonly stalledChildId: ThreadId | null;
   readonly extraSubagents: number;
   /** Agents with no shell of their own that are not the stalled one. */
@@ -282,16 +364,31 @@ function PanelSummary({
       subagentIds.filter((id) => id !== stalledChildId && state.statuses.get(id) === "working")
         .length,
   );
+  const shellApproval = useAtomValue(
+    environmentThreadShells.subagentLiveStateAtom(threadRef.environmentId),
+    (state) => subagentIds.filter((id) => state.statuses.get(id) === "approval").length,
+  );
+  const shellInput = useAtomValue(
+    environmentThreadShells.subagentLiveStateAtom(threadRef.environmentId),
+    (state) => subagentIds.filter((id) => state.statuses.get(id) === "input").length,
+  );
+  const resolve = useMessages();
   const working = shellWorking + extraWorking;
-  const parts = panelSummaryParts({
-    subagents: subagentIds.length + finishedCount + extraSubagents,
-    working,
-    stalled: stalledChildId === null ? 0 : 1,
-    watches,
-    commands,
-    parked,
-    hasStanding,
-  });
+  const parts = panelSummaryParts(
+    {
+      subagents: subagentIds.length + finishedCount + extraSubagents,
+      working,
+      stalled: stalledChildId === null ? 0 : 1,
+      approval: shellApproval,
+      input: shellInput,
+      recent: recentCount,
+      watches,
+      commands,
+      parked,
+      hasStanding,
+    },
+    resolve,
+  );
   return (
     <>
       {parts.map((part, index) => (
@@ -302,8 +399,11 @@ function PanelSummary({
           ) : (
             <span
               className={cn(
-                "font-normal",
-                part.tone === "stalled" ? "text-warning-foreground" : "text-muted-foreground",
+                part.tone === "stalled" || part.tone === "attention"
+                  ? "font-medium text-warning-foreground"
+                  : part.tone === "input"
+                    ? cn("font-medium", SUBAGENT_STATUS_PRESENTATION.input.className)
+                    : "font-normal text-muted-foreground",
               )}
             >
               {part.text}
@@ -319,128 +419,85 @@ function FinishedSubagentRow(props: {
   readonly threadRef: ScopedThreadRef;
   readonly subagent: OrchestrationV2Subagent;
   readonly onOpenThread: (threadId: ThreadId) => void;
+  readonly settled?: boolean;
 }) {
-  const { threadRef, subagent } = props;
+  const { threadRef, subagent, settled = false } = props;
+  const gt = useGT();
   const shell = useThreadShell(threadRef);
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const title = shell?.title ?? subagent.title ?? "";
-  const role = shell?.source.agentTask?.role;
+  const role =
+    shell?.source.agentTask?.role ??
+    subagent.remoteChild?.agentTask?.role ??
+    inferSubagentRoleFromTitle(title);
+  const topic = role ? agentTaskTopic(title, role) : title;
   const message = shell?.source.latestVisibleMessage;
   const answer = message?.role === "assistant" ? message.text.trim() : "";
   const summary = answer || (subagent.result ?? "");
   // The child thread keeps its answer; only the record's copy was cut to one line.
   const removed = answer ? null : removedDetailText(subagent.detailRemoved);
   const outcome = subagentFinishedOutcome(subagent.status, isSubagentPausedByParentStop(subagent));
-  const OutcomeIcon = outcome.icon;
   const startedAt = subagent.startedAt === null ? null : DateTime.formatIso(subagent.startedAt);
   const completedAt =
     subagent.completedAt === null ? null : DateTime.formatIso(subagent.completedAt);
-  const dim = "opacity-55 group-hover/subagent:opacity-100";
+  const showOutcomeLabel = subagent.status !== "completed" || startedAt === null;
   return (
-    <div className="group/subagent relative px-3 py-1.5 not-first:border-t not-first:border-border/70">
+    <div className="group/subagent relative px-3 py-1.5 transition-colors duration-100 hover:bg-foreground/[0.035] not-first:border-t not-first:border-border/50">
       <div className="flex min-w-0 items-center gap-2">
-        {role ? <AgentRoleChip role={role} className={cn("flex-none", dim)} /> : null}
-        <Tooltip>
-          <TooltipTrigger
-            delay={HOVER_CARD_DELAY_MS}
-            render={
-              <SubagentRowLink
-                aria-label={`Open ${title}`}
-                onClick={() => props.onOpenThread(threadRef.threadId)}
-              />
-            }
-          >
-            <span className={cn("font-normal", dim)}>
-              {role ? agentTaskTopic(title, role) : title}
+        <SubagentFinishedStatusMark status={subagent.status} />
+        <div className="flex min-w-0 flex-1 items-center">
+          {role ? (
+            <SubagentRoleLabel role={role} settled={settled} hasTopic={topic !== ""} />
+          ) : null}
+          <Tooltip>
+            <TooltipTrigger
+              delay={HOVER_CARD_DELAY_MS}
+              render={
+                <SubagentRowLink
+                  aria-label={gt("Open {title}", { title })}
+                  className={
+                    settled
+                      ? "font-normal text-foreground/75 transition-colors duration-100 group-hover/subagent:text-foreground"
+                      : undefined
+                  }
+                  onClick={() => props.onOpenThread(threadRef.threadId)}
+                />
+              }
+            >
+              {topic}
+            </TooltipTrigger>
+            <SubagentSummaryCard text={summary} removed={removed} />
+          </Tooltip>
+        </div>
+        <span className="flex flex-none items-center gap-3 text-2xs whitespace-nowrap tabular-nums">
+          <SubagentModelMeta
+            environmentId={threadRef.environmentId}
+            providerInstanceId={subagent.providerInstanceId}
+            driver={subagent.driver}
+            model={subagent.model}
+            totalTokens={subagent.totalTokens}
+          />
+          <span className="inline-flex flex-none items-center gap-2">
+            <span
+              className={cn(
+                "inline-flex flex-none items-center gap-1 tabular-nums",
+                outcome.className,
+              )}
+            >
+              {showOutcomeLabel ? outcome.label : null}
+              {startedAt === null ? null : (
+                <AgentElapsed agent={{ status: subagent.status, startedAt, completedAt }} />
+              )}
             </span>
-          </TooltipTrigger>
-          <SubagentSummaryCard text={summary} removed={removed} />
-        </Tooltip>
-        <SubagentModelMeta
-          environmentId={threadRef.environmentId}
-          providerInstanceId={subagent.providerInstanceId}
-          driver={subagent.driver}
-          model={subagent.model}
-          totalTokens={subagent.totalTokens}
-          className={dim}
-        />
-        <span
-          className={cn("inline-flex flex-none items-center gap-1 tabular-nums", outcome.className)}
-        >
-          {OutcomeIcon ? <OutcomeIcon aria-hidden className="size-3" /> : null}
-          {outcome.label}
-          {startedAt === null ? null : (
-            <AgentElapsed agent={{ status: subagent.status, startedAt, completedAt }} />
-          )}
-        </span>
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 flex-none text-muted-foreground/60 group-hover/subagent:text-foreground"
-        />
-        <span
-          className={cn(
-            "w-[3.25rem] flex-none text-center text-muted-foreground tabular-nums",
-            dim,
-          )}
-        >
-          {completedAt === null ? null : formatDayAwareTimestamp(completedAt, timestampFormat)}
+            {completedAt === null ? null : (
+              <span className="min-w-14 flex-none text-right whitespace-nowrap text-muted-foreground/85 tabular-nums">
+                {formatDayAwareTimestamp(completedAt, timestampFormat)}
+              </span>
+            )}
+          </span>
         </span>
       </div>
     </div>
-  );
-}
-
-function FinishedSubagents(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly settled: ReadonlyArray<OrchestrationV2Subagent>;
-  readonly onOpenThread: (threadId: ThreadId) => void;
-  /** The panel header already folds them, so the list needs no fold of its own. */
-  readonly unfolded: boolean;
-}) {
-  const [storedOpen, setOpen] = useLocalStorage(FINISHED_OPEN_STORAGE_KEY, false, Schema.Boolean);
-  const open = props.unfolded || storedOpen;
-  const failed = props.settled.filter((subagent) => subagent.status === "failed").length;
-  return (
-    <Reveal open={props.settled.length > 0}>
-      <div className="border-t border-border/70">
-        {props.unfolded ? null : (
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setOpen((current) => !current)}
-            className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-start text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-          >
-            <ChevronRightIcon
-              aria-hidden
-              className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
-            />
-            {props.settled.length} finished
-            {failed > 0 ? (
-              <span className="text-destructive tabular-nums">· {failed} failed</span>
-            ) : null}
-          </button>
-        )}
-        <Reveal open={open}>
-          <div
-            className={cn(
-              "grid max-h-[min(12rem,30dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto",
-              !props.unfolded && "border-t border-border/70",
-            )}
-          >
-            {props.settled.map((subagent) =>
-              subagent.childThreadId === null ? null : (
-                <FinishedSubagentRow
-                  key={subagent.childThreadId}
-                  threadRef={scopeThreadRef(props.threadRef.environmentId, subagent.childThreadId)}
-                  subagent={subagent}
-                  onOpenThread={props.onOpenThread}
-                />
-              ),
-            )}
-          </div>
-        </Reveal>
-      </div>
-    </Reveal>
   );
 }
 
@@ -454,7 +511,7 @@ export interface SubagentPanelRequest {
 }
 
 /**
- * Everything a thread waits on, pinned just above the composer as one solid panel: its delegated
+ * Everything a thread waits on, tucked onto the composer's top edge as one shelf: its delegated
  * subagents (leads first), then its watches and awaited commands, then anything only the person
  * can do. A request opens in its asker's row, last so that it sits against the composer that
  * answers it.
@@ -489,7 +546,6 @@ export function SubagentPanel(props: {
     seen,
     waits,
     standing,
-
     waitHandlers,
     turnItems,
     canOperate,
@@ -499,7 +555,9 @@ export function SubagentPanel(props: {
     parkedWaits,
     nowMs,
   } = props;
-  const [collapsed, setCollapsed] = useLocalStorage(COLLAPSED_STORAGE_KEY, false, Schema.Boolean);
+  const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
+  const threadKey = `${threadRef.environmentId}:${threadRef.threadId}`;
   const stalled = standing?.stalled;
   const agentWaits = waits.filter((wait) => panelWaitKind(wait.item.group) === "agent");
   const stalledRowless = stalledChildWithoutRow(
@@ -509,34 +567,57 @@ export function SubagentPanel(props: {
   const watchWaits = waits.filter((wait) => panelWaitKind(wait.item.group) !== "agent");
   const watches = watchWaits.filter((wait) => panelWaitKind(wait.item.group) === "watch").length;
   const waitsOnYou = panelWaitsOnYou({ standing });
+  const askingRow = request?.rowThreadId;
+  const quiet = subagentIds.filter((id) => id !== askingRow);
   const subagentRows =
     subagentIds.length + finished.length + agentWaits.length + (stalledRowless === null ? 0 : 1);
-  // A stall always has its header, so a lone stalled child still ends it in the amber count.
-  const header =
-    subagentRows + watchWaits.length > 1 ||
+  const hasActiveWork =
+    quiet.length > 0 ||
+    agentWaits.length > 0 ||
+    stalledRowless !== null ||
     watchWaits.length > 0 ||
-    parkedWaits.length > 0 ||
-    stalled !== undefined;
-  const keptOpen = !(header && collapsed);
+    parkedWaits.length > 0;
   const unseenIds = finished.flatMap((subagent) =>
     subagent.childThreadId === null || seen.has(subagent.childThreadId)
       ? []
       : [subagent.childThreadId],
   );
-  const { settled: settledIds, settle } = useSettledFinished(
-    threadRef,
-    unseenIds,
-    keptOpen || unseenIds.length > 0,
+  const [foldState, setFoldState] = useState(() =>
+    initialSubagentPanelFoldState(threadKey, hasActiveWork || unseenIds.length > 0),
   );
+  const headerInput = {
+    subagentRows,
+    finishedCount: finished.length,
+    watchCount: watchWaits.length,
+    parkedCount: parkedWaits.length,
+    hasStalled: stalled !== undefined,
+  };
+  const timerVisible = isSubagentRecentTimerVisible({
+    ...headerInput,
+    manualOpen: foldState.threadKey === threadKey ? foldState.manualOpen : null,
+  });
+  const { settled: settledIds, settle } = useSettledFinished(threadRef, unseenIds, timerVisible);
   const isSettled = (subagent: OrchestrationV2Subagent) =>
     subagent.childThreadId !== null &&
     (seen.has(subagent.childThreadId) || settledIds.has(subagent.childThreadId));
   const recentIds = unseenIds.filter((id) => !settledIds.has(id));
   const recentCount = recentIds.length;
-  // A finished subagent the user has not seen opens a folded panel until it has had its time.
-  const open = keptOpen || recentCount > 0;
-  const askingRow = request?.rowThreadId;
-  const quiet = subagentIds.filter((id) => id !== askingRow);
+  const settledFinished = finished.filter(isSettled);
+  const failedSettledCount = settledFinished.filter(
+    (subagent) => subagent.status === "failed",
+  ).length;
+  const latestCompletedAt = latestFinishedCompletedAt(finished);
+  const defaultOpen = hasActiveWork || recentCount > 0;
+  const activeFoldState = reconcileSubagentPanelFoldState(foldState, { threadKey, defaultOpen });
+  if (activeFoldState !== foldState) {
+    setFoldState(activeFoldState);
+  }
+  const { header, open, finishedUnfolded } = deriveSubagentPanelPresentation({
+    ...headerInput,
+    hasActiveWork,
+    hasRecentFinished: recentCount > 0,
+    manualOpen: activeFoldState.manualOpen,
+  });
   const row = (threadId: ThreadId) => (
     <SubagentRow
       key={threadId}
@@ -563,154 +644,235 @@ export function SubagentPanel(props: {
       }
     />
   );
-  const hasSubagentRows =
+  const hasPrimarySubagentRows =
     quiet.length > 0 || recentCount > 0 || agentWaits.length > 0 || stalledRowless !== null;
+  const settledOpen =
+    settledFinished.length > 0 && (finishedUnfolded || activeFoldState.finishedDrawerOpen);
+  const hasSubagentSection = hasPrimarySubagentRows || settledFinished.length > 0;
   const sectioned =
-    [hasSubagentRows, watchWaits.length > 0, parkedWaits.length > 0].filter(Boolean).length > 1;
+    [hasSubagentSection, watchWaits.length > 0, parkedWaits.length > 0].filter(Boolean).length > 1;
   // Finished and parked rows leave Stop all nothing to stop.
   const stoppable =
     quiet.length > 0 || agentWaits.length > 0 || stalledRowless !== null || watchWaits.length > 0;
+  const showEarlierToggle = open && !finishedUnfolded && settledFinished.length > 0;
+  const showCollapsedTimestamp = !open && !hasActiveWork && latestCompletedAt !== null;
   return (
-    <div
-      data-subagent-panel="true"
-      className="mb-2 overflow-hidden rounded-xl border border-border/70 bg-card text-xs/4 shadow-xs"
-    >
-      {header ? (
-        <div className="flex min-w-0 items-center gap-1 py-1 ps-1.5 pe-2 font-medium">
-          <Button
-            size="icon-xs"
-            variant="ghost"
-            aria-expanded={open}
-            aria-label={open ? "Collapse waiting list" : "Show waiting list"}
-            onClick={() => {
-              setCollapsed(open);
-              if (open) settle(recentIds);
-            }}
-          >
-            <ChevronRightIcon
-              className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
-            />
-          </Button>
-          <span className="min-w-0 truncate">
-            <PanelSummary
-              threadRef={threadRef}
-              subagentIds={subagentIds}
-              finishedCount={finished.length}
-              stalledChildId={stalled?.childThreadId ?? null}
-              extraSubagents={agentWaits.length + (stalledRowless === null ? 0 : 1)}
-              extraWorking={
-                agentWaits.filter((wait) => wait.item.childThreadId !== stalled?.childThreadId)
-                  .length
-              }
-              watches={watches}
-              commands={watchWaits.length - watches}
-              parked={parkedWaits.length}
-              hasStanding={standing !== undefined}
-            />
-          </span>
-          <span className="ms-auto flex flex-none items-center gap-0.5 font-normal">
-            {stoppable ? stopAll : null}
-          </span>
-        </div>
-      ) : null}
-      <Reveal open={open}>
-        {hasSubagentRows ? (
-          <div className={cn(header && "border-t border-border/70")}>
-            {sectioned ? <PanelSubheading count={subagentRows}>Subagents</PanelSubheading> : null}
-            <div className="grid max-h-[min(15rem,35dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
-              {quiet.map(row)}
-              {stalledRowless === null ? null : (
-                <StalledChildRow
-                  title={stalledRowless.title}
-                  since={stalledRowless.since}
-                  onOpen={() => onOpenThread(stalledRowless.childThreadId)}
+    <ComposerBanner.Attachment>
+      <ComposerBanner.Surface
+        data-subagent-panel="true"
+        className="text-xs/4 after:block after:h-(--chat-composer-attachment-overlap)"
+      >
+        <div className="mx-px mt-px overflow-hidden rounded-t-2xl">
+          {header ? (
+            <div className="flex min-h-7.5 min-w-0 items-center gap-1.5 px-2.5 py-1 font-medium">
+              <button
+                type="button"
+                aria-expanded={open}
+                aria-label={open ? gt("Collapse waiting list") : gt("Show waiting list")}
+                onClick={() => {
+                  setFoldState(toggleSubagentPanelOpen(activeFoldState, !open));
+                  if (open && recentIds.length > 0) settle(recentIds);
+                }}
+                className="-ms-1 flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-start text-foreground/90 transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+              >
+                <ChevronRightIcon
+                  aria-hidden
+                  className={cn(
+                    "size-3.5 flex-none text-muted-foreground transition-transform duration-150",
+                    open && "rotate-90",
+                  )}
                 />
-              )}
-              {agentWaits.map(waitRow)}
-              {finished.map((subagent) =>
-                subagent.childThreadId === null ? null : (
-                  <Reveal key={subagent.childThreadId} open={!isSettled(subagent)}>
-                    <div
-                      className={cn(
-                        (quiet.length > 0 || agentWaits.length > 0 || stalledRowless !== null) &&
-                          "border-t border-border/70",
-                      )}
-                    >
-                      <FinishedSubagentRow
-                        threadRef={scopeThreadRef(threadRef.environmentId, subagent.childThreadId)}
-                        subagent={subagent}
-                        onOpenThread={onOpenThread}
-                      />
+                <span className="min-w-0 truncate">
+                  <PanelSummary
+                    threadRef={threadRef}
+                    subagentIds={subagentIds}
+                    finishedCount={finished.length}
+                    recentCount={recentCount}
+                    stalledChildId={stalled?.childThreadId ?? null}
+                    extraSubagents={agentWaits.length + (stalledRowless === null ? 0 : 1)}
+                    extraWorking={
+                      agentWaits.filter(
+                        (wait) => wait.item.childThreadId !== stalled?.childThreadId,
+                      ).length
+                    }
+                    watches={watches}
+                    commands={watchWaits.length - watches}
+                    parked={parkedWaits.length}
+                    hasStanding={standing !== undefined}
+                  />
+                </span>
+              </button>
+              <span className="ms-auto flex flex-none items-center gap-1 font-normal">
+                {showEarlierToggle ? (
+                  <Button
+                    size="xs"
+                    variant="ghost-muted"
+                    aria-expanded={activeFoldState.finishedDrawerOpen}
+                    onClick={() => setFoldState(toggleFinishedSubagentsDrawer(activeFoldState))}
+                  >
+                    {activeFoldState.finishedDrawerOpen ? (
+                      <T>Hide earlier</T>
+                    ) : failedSettledCount > 0 ? (
+                      gt("+ {count} earlier · {failed} failed", {
+                        count: settledFinished.length,
+                        failed: failedSettledCount,
+                      })
+                    ) : (
+                      gt("+ {count} earlier", { count: settledFinished.length })
+                    )}
+                  </Button>
+                ) : null}
+                {stoppable ? stopAll : null}
+                {showCollapsedTimestamp ? (
+                  <span className="pe-0.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
+                    {gt("Last {time}", {
+                      time: formatDayAwareTimestamp(latestCompletedAt, timestampFormat),
+                    })}
+                  </span>
+                ) : null}
+              </span>
+            </div>
+          ) : null}
+          <Reveal open={open}>
+            {hasSubagentSection ? (
+              <div
+                className={cn("bg-card/90 dark:bg-card/75", header && "border-t border-border/60")}
+              >
+                {sectioned ? (
+                  <PanelSubheading count={subagentRows}>
+                    <T>Subagents</T>
+                  </PanelSubheading>
+                ) : null}
+                <div className="grid max-h-[min(16rem,38dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
+                  {quiet.map(row)}
+                  {stalledRowless === null ? null : (
+                    <StalledChildRow
+                      title={stalledRowless.title}
+                      since={stalledRowless.since}
+                      onOpen={() => onOpenThread(stalledRowless.childThreadId)}
+                    />
+                  )}
+                  {agentWaits.map(waitRow)}
+                  {finished.map((subagent) =>
+                    subagent.childThreadId === null ? null : (
+                      <Reveal key={subagent.childThreadId} open={!isSettled(subagent)}>
+                        <div
+                          className={cn(
+                            (quiet.length > 0 ||
+                              agentWaits.length > 0 ||
+                              stalledRowless !== null ||
+                              recentIds[0] !== subagent.childThreadId) &&
+                              "border-t border-border/50",
+                          )}
+                        >
+                          <FinishedSubagentRow
+                            threadRef={scopeThreadRef(
+                              threadRef.environmentId,
+                              subagent.childThreadId,
+                            )}
+                            subagent={subagent}
+                            onOpenThread={onOpenThread}
+                          />
+                        </div>
+                      </Reveal>
+                    ),
+                  )}
+                  <Reveal open={settledOpen}>
+                    <div>
+                      {!finishedUnfolded && settledFinished.length > 0 ? (
+                        <div className="flex items-center justify-between border-t border-border/55 bg-muted/45 px-3 py-1 text-2xs font-medium text-muted-foreground tabular-nums">
+                          <span>
+                            <T>Earlier finished</T>
+                          </span>
+                          <span>{settledFinished.length}</span>
+                        </div>
+                      ) : null}
+                      <div className={cn(!finishedUnfolded && "border-t border-border/50")}>
+                        {settledFinished.map((subagent) =>
+                          subagent.childThreadId === null ? null : (
+                            <FinishedSubagentRow
+                              key={subagent.childThreadId}
+                              threadRef={scopeThreadRef(
+                                threadRef.environmentId,
+                                subagent.childThreadId,
+                              )}
+                              subagent={subagent}
+                              onOpenThread={onOpenThread}
+                              settled
+                            />
+                          ),
+                        )}
+                      </div>
                     </div>
                   </Reveal>
-                ),
-              )}
-            </div>
-          </div>
-        ) : null}
-        <FinishedSubagents
-          threadRef={threadRef}
-          settled={finished.filter(isSettled)}
-          onOpenThread={onOpenThread}
-          unfolded={
-            header && !hasSubagentRows && watchWaits.length === 0 && parkedWaits.length === 0
-          }
-        />
-        {watchWaits.length > 0 ? (
-          <div
-            className={cn(
-              (header || hasSubagentRows || finished.some(isSettled)) &&
-                "border-t border-border/70",
-            )}
-          >
-            {sectioned ? (
-              <PanelSubheading count={watchWaits.length}>Watching &amp; commands</PanelSubheading>
+                </div>
+              </div>
             ) : null}
-            <div className="grid max-h-[min(10rem,25dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
-              {watchWaits.map(waitRow)}
+            {watchWaits.length > 0 ? (
+              <div
+                className={cn(
+                  "bg-card/90 dark:bg-card/75",
+                  (header || hasSubagentSection) && "border-t border-border/60",
+                )}
+              >
+                {sectioned ? (
+                  <PanelSubheading count={watchWaits.length}>
+                    <T>Watching &amp; commands</T>
+                  </PanelSubheading>
+                ) : null}
+                <div className="grid max-h-[min(10rem,25dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
+                  {watchWaits.map(waitRow)}
+                </div>
+              </div>
+            ) : null}
+            {parkedWaits.length > 0 ? (
+              <div
+                className={cn(
+                  "bg-card/90 dark:bg-card/75",
+                  (header || hasSubagentSection || watchWaits.length > 0) &&
+                    "border-t border-border/60",
+                )}
+              >
+                <PanelSubheading parked count={parkedWaits.length}>
+                  <T>Waiting</T>
+                </PanelSubheading>
+                <div className="grid max-h-[min(10rem,25dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
+                  {parkedWaits.map((wait) => (
+                    <ParkedWaitRow
+                      key={wait.id}
+                      wait={wait}
+                      threadRef={threadRef}
+                      nowMs={nowMs}
+                      canOperate={canOperate}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </Reveal>
+          {waitsOnYou === null ? null : (
+            <div
+              className={cn(
+                "bg-card/90 dark:bg-card/75",
+                (header || hasSubagentSection) && "border-t border-border/60",
+              )}
+            >
+              <WaitsOnYouRow threadRef={threadRef} waits={waitsOnYou} />
             </div>
-          </div>
-        ) : null}
-        {parkedWaits.length > 0 ? (
-          <div
-            className={cn(
-              (header || hasSubagentRows || watchWaits.length > 0 || finished.some(isSettled)) &&
-                "border-t border-border/70",
-            )}
-          >
-            <PanelSubheading parked count={parkedWaits.length}>
-              Waiting
-            </PanelSubheading>
-            <div className="grid max-h-[min(10rem,25dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
-              {parkedWaits.map((wait) => (
-                <ParkedWaitRow
-                  key={wait.id}
-                  wait={wait}
-                  threadRef={threadRef}
-                  nowMs={nowMs}
-                  canOperate={canOperate}
-                />
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </Reveal>
-      {waitsOnYou === null ? null : (
-        <div className={cn((header || hasSubagentRows) && "border-t border-border/70")}>
-          <WaitsOnYouRow threadRef={threadRef} waits={waitsOnYou} />
-        </div>
-      )}
-      {askingRow === undefined ? null : (
-        <div
-          className={cn(
-            "grid grid-cols-[minmax(0,1fr)]",
-            (header || quiet.length > 0 || waitsOnYou !== null) && "border-t border-border/70",
           )}
-        >
-          {row(askingRow)}
+          {askingRow === undefined ? null : (
+            <div
+              className={cn(
+                "grid grid-cols-[minmax(0,1fr)] bg-card/90 dark:bg-card/75",
+                (header || quiet.length > 0 || waitsOnYou !== null) && "border-t border-border/60",
+              )}
+            >
+              {row(askingRow)}
+            </div>
+          )}
         </div>
-      )}
-    </div>
+      </ComposerBanner.Surface>
+    </ComposerBanner.Attachment>
   );
 }
 
@@ -720,16 +882,18 @@ function StalledChildRow(props: {
   readonly since: string;
   readonly onOpen: () => void;
 }) {
+  const gt = useGT();
   return (
-    <div className="group/subagent relative flex min-w-0 items-center gap-2 px-3 py-2 not-first:border-t not-first:border-border/70">
-      <SubagentRowLink aria-label={`Open ${props.title}`} onClick={props.onOpen}>
-        <span className="font-normal text-foreground/80">{props.title}</span>
+    <div className="group/subagent relative flex min-w-0 items-center gap-2 px-3 py-1.5 transition-colors duration-100 hover:bg-foreground/[0.035] not-first:border-t not-first:border-border/50">
+      <SubagentLiveStatusMark status={null} stalled />
+      <SubagentRowLink
+        aria-label={gt("Open {title}", { title: props.title })}
+        className="font-normal text-foreground/80"
+        onClick={props.onOpen}
+      >
+        {props.title}
       </SubagentRowLink>
       <StalledStatus since={props.since} />
-      <ChevronRightIcon
-        aria-hidden
-        className="size-3.5 flex-none text-muted-foreground/60 group-hover/subagent:text-foreground"
-      />
     </div>
   );
 }

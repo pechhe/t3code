@@ -4060,19 +4060,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      {props.renderAboveComposer(
-        requestPanelRowId !== null && delegatedRequestRef !== null
-          ? {
-              rowThreadId: requestPanelRowId,
-              askerRef: delegatedRequestRef,
-              kind: activePendingApproval ? "approval" : "input",
-              panel: pendingRequestPanel,
-              onOpenThread: onOpenRelatedThread,
-            }
-          : null,
-      )}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
+          {props.renderAboveComposer(
+            requestPanelRowId !== null && delegatedRequestRef !== null
+              ? {
+                  rowThreadId: requestPanelRowId,
+                  askerRef: delegatedRequestRef,
+                  kind: activePendingApproval ? "approval" : "input",
+                  panel: pendingRequestPanel,
+                  onOpenThread: onOpenRelatedThread,
+                }
+              : null,
+          )}
           <ComposerBannerStack items={shelfItems} />
           {requestPanelRowId !== null ? null : showComposerTopDrawer &&
             hasBlockingComposerTopDrawer ? (
