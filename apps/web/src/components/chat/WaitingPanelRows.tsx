@@ -3,12 +3,7 @@ import type {
   WatchTarget,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { threadShellRelationshipStatus } from "@t3tools/client-runtime/state/thread-relationships";
-import {
-  parkedWaitFacts,
-  parkedWaitKindLabel,
-  parkedWaitWakesOn,
-  type ParkedWaitKindLabel,
-} from "@t3tools/client-runtime/state/thread-settled";
+import type { ParkedWaitKindLabel } from "@t3tools/client-runtime/state/thread-settled";
 import {
   agentTaskTopic,
   type EnvironmentId,
@@ -17,8 +12,8 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
+import { msg, T, useGT, useMessages } from "gt-react";
 import {
-  AnchorIcon,
   ChevronRightIcon,
   CircleDashedIcon,
   ClockIcon,
@@ -31,40 +26,47 @@ import {
 } from "lucide-react";
 import { Fragment, type MouseEvent, type ReactNode } from "react";
 
+import { useClientSettings } from "~/hooks/useSettings";
 import { tickTextContent } from "~/lib/tickTextContent";
+import { cn } from "~/lib/utils";
+import { projectIconColorClassName } from "~/projectIconColors";
 import { forgeWorkItems } from "~/state/forgeWorkItems";
 import { useEnvironmentQuery } from "~/state/query";
 import { useThreadRelationshipShells, useThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { formatUpcomingTimestamp } from "~/timestampFormat";
+import { AGENT_ROLE_PRESENTATION } from "../AgentRoleChip";
 import { ForgeMentionChip } from "../forgeItem/ForgeMentionChip";
-import { AgentRoleChip } from "../AgentRoleChip";
+import { ThreadHoverCardPopup } from "../ThreadHoverCard";
 import { Button, InlineButton } from "../ui/button";
+import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import { BackgroundWorkDetails } from "./BackgroundWorkDetails";
 import {
   type PanelWait,
   type PanelWaitKind,
   type PanelWaitsOnYou,
+  formatParkedWaitRow,
   panelWaitKind,
   waitsOnYouText,
 } from "./SubagentPanel.logic";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { useRemoteWatchedThread, WAITING_FOR_CONNECTION } from "./useRemoteWatchedThread";
 
-const KIND_PRESENTATION: Record<PanelWaitKind, { label: string; icon: LucideIcon }> = {
-  agent: { label: "Agent", icon: CircleDashedIcon },
-  watch: { label: "Watch", icon: EyeIcon },
-  command: { label: "Command", icon: TerminalIcon },
-};
+const KIND_PRESENTATION = {
+  agent: { label: msg("Agent"), icon: CircleDashedIcon },
+  watch: { label: msg("Watch"), icon: EyeIcon },
+  command: { label: msg("Command"), icon: TerminalIcon },
+} satisfies Record<PanelWaitKind, { label: string; icon: LucideIcon }>;
 
 const KIND_LABEL_BY_GROUP: Partial<Record<PendingBackgroundWorkItem["group"], string>> = {
-  thread: "Thread",
-  pull_request: "PR",
-  build_item: "Forge",
-  landing: "Landing",
-  monitor: "Monitor",
-  background_task: "Task",
+  thread: msg("Thread", { $context: "wait kind label for a watched thread" }),
+  pull_request: msg("PR", { $context: "wait kind label for a watched pull request" }),
+  build_item: msg("Forge", { $context: "wait kind label for a Forge work item" }),
+  landing: msg("Landing", { $context: "wait kind label for a branch landing" }),
+  monitor: msg("Monitor", { $context: "wait kind label for a background monitor" }),
+  background_task: msg("Task", { $context: "wait kind label for a background task" }),
 };
 
 export interface PanelLinkHandlers {
@@ -73,24 +75,40 @@ export interface PanelLinkHandlers {
   readonly onOpenPullRequest: (event: MouseEvent<HTMLElement>, url: string) => void;
 }
 
-/** The chip slot's quiet kind label: dashed, no tint, so only agents read as colour. */
-function PanelKindLabel(props: {
-  readonly icon: LucideIcon;
-  readonly children: ReactNode;
-  readonly you?: boolean;
-}) {
+const HOVER_CARD_DELAY_MS = 200;
+
+/** Quiet leading icon matching SubagentRow's icon column alignment. */
+function RowKindIcon(props: { readonly icon: LucideIcon; readonly you?: boolean }) {
   const Icon = props.icon;
   return (
     <span
-      className={
-        props.you === true
-          ? "inline-flex h-5 flex-none items-center gap-1 rounded-md border border-accent-foreground/30 bg-accent px-1.5 font-mono text-3xs font-medium tracking-wide text-accent-foreground uppercase"
-          : "inline-flex h-5 flex-none items-center gap-1 rounded-md border border-dashed border-border px-1.5 font-mono text-3xs font-medium tracking-wide text-muted-foreground uppercase"
-      }
+      aria-hidden
+      className={cn(
+        "inline-flex w-3.5 flex-none items-center justify-center",
+        props.you === true ? "text-accent-foreground" : "text-muted-foreground/75",
+      )}
     >
-      <Icon aria-hidden className="size-3" />
-      {props.children}
+      <Icon className="size-3" />
     </span>
+  );
+}
+
+/** Inline kind label matching SubagentRow's "Role · topic" rhythm. */
+function RowKindLabel(props: { readonly children: ReactNode; readonly you?: boolean }) {
+  return (
+    <>
+      <span
+        className={cn(
+          "flex-none font-medium",
+          props.you === true ? "text-accent-foreground" : "text-muted-foreground",
+        )}
+      >
+        {props.children}
+      </span>
+      <span aria-hidden className="mx-1.5 flex-none text-muted-foreground/40">
+        ·
+      </span>
+    </>
   );
 }
 
@@ -102,12 +120,13 @@ function WaitLabel({
   readonly item: PendingBackgroundWorkItem;
   readonly handlers: PanelLinkHandlers;
 }) {
+  const gt = useGT();
   const { childThreadId, watching } = item;
   if (childThreadId !== undefined) {
     return (
       <InlineButton
         tone="muted"
-        aria-label={`Open subagent ${item.label}`}
+        aria-label={gt("Open subagent {label}", { label: item.label })}
         onClick={() => handlers.onOpenThread(childThreadId)}
       >
         {item.label}
@@ -131,7 +150,7 @@ function WaitLabel({
     return (
       <InlineButton
         tone="muted"
-        aria-label={`Open watched pull request ${item.label}`}
+        aria-label={gt("Open watched pull request {label}", { label: item.label })}
         onClick={(event) => handlers.onOpenPullRequest(event, watching.url)}
       >
         {item.label}
@@ -153,6 +172,7 @@ function WatchedThreadLink({
   readonly watching: WatchedThread;
   readonly handlers: PanelLinkHandlers;
 }) {
+  const gt = useGT();
   const { threadId, environmentId } = watching;
   const remote = useRemoteWatchedThread({
     watcherEnvironmentId: handlers.threadRef.environmentId,
@@ -162,14 +182,17 @@ function WatchedThreadLink({
     <>
       <InlineButton
         tone="muted"
-        aria-label={`Open watched thread ${label}`}
+        aria-label={gt("Open watched thread {label}", { label })}
         disabled={environmentId !== undefined && !remote.connected}
         onClick={() => handlers.onOpenThread(threadId, environmentId)}
       >
         {label}
       </InlineButton>
       {remote.environmentLabel === null ? null : (
-        <span className="font-normal text-muted-foreground"> on {remote.environmentLabel}</span>
+        <span className="font-normal text-muted-foreground">
+          {" "}
+          {gt("on {environment}", { environment: remote.environmentLabel })}
+        </span>
       )}
     </>
   );
@@ -234,7 +257,7 @@ export function StalledStatus({ since }: { readonly since: string }) {
   return (
     <span className="inline-flex flex-none items-center gap-1 text-warning-foreground tabular-nums">
       <span aria-hidden className="size-1.5 rounded-full border border-current" />
-      No activity{" "}
+      <T>No activity</T>{" "}
       <span
         ref={tickTextContent((nowMs) => formatDuration(Math.max(1_000, nowMs - sinceMs)), true)}
       />
@@ -274,7 +297,7 @@ function StopPullRequestWatch(props: {
         });
       }}
     >
-      Stop
+      <T>Stop</T>
     </Button>
   );
 }
@@ -298,6 +321,7 @@ export function WaitRow(props: {
   /** Set when the server reports this agent's run as quiet. */
   readonly stalledSince?: string | null;
 }) {
+  const resolve = useMessages();
   const { wait, handlers } = props;
   const { item } = wait;
   const kind = panelWaitKind(item.group);
@@ -307,57 +331,91 @@ export function WaitRow(props: {
     wait.role === undefined
       ? item
       : { ...item, label: agentTaskTopic(item.label, wait.role) || item.label };
+  const rolePresentation = wait.role === undefined ? null : AGENT_ROLE_PRESENTATION[wait.role];
   return (
-    <div className="group/wait relative flex min-w-0 items-center gap-2 px-3 py-2 not-first:border-t not-first:border-border/70">
-      {wait.role === undefined ? (
-        <PanelKindLabel icon={presentation.icon}>
-          {KIND_LABEL_BY_GROUP[item.group] ?? presentation.label}
-        </PanelKindLabel>
-      ) : (
-        <AgentRoleChip role={wait.role} />
-      )}
-      <span
-        className={
-          mono && item.watching === undefined
-            ? "min-w-0 flex-1 truncate font-mono font-normal text-foreground"
-            : "min-w-0 flex-1 truncate font-medium text-foreground"
-        }
-      >
-        {kind === "watch" ? (
-          <span className="font-normal text-muted-foreground">Watching </span>
-        ) : null}
-        <WaitLabel item={displayItem} handlers={handlers} />
-      </span>
-      {props.stalledSince != null ? (
-        <StalledStatus since={props.stalledSince} />
-      ) : item.watching?.kind === "thread" ? (
-        <WatchedThreadStatus threadRef={handlers.threadRef} watching={item.watching} />
+    <div className="group/wait relative flex min-w-0 items-center gap-2 px-3 py-1.5 transition-colors duration-100 hover:bg-foreground/[0.035] not-first:border-t not-first:border-border/50">
+      {rolePresentation === null ? (
+        <RowKindIcon icon={presentation.icon} />
       ) : (
         <span
-          className={`inline-flex flex-none items-center gap-1 tabular-nums ${wait.awaited ? "text-muted-foreground" : "text-info-foreground"}`}
+          aria-hidden
+          className={cn(
+            "inline-flex w-3.5 flex-none items-center justify-center",
+            props.stalledSince != null
+              ? "text-warning-foreground"
+              : wait.awaited
+                ? "text-muted-foreground/60"
+                : "text-info-foreground",
+          )}
         >
-          {wait.awaited ? "Waiting" : "Running"}
-          {wait.startedAtMs === null ? null : <WaitElapsed startedAtMs={wait.startedAtMs} />}
+          <span className="size-1.5 rounded-full bg-current" />
         </span>
       )}
-      {wait.task !== undefined && kind === "command" ? (
-        <BackgroundWorkDetails
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          tasks={[wait.task]}
-          turnItems={props.turnItems}
-          onOpenThread={handlers.onOpenThread}
-        />
-      ) : null}
-      {item.childThreadId !== undefined || item.watching?.kind === "thread" ? (
-        <ChevronRightIcon
-          aria-hidden
-          className="size-3.5 flex-none text-muted-foreground/60 group-hover/wait:text-foreground"
-        />
-      ) : null}
-      <span className="flex w-[3.25rem] flex-none justify-center">
+      <div className="flex min-w-0 flex-1 items-center">
+        {rolePresentation === null ? (
+          <RowKindLabel>
+            {resolve(KIND_LABEL_BY_GROUP[item.group] ?? presentation.label)}
+          </RowKindLabel>
+        ) : (
+          <>
+            <span
+              className={cn(
+                "flex-none font-medium",
+                projectIconColorClassName(rolePresentation.tint),
+              )}
+            >
+              {rolePresentation.label}
+            </span>
+            <span aria-hidden className="mx-1.5 flex-none text-muted-foreground/40">
+              ·
+            </span>
+          </>
+        )}
+        <span
+          className={
+            mono && item.watching === undefined
+              ? "min-w-0 flex-1 truncate font-mono font-normal text-foreground"
+              : "min-w-0 flex-1 truncate font-medium text-foreground"
+          }
+        >
+          <WaitLabel item={displayItem} handlers={handlers} />
+        </span>
+      </div>
+      <span className="flex flex-none items-center gap-2.5 text-2xs whitespace-nowrap tabular-nums">
+        {props.stalledSince != null ? (
+          <StalledStatus since={props.stalledSince} />
+        ) : item.watching?.kind === "thread" ? (
+          <WatchedThreadStatus threadRef={handlers.threadRef} watching={item.watching} />
+        ) : (
+          <span
+            className={cn(
+              "inline-flex flex-none items-center gap-1 tabular-nums",
+              wait.awaited ? "text-muted-foreground" : "font-medium text-info-foreground",
+            )}
+          >
+            {wait.awaited ? <T>Waiting</T> : <T>Running</T>}
+            {wait.startedAtMs === null ? null : <WaitElapsed startedAtMs={wait.startedAtMs} />}
+          </span>
+        )}
+        {wait.task !== undefined && kind === "command" ? (
+          <BackgroundWorkDetails
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            tasks={[wait.task]}
+            turnItems={props.turnItems}
+            onOpenThread={handlers.onOpenThread}
+          />
+        ) : null}
+        {item.childThreadId !== undefined || item.watching?.kind === "thread" ? (
+          <ChevronRightIcon
+            aria-hidden
+            className="size-3.5 flex-none text-muted-foreground/60 group-hover/wait:text-foreground"
+          />
+        ) : null}
         {item.watching?.kind === "pull_request" ? (
-          <StopPullRequestWatch threadRef={handlers.threadRef} url={item.watching.url} />
+          <span className="-me-1 flex flex-none items-center">
+            <StopPullRequestWatch threadRef={handlers.threadRef} url={item.watching.url} />
+          </span>
         ) : null}
       </span>
     </div>
@@ -369,6 +427,7 @@ export function WaitsOnYouRow(props: {
   readonly threadRef: ScopedThreadRef;
   readonly waits: PanelWaitsOnYou;
 }) {
+  const gt = useGT();
   const { waits, threadRef } = props;
   const mentions = useEnvironmentQuery(
     forgeWorkItems.mentions({
@@ -381,22 +440,25 @@ export function WaitsOnYouRow(props: {
   return (
     <div
       data-waits-on-you="true"
-      className="flex min-w-0 items-center gap-2 border-s-2 border-accent-foreground px-3 py-2"
+      className="flex min-w-0 items-center gap-2 border-s-2 border-accent-foreground px-3 py-1.5"
     >
-      <PanelKindLabel icon={UserIcon} you>
-        You
-      </PanelKindLabel>
-      <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-        {waitsOnYouText(waits)}
-      </span>
+      <RowKindIcon icon={UserIcon} you />
+      <div className="flex min-w-0 flex-1 items-center">
+        <RowKindLabel you>
+          <T>You</T>
+        </RowKindLabel>
+        <span className="min-w-0 flex-1 truncate font-medium text-foreground">
+          {waitsOnYouText(waits)}
+        </span>
+      </div>
       {url ? (
         <a
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex-none font-semibold whitespace-nowrap text-accent-foreground hover:underline"
+          className="flex-none text-2xs font-semibold whitespace-nowrap text-accent-foreground hover:underline"
         >
-          Open {waits.ref} →
+          {gt("Open {ref} →", { ref: waits.ref })}
         </a>
       ) : null}
     </div>
@@ -422,63 +484,98 @@ export function ParkedWaitRow(props: {
   readonly canOperate: boolean;
 }) {
   const { wait, threadRef, nowMs } = props;
+  const resolve = useMessages();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const endWait = useAtomCommand(threadEnvironment.endWait, { reportFailure: true });
-  const kind = parkedWaitKindLabel(wait);
   const remote = useRemoteWatchedThread({
     watcherEnvironmentId: threadRef.environmentId,
     target: wait.target.kind === "thread" ? wait.target : null,
   });
-  const facts = [
-    ...(remote.environmentLabel === null ? [] : [`on ${remote.environmentLabel}`]),
-    ...parkedWaitFacts(wait, nowMs),
-  ];
+  const row = formatParkedWaitRow(wait, nowMs, {
+    remoteEnvironmentLabel: remote.environmentLabel,
+    formatUpcomingTime: (isoDate) =>
+      formatUpcomingTimestamp(isoDate, timestampFormat, nowMs, undefined, resolve),
+    resolve,
+  });
   return (
     <div
       data-parked-wait={wait.id}
-      className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 not-first:border-t not-first:border-border/70"
+      className="group/wait relative flex min-w-0 items-center gap-2 px-3 py-1.5 transition-colors duration-100 hover:bg-foreground/[0.035] not-first:border-t not-first:border-border/50"
     >
-      <PanelKindLabel icon={PARKED_KIND_ICON[kind]}>{kind}</PanelKindLabel>
-      <span className="min-w-0 flex-1 basis-48 truncate font-medium text-foreground">
-        {parkedWaitWakesOn(wait, nowMs)}
-      </span>
-      <span className="flex min-w-0 flex-none items-center gap-1.5 text-muted-foreground tabular-nums">
-        {facts.map((fact, index) => (
-          <Fragment key={fact}>
-            {index > 0 ? <span aria-hidden>·</span> : null}
-            <span>{fact}</span>
-          </Fragment>
-        ))}
-      </span>
-      <span className="flex w-[3.25rem] flex-none justify-center">
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={!props.canOperate}
-          onClick={() =>
-            void endWait({
-              environmentId: threadRef.environmentId,
-              input: { threadId: threadRef.threadId, watchId: wait.id },
-            })
+      <RowKindIcon icon={PARKED_KIND_ICON[row.kind]} />
+      <Tooltip>
+        <TooltipTrigger
+          delay={HOVER_CARD_DELAY_MS}
+          render={
+            <div
+              tabIndex={0}
+              className="flex min-w-0 flex-1 items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+            />
           }
         >
-          Cancel
-        </Button>
+          <RowKindLabel>{row.kindLabel}</RowKindLabel>
+          <span className="min-w-0 truncate font-medium text-foreground">{row.primary}</span>
+          {row.secondary === null ? null : (
+            <span className="ms-1.5 min-w-0 truncate font-normal text-muted-foreground">
+              {row.secondary}
+            </span>
+          )}
+        </TooltipTrigger>
+        <ThreadHoverCardPopup side="top" align="start">
+          <div className="space-y-1 px-1 py-1.5 text-xs/4">
+            <p className="font-medium text-foreground/90">{row.tooltipTitle}</p>
+            {row.tooltipNote === null ? null : (
+              <p className="line-clamp-4 text-foreground/75">{row.tooltipNote}</p>
+            )}
+            {row.tooltipFacts.length > 0 ? (
+              <p className="text-2xs text-muted-foreground tabular-nums">
+                {row.tooltipFacts.join(" · ")}
+              </p>
+            ) : null}
+          </div>
+        </ThreadHoverCardPopup>
+      </Tooltip>
+      <span className="flex flex-none items-center gap-3 text-2xs whitespace-nowrap tabular-nums">
+        {row.timing.length > 0 ? (
+          <span className="inline-flex flex-none items-center gap-1.5 text-muted-foreground tabular-nums">
+            {row.timing.map((part, index) => (
+              <Fragment key={part}>
+                {index > 0 ? (
+                  <span aria-hidden className="text-muted-foreground/45">
+                    ·
+                  </span>
+                ) : null}
+                <span>{part}</span>
+              </Fragment>
+            ))}
+          </span>
+        ) : null}
+        <span className="relative z-1 -me-1 flex flex-none items-center">
+          <Button
+            size="xs"
+            variant="ghost-muted"
+            disabled={!props.canOperate}
+            onClick={() =>
+              void endWait({
+                environmentId: threadRef.environmentId,
+                input: { threadId: threadRef.threadId, watchId: wait.id },
+              })
+            }
+          >
+            <T>Cancel</T>
+          </Button>
+        </span>
       </span>
     </div>
   );
 }
 
-/** A quiet mono sub-heading over one section of the panel. */
-export function PanelSubheading(props: {
-  readonly children: ReactNode;
-  readonly count: number;
-  readonly parked?: boolean;
-}) {
+/** A quiet section divider shown only when 2+ panel sections are visible at once. */
+export function PanelSubheading(props: { readonly children: ReactNode; readonly count: number }) {
   return (
-    <div className="flex items-center gap-1.5 px-3 pt-2 pb-0.5 font-mono text-3xs tracking-wide text-muted-foreground uppercase">
-      {props.parked === true ? <AnchorIcon aria-hidden className="size-3" /> : null}
-      {props.children}
-      <span className="tabular-nums">{props.count}</span>
+    <div className="flex items-center justify-between border-b border-border/50 bg-muted/35 px-3 py-1 text-2xs font-medium text-muted-foreground/85 tabular-nums">
+      <span>{props.children}</span>
+      <span>{props.count}</span>
     </div>
   );
 }

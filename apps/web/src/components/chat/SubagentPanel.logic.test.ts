@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ThreadId } from "@t3tools/contracts";
+import { type OrchestrationV2ParkedWait, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import {
+  compactOperationId,
   compactSubagentModelLabel,
   deriveSubagentPanelPresentation,
+  deriveSubagentPanelSections,
+  formatParkedWaitRow,
   inferSubagentRoleFromTitle,
   initialSubagentPanelFoldState,
   isSubagentRecentTimerVisible,
@@ -380,5 +383,328 @@ describe("inferSubagentRoleFromTitle", () => {
     expect(inferSubagentRoleFromTitle("Advisor")).toBe("advisor");
     expect(inferSubagentRoleFromTitle("Scout-led migration")).toBeUndefined();
     expect(inferSubagentRoleFromTitle("Plain thread title")).toBeUndefined();
+  });
+});
+
+describe("deriveSubagentPanelSections", () => {
+  it("hides the subagent section and subheadings when settled rows are folded beside a parked wait", () => {
+    expect(
+      deriveSubagentPanelSections({
+        activeSubagentCount: 0,
+        recentFinishedCount: 0,
+        settledFinishedCount: 1,
+        watchCount: 0,
+        parkedCount: 1,
+        open: true,
+        finishedUnfolded: false,
+        finishedDrawerOpen: false,
+      }),
+    ).toEqual({
+      hasPrimarySubagentRows: false,
+      settledOpen: false,
+      visibleSubagentRows: 0,
+      subagentHeadingCount: 0,
+      hasVisibleSubagentSection: false,
+      sectioned: false,
+      showSubagentsHeading: false,
+      showEarlierToggle: true,
+      headerFinishedCount: 0,
+      showInlineEarlierDivider: false,
+    });
+  });
+
+  it("reveals the earlier-finished section cleanly without a second inline divider when opened beside a wait", () => {
+    expect(
+      deriveSubagentPanelSections({
+        activeSubagentCount: 0,
+        recentFinishedCount: 0,
+        settledFinishedCount: 1,
+        watchCount: 0,
+        parkedCount: 1,
+        open: true,
+        finishedUnfolded: false,
+        finishedDrawerOpen: true,
+      }),
+    ).toEqual({
+      hasPrimarySubagentRows: false,
+      settledOpen: true,
+      visibleSubagentRows: 1,
+      subagentHeadingCount: 1,
+      hasVisibleSubagentSection: true,
+      sectioned: true,
+      showSubagentsHeading: true,
+      showEarlierToggle: true,
+      headerFinishedCount: 0,
+      showInlineEarlierDivider: false,
+    });
+  });
+
+  it("includes settled subagents in the collapsed header count when + N earlier is absent", () => {
+    expect(
+      deriveSubagentPanelSections({
+        activeSubagentCount: 0,
+        recentFinishedCount: 0,
+        settledFinishedCount: 1,
+        watchCount: 0,
+        parkedCount: 1,
+        open: false,
+        finishedUnfolded: false,
+        finishedDrawerOpen: false,
+      }),
+    ).toMatchObject({
+      showEarlierToggle: false,
+      headerFinishedCount: 1,
+    });
+  });
+
+  it("counts only visible rows in the subagents section and separates settled rows beneath active ones", () => {
+    expect(
+      deriveSubagentPanelSections({
+        activeSubagentCount: 2,
+        recentFinishedCount: 0,
+        settledFinishedCount: 3,
+        watchCount: 0,
+        parkedCount: 1,
+        open: true,
+        finishedUnfolded: false,
+        finishedDrawerOpen: false,
+      }),
+    ).toEqual({
+      hasPrimarySubagentRows: true,
+      settledOpen: false,
+      visibleSubagentRows: 2,
+      subagentHeadingCount: 2,
+      hasVisibleSubagentSection: true,
+      sectioned: true,
+      showSubagentsHeading: true,
+      showEarlierToggle: true,
+      headerFinishedCount: 0,
+      showInlineEarlierDivider: true,
+    });
+
+    expect(
+      deriveSubagentPanelSections({
+        activeSubagentCount: 2,
+        recentFinishedCount: 0,
+        settledFinishedCount: 3,
+        watchCount: 0,
+        parkedCount: 1,
+        open: true,
+        finishedUnfolded: false,
+        finishedDrawerOpen: true,
+      }),
+    ).toMatchObject({
+      visibleSubagentRows: 5,
+      subagentHeadingCount: 2,
+      sectioned: true,
+      showSubagentsHeading: true,
+      showInlineEarlierDivider: true,
+    });
+  });
+
+  it("shows the Subagents heading when primary and earlier rows are split with no watches or waits", () => {
+    expect(
+      deriveSubagentPanelSections({
+        activeSubagentCount: 1,
+        recentFinishedCount: 0,
+        settledFinishedCount: 1,
+        watchCount: 0,
+        parkedCount: 0,
+        open: true,
+        finishedUnfolded: false,
+        finishedDrawerOpen: false,
+      }),
+    ).toMatchObject({
+      sectioned: false,
+      showSubagentsHeading: false,
+      showInlineEarlierDivider: true,
+      subagentHeadingCount: 1,
+    });
+
+    expect(
+      deriveSubagentPanelSections({
+        activeSubagentCount: 1,
+        recentFinishedCount: 0,
+        settledFinishedCount: 1,
+        watchCount: 0,
+        parkedCount: 0,
+        open: true,
+        finishedUnfolded: false,
+        finishedDrawerOpen: true,
+      }),
+    ).toMatchObject({
+      sectioned: false,
+      showSubagentsHeading: true,
+      showInlineEarlierDivider: true,
+      subagentHeadingCount: 1,
+    });
+  });
+});
+
+describe("compactOperationId", () => {
+  it("shortens SlipJay operation hashes while leaving human titles intact", () => {
+    expect(compactOperationId("op_00mx6eppgt_125dcdcff327ad10cabba987654")).toBe("op_00mx6eppgt…");
+    expect(compactOperationId("op_125dcdcff327ad10cabba")).toBe("op_125dcdcf…");
+    expect(compactOperationId("op_short")).toBe("op_short");
+    expect(compactOperationId("pechhe/yardsmith")).toBe("pechhe/yardsmith");
+  });
+});
+
+describe("formatParkedWaitRow", () => {
+  const NOW_MS = Date.parse("2026-12-02T17:44:00.000Z");
+  const makeWait = (
+    overrides: Partial<OrchestrationV2ParkedWait> & Pick<OrchestrationV2ParkedWait, "target">,
+  ): OrchestrationV2ParkedWait =>
+    ({
+      id: "watch-1",
+      title: "Landing op_00mx6eppgt_125dcdcff327ad10cabba987654",
+      startedAt: "2026-12-02T17:36:00.000Z",
+      ...overrides,
+    }) as OrchestrationV2ParkedWait;
+
+  it("strips redundant Landing prefixes, shortens op IDs, and keeps inline timing compact", () => {
+    const wait = makeWait({
+      target: { kind: "landing", operationId: "op_00mx6eppgt_125dcdcff327ad10cabba987654" },
+      expectedAt: "2026-12-02T17:56:00.000Z",
+      givesUpAt: "2026-12-02T18:16:00.000Z",
+      note: "  Install into Nightly once landed  ",
+    });
+
+    const formatted = formatParkedWaitRow(wait, NOW_MS, {
+      formatUpcomingTime: () => "18:16",
+    });
+
+    expect(formatted).toEqual({
+      kind: "Landing",
+      kindLabel: "Landing",
+      primary: "op_00mx6eppgt…",
+      secondary: null,
+      timing: ["8m", "until 18:16"],
+      tooltipTitle:
+        "Wakes when the landing of op_00mx6eppgt_125dcdcff327ad10cabba987654 has an outcome",
+      tooltipFacts: ["Waiting 8m", "expected within 20 minutes", "gives up 18:16"],
+      tooltipNote: "Install into Nightly once landed",
+    });
+  });
+
+  it("surfaces the landing stage and keeps full operation IDs in tooltip facts for named waits", () => {
+    const opWait = makeWait({
+      target: { kind: "landing", operationId: "op_00mx6eppgt_125dcdcff327ad10cabba987654" },
+      landingStage: "verifying",
+    });
+    expect(formatParkedWaitRow(opWait, NOW_MS)).toMatchObject({
+      kind: "Landing",
+      kindLabel: "Landing",
+      primary: "verifying",
+      secondary: "op_00mx6eppgt…",
+      timing: ["8m"],
+      tooltipFacts: ["Waiting 8m"],
+    });
+
+    const namedWait = makeWait({
+      title: "Build #5255",
+      target: { kind: "landing", operationId: "op_00mx6eppgt_125dcdcff327ad10cabba987654" },
+      landingStage: "promoting",
+    });
+    expect(formatParkedWaitRow(namedWait, NOW_MS)).toMatchObject({
+      kind: "Landing",
+      kindLabel: "Landing",
+      primary: "Build #5255",
+      secondary: "promoting",
+      tooltipTitle: "Wakes when the landing of Build #5255 has an outcome",
+      tooltipFacts: ["op_00mx6eppgt_125dcdcff327ad10cabba987654", "Waiting 8m"],
+    });
+  });
+
+  it("formats time, release, thread, and Forge waits concisely and honours clock formatting", () => {
+    const timeWait = makeWait({
+      title: "check canary rollout",
+      target: { kind: "time", at: "2026-12-02T18:14:00.000Z" },
+    });
+    expect(
+      formatParkedWaitRow(timeWait, NOW_MS, { formatUpcomingTime: () => "6:14 PM" }),
+    ).toMatchObject({
+      kind: "Time",
+      kindLabel: "Time",
+      primary: "check canary rollout",
+      secondary: null,
+      timing: ["in 30m", "6:14 PM"],
+      tooltipTitle: "Wakes 6:14 PM to check canary rollout",
+      tooltipFacts: ["Waiting 8m", "in 30m"],
+    });
+
+    const dueWait = makeWait({
+      title: "check canary rollout",
+      target: { kind: "time", at: "2026-12-02T17:40:00.000Z" },
+    });
+    expect(formatParkedWaitRow(dueWait, NOW_MS)).toMatchObject({
+      timing: ["waking now"],
+      tooltipFacts: ["Waiting 8m", "waking now"],
+    });
+
+    const releaseWait = makeWait({
+      title: "YS-1256",
+      target: { kind: "production", commitId: "abcdef1234" },
+    });
+    expect(formatParkedWaitRow(releaseWait, NOW_MS)).toMatchObject({
+      kind: "Release",
+      kindLabel: "Release",
+      primary: "YS-1256",
+      secondary: "Production",
+    });
+
+    const threadWait = makeWait({
+      title: "Fix sidebar focus",
+      target: { kind: "thread", threadId: ThreadId.make("thread-2") },
+    });
+    expect(
+      formatParkedWaitRow(threadWait, NOW_MS, { remoteEnvironmentLabel: "peach-box" }),
+    ).toMatchObject({
+      kind: "Thread",
+      kindLabel: "Thread",
+      primary: "Fix sidebar focus",
+      secondary: "on peach-box",
+    });
+
+    const unblockedForgeWait = makeWait({
+      title: "YS-42",
+      target: { kind: "build_item", number: 42, until: "unblocked" },
+    });
+    expect(formatParkedWaitRow(unblockedForgeWait, NOW_MS)).toMatchObject({
+      kind: "Forge",
+      kindLabel: "Forge",
+      primary: "YS-42",
+      secondary: "until unblocked",
+    });
+
+    const closedForgeWait = makeWait({
+      title: "YS-42",
+      target: { kind: "build_item", number: 42, until: "closed" },
+    });
+    expect(formatParkedWaitRow(closedForgeWait, NOW_MS)).toMatchObject({
+      kind: "Forge",
+      kindLabel: "Forge",
+      primary: "YS-42",
+      secondary: "until landed or accepted",
+    });
+  });
+
+  it("routes wait kind, countdown, and tooltip facts through the message resolver", () => {
+    const timeWait = makeWait({
+      title: "check canary rollout",
+      target: { kind: "time", at: "2026-12-02T18:14:00.000Z" },
+    });
+    const resolve = ((entry: string) => `[${entry}]`) as unknown as Parameters<
+      typeof formatParkedWaitRow
+    >[2] extends { readonly resolve?: infer R }
+      ? NonNullable<R>
+      : never;
+    const formatted = formatParkedWaitRow(timeWait, NOW_MS, {
+      formatUpcomingTime: () => "18:14",
+      resolve,
+    });
+    expect(formatted.kindLabel).not.toBe("Time");
+    expect(formatted.timing[0]).not.toBe("in 30m");
+    expect(formatted.tooltipFacts[0]).not.toBe("Waiting 8m");
   });
 });

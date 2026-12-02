@@ -1,7 +1,13 @@
 import type { PendingBackgroundWorkItem } from "@t3tools/client-runtime/state/thread-execution";
 import {
+  parkedWaitKindLabel,
+  parkedWaitWakesOn,
+  type ParkedWaitKindLabel,
+} from "@t3tools/client-runtime/state/thread-settled";
+import {
   AGENT_ROLE_TITLE_LABEL,
   type AgentRole,
+  type OrchestrationV2ParkedWait,
   type OrchestrationV2PendingBackgroundTask,
   type OrchestrationV2ThreadStanding,
   type ThreadId,
@@ -369,5 +375,289 @@ export function deriveSubagentPanelPresentation(
     defaultOpen,
     open,
     finishedUnfolded,
+  };
+}
+
+export interface SubagentPanelSectionsInput {
+  readonly activeSubagentCount: number;
+  readonly recentFinishedCount: number;
+  readonly settledFinishedCount: number;
+  readonly watchCount: number;
+  readonly parkedCount: number;
+  readonly open: boolean;
+  readonly finishedUnfolded: boolean;
+  readonly finishedDrawerOpen: boolean;
+}
+
+export interface SubagentPanelSections {
+  readonly hasPrimarySubagentRows: boolean;
+  readonly settledOpen: boolean;
+  readonly visibleSubagentRows: number;
+  /** Row count for the top subagent subheading (excludes rows shown under the inline Earlier finished divider). */
+  readonly subagentHeadingCount: number;
+  readonly hasVisibleSubagentSection: boolean;
+  readonly sectioned: boolean;
+  /** True when the subagent section needs its top heading (either 2+ top-level sections or split with Earlier finished). */
+  readonly showSubagentsHeading: boolean;
+  readonly showEarlierToggle: boolean;
+  readonly headerFinishedCount: number;
+  readonly showInlineEarlierDivider: boolean;
+}
+
+export function deriveSubagentPanelSections(
+  input: SubagentPanelSectionsInput,
+): SubagentPanelSections {
+  const primarySubagentRows = input.activeSubagentCount + input.recentFinishedCount;
+  const hasPrimarySubagentRows = primarySubagentRows > 0;
+  const settledOpen =
+    input.settledFinishedCount > 0 && (input.finishedUnfolded || input.finishedDrawerOpen);
+  const visibleSubagentRows = primarySubagentRows + (settledOpen ? input.settledFinishedCount : 0);
+  const hasVisibleSubagentSection = visibleSubagentRows > 0;
+  const sectioned =
+    [hasVisibleSubagentSection, input.watchCount > 0, input.parkedCount > 0].filter(Boolean)
+      .length > 1;
+  const showEarlierToggle = input.open && !input.finishedUnfolded && input.settledFinishedCount > 0;
+  const headerFinishedCount = showEarlierToggle
+    ? input.recentFinishedCount
+    : input.recentFinishedCount + input.settledFinishedCount;
+  const showInlineEarlierDivider =
+    hasPrimarySubagentRows && !input.finishedUnfolded && input.settledFinishedCount > 0;
+  const showSubagentsHeading = sectioned || (showInlineEarlierDivider && settledOpen);
+  const subagentHeadingCount = hasPrimarySubagentRows ? primarySubagentRows : visibleSubagentRows;
+  return {
+    hasPrimarySubagentRows,
+    settledOpen,
+    visibleSubagentRows,
+    subagentHeadingCount,
+    hasVisibleSubagentSection,
+    sectioned,
+    showSubagentsHeading,
+    showEarlierToggle,
+    headerFinishedCount,
+    showInlineEarlierDivider,
+  };
+}
+
+const SLIPJAY_OP_ID_PATTERN = /^op_([0-9a-z]+)_([0-9a-f]{8,})$/i;
+const LONG_OP_ID_PATTERN = /^op_[0-9a-z_-]{14,}$/i;
+const LEADING_LANDING_PREFIX = /^landing\s+/i;
+
+/** Shortens raw SlipJay operation IDs (e.g. op_00mx6eppgt_<hash>) for single-line display. */
+export function compactOperationId(value: string): string {
+  const trimmed = value.trim();
+  const segmented = SLIPJAY_OP_ID_PATTERN.exec(trimmed);
+  if (segmented !== null) {
+    return `op_${segmented[1]}…`;
+  }
+  if (LONG_OP_ID_PATTERN.test(trimmed)) {
+    return `${trimmed.slice(0, 11)}…`;
+  }
+  return trimmed;
+}
+
+const PARKED_WAIT_KIND_LABEL = {
+  Release: msg("Release", { $context: "wait kind label for a production release" }),
+  Time: msg("Time", { $context: "wait kind label for a scheduled timer" }),
+  Thread: msg("Thread", { $context: "wait kind label for a watched thread" }),
+  Forge: msg("Forge", { $context: "wait kind label for a Forge work item" }),
+  Landing: msg("Landing", { $context: "wait kind label for a branch landing" }),
+} satisfies Record<ParkedWaitKindLabel, string>;
+
+const DAY_MS = 24 * 60 * 60 * 1_000;
+
+function formatLocalizedCompactSpan(ms: number, resolve: MessageResolver): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) {
+    return resolve(msg("{count}m", { count: minutes, $context: "minutes, abbreviated" }));
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) {
+    return resolve(msg("{count}h", { count: hours, $context: "hours, abbreviated" }));
+  }
+  return resolve(msg("{count}d", { count: Math.round(hours / 24), $context: "days, abbreviated" }));
+}
+
+function formatLocalizedLongSpan(ms: number, resolve: MessageResolver): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  if (minutes < 60) {
+    return resolve(
+      msg("{count, plural, one {{count} minute} other {{count} minutes}}", { count: minutes }),
+    );
+  }
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) {
+    return resolve(
+      msg("{count, plural, one {{count} hour} other {{count} hours}}", { count: hours }),
+    );
+  }
+  const days = Math.round(hours / 24);
+  return resolve(msg("{count, plural, one {{count} day} other {{count} days}}", { count: days }));
+}
+
+function formatFallbackMoment(iso: string, nowMs: number): string {
+  const atMs = Date.parse(iso);
+  if (Number.isNaN(atMs)) return iso;
+  const time = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
+  const options: Intl.DateTimeFormatOptions =
+    Math.abs(atMs - nowMs) < 6 * DAY_MS
+      ? { weekday: "short", ...time }
+      : { month: "short", day: "numeric", ...time };
+  return new Intl.DateTimeFormat(undefined, options).format(atMs);
+}
+
+export interface ParkedWaitRowPresentation {
+  readonly kind: ParkedWaitKindLabel;
+  readonly kindLabel: string;
+  readonly primary: string;
+  readonly secondary: string | null;
+  readonly timing: ReadonlyArray<string>;
+  readonly tooltipTitle: string;
+  readonly tooltipFacts: ReadonlyArray<string>;
+  readonly tooltipNote: string | null;
+}
+
+export function formatParkedWaitRow(
+  wait: OrchestrationV2ParkedWait,
+  nowMs: number,
+  options: {
+    readonly remoteEnvironmentLabel?: string | null;
+    readonly formatUpcomingTime?: (isoDate: string) => string;
+    readonly resolve?: MessageResolver;
+  } = {},
+): ParkedWaitRowPresentation {
+  const resolve = options.resolve ?? m;
+  const kind = parkedWaitKindLabel(wait);
+  const kindLabel = resolve(PARKED_WAIT_KIND_LABEL[kind]);
+  const remoteLabel = options.remoteEnvironmentLabel ?? null;
+  const formatMoment = (isoDate: string) =>
+    options.formatUpcomingTime?.(isoDate) || formatFallbackMoment(isoDate, nowMs);
+
+  let primary = wait.title;
+  let secondary: string | null = null;
+  let tooltipWait = wait;
+  let landingOperationIdFact: string | null = null;
+
+  switch (wait.target.kind) {
+    case "landing": {
+      const stripped = wait.title.replace(LEADING_LANDING_PREFIX, "").trim();
+      const cleanTitle = stripped || wait.title;
+      const compactTitle = compactOperationId(cleanTitle);
+      const isRawOp = /^op_/i.test(cleanTitle);
+      if (wait.landingStage !== undefined) {
+        primary = isRawOp ? wait.landingStage : compactTitle;
+        secondary = isRawOp ? compactTitle : wait.landingStage;
+      } else {
+        primary = compactTitle;
+      }
+      if (cleanTitle !== wait.title) {
+        tooltipWait = { ...wait, title: cleanTitle };
+      }
+      if (!cleanTitle.includes(wait.target.operationId)) {
+        landingOperationIdFact = wait.target.operationId;
+      }
+      break;
+    }
+    case "production": {
+      secondary = wait.landingStage ?? resolve(msg("Production"));
+      break;
+    }
+    case "time": {
+      break;
+    }
+    case "thread": {
+      secondary =
+        remoteLabel === null
+          ? null
+          : resolve(msg("on {environment}", { environment: remoteLabel }));
+      break;
+    }
+    case "build_item": {
+      secondary =
+        wait.target.until === "unblocked"
+          ? resolve(msg("until unblocked"))
+          : resolve(msg("until landed or accepted"));
+      break;
+    }
+  }
+
+  const startedMs = Date.parse(wait.startedAt);
+  const elapsedSpan = Number.isNaN(startedMs)
+    ? null
+    : formatLocalizedCompactSpan(Math.max(0, nowMs - startedMs), resolve);
+  const timing: Array<string> = [];
+  const tooltipFacts: Array<string> = [];
+
+  if (landingOperationIdFact !== null) {
+    tooltipFacts.push(landingOperationIdFact);
+  }
+  if (remoteLabel !== null) {
+    tooltipFacts.push(resolve(msg("on {environment}", { environment: remoteLabel })));
+  }
+  if (elapsedSpan !== null) {
+    tooltipFacts.push(resolve(msg("Waiting {duration}", { duration: elapsedSpan })));
+  }
+
+  if (wait.target.kind === "time") {
+    const atMs = Date.parse(wait.target.at);
+    const leftMs = Number.isNaN(atMs) ? null : atMs - nowMs;
+    if (leftMs !== null && leftMs <= 0) {
+      const wakingNow = resolve(msg("waking now"));
+      timing.push(wakingNow);
+      tooltipFacts.push(wakingNow);
+    } else {
+      if (leftMs !== null) {
+        const inDuration = resolve(
+          msg("in {duration}", { duration: formatLocalizedCompactSpan(leftMs, resolve) }),
+        );
+        timing.push(inDuration);
+        tooltipFacts.push(inDuration);
+      }
+      const upcoming = options.formatUpcomingTime?.(wait.target.at);
+      if (upcoming) timing.push(upcoming);
+    }
+  } else {
+    if (elapsedSpan !== null) timing.push(elapsedSpan);
+    if (wait.expectedAt !== undefined && !Number.isNaN(startedMs)) {
+      const expectedMs = Date.parse(wait.expectedAt) - startedMs;
+      if (!Number.isNaN(expectedMs)) {
+        tooltipFacts.push(
+          resolve(
+            msg("expected within {duration}", {
+              duration: formatLocalizedLongSpan(Math.max(0, expectedMs), resolve),
+            }),
+          ),
+        );
+      }
+    }
+    if (wait.givesUpAt !== undefined) {
+      const inlineGivesUp = options.formatUpcomingTime?.(wait.givesUpAt);
+      if (inlineGivesUp) {
+        timing.push(resolve(msg("until {time}", { time: inlineGivesUp })));
+      }
+      tooltipFacts.push(resolve(msg("gives up {time}", { time: formatMoment(wait.givesUpAt) })));
+    }
+  }
+
+  const tooltipTitle =
+    wait.target.kind === "time"
+      ? resolve(
+          msg("Wakes {moment} to {title}", {
+            moment: formatMoment(wait.target.at),
+            title: wait.title,
+          }),
+        )
+      : parkedWaitWakesOn(tooltipWait, nowMs, resolve);
+
+  const note = wait.note?.trim() ?? "";
+
+  return {
+    kind,
+    kindLabel,
+    primary,
+    secondary,
+    timing,
+    tooltipTitle,
+    tooltipFacts,
+    tooltipNote: note === "" ? null : note,
   };
 }

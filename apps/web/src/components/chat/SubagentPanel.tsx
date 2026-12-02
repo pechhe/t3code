@@ -41,6 +41,7 @@ import {
 } from "./subagentStatusPresentation";
 import {
   deriveSubagentPanelPresentation,
+  deriveSubagentPanelSections,
   inferSubagentRoleFromTitle,
   initialSubagentPanelFoldState,
   isSubagentRecentTimerVisible,
@@ -644,17 +645,29 @@ export function SubagentPanel(props: {
       }
     />
   );
-  const hasPrimarySubagentRows =
-    quiet.length > 0 || recentCount > 0 || agentWaits.length > 0 || stalledRowless !== null;
-  const settledOpen =
-    settledFinished.length > 0 && (finishedUnfolded || activeFoldState.finishedDrawerOpen);
-  const hasSubagentSection = hasPrimarySubagentRows || settledFinished.length > 0;
-  const sectioned =
-    [hasSubagentSection, watchWaits.length > 0, parkedWaits.length > 0].filter(Boolean).length > 1;
+  const activeSubagentCount = quiet.length + agentWaits.length + (stalledRowless === null ? 0 : 1);
+  const {
+    hasPrimarySubagentRows,
+    settledOpen,
+    subagentHeadingCount,
+    hasVisibleSubagentSection,
+    sectioned,
+    showSubagentsHeading,
+    showEarlierToggle,
+    headerFinishedCount,
+    showInlineEarlierDivider,
+  } = deriveSubagentPanelSections({
+    activeSubagentCount,
+    recentFinishedCount: recentCount,
+    settledFinishedCount: settledFinished.length,
+    watchCount: watchWaits.length,
+    parkedCount: parkedWaits.length,
+    open,
+    finishedUnfolded,
+    finishedDrawerOpen: activeFoldState.finishedDrawerOpen,
+  });
   // Finished and parked rows leave Stop all nothing to stop.
-  const stoppable =
-    quiet.length > 0 || agentWaits.length > 0 || stalledRowless !== null || watchWaits.length > 0;
-  const showEarlierToggle = open && !finishedUnfolded && settledFinished.length > 0;
+  const stoppable = activeSubagentCount > 0 || watchWaits.length > 0;
   const showCollapsedTimestamp = !open && !hasActiveWork && latestCompletedAt !== null;
   return (
     <ComposerBanner.Attachment>
@@ -686,7 +699,7 @@ export function SubagentPanel(props: {
                   <PanelSummary
                     threadRef={threadRef}
                     subagentIds={subagentIds}
-                    finishedCount={finished.length}
+                    finishedCount={headerFinishedCount}
                     recentCount={recentCount}
                     stalledChildId={stalled?.childThreadId ?? null}
                     extraSubagents={agentWaits.length + (stalledRowless === null ? 0 : 1)}
@@ -734,13 +747,13 @@ export function SubagentPanel(props: {
             </div>
           ) : null}
           <Reveal open={open}>
-            {hasSubagentSection ? (
+            {hasVisibleSubagentSection ? (
               <div
                 className={cn("bg-card/90 dark:bg-card/75", header && "border-t border-border/60")}
               >
-                {sectioned ? (
-                  <PanelSubheading count={subagentRows}>
-                    <T>Subagents</T>
+                {showSubagentsHeading ? (
+                  <PanelSubheading count={subagentHeadingCount}>
+                    {hasPrimarySubagentRows ? <T>Subagents</T> : <T>Earlier finished</T>}
                   </PanelSubheading>
                 ) : null}
                 <div className="grid max-h-[min(16rem,38dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
@@ -779,15 +792,15 @@ export function SubagentPanel(props: {
                   )}
                   <Reveal open={settledOpen}>
                     <div>
-                      {!finishedUnfolded && settledFinished.length > 0 ? (
-                        <div className="flex items-center justify-between border-t border-border/55 bg-muted/45 px-3 py-1 text-2xs font-medium text-muted-foreground tabular-nums">
+                      {showInlineEarlierDivider ? (
+                        <div className="flex items-center justify-between border-t border-border/50 bg-muted/35 px-3 py-1 text-2xs font-medium text-muted-foreground/85 tabular-nums">
                           <span>
                             <T>Earlier finished</T>
                           </span>
                           <span>{settledFinished.length}</span>
                         </div>
                       ) : null}
-                      <div className={cn(!finishedUnfolded && "border-t border-border/50")}>
+                      <div className={cn(showInlineEarlierDivider && "border-t border-border/50")}>
                         {settledFinished.map((subagent) =>
                           subagent.childThreadId === null ? null : (
                             <FinishedSubagentRow
@@ -812,7 +825,7 @@ export function SubagentPanel(props: {
               <div
                 className={cn(
                   "bg-card/90 dark:bg-card/75",
-                  (header || hasSubagentSection) && "border-t border-border/60",
+                  (header || hasVisibleSubagentSection) && "border-t border-border/60",
                 )}
               >
                 {sectioned ? (
@@ -829,13 +842,15 @@ export function SubagentPanel(props: {
               <div
                 className={cn(
                   "bg-card/90 dark:bg-card/75",
-                  (header || hasSubagentSection || watchWaits.length > 0) &&
+                  (header || hasVisibleSubagentSection || watchWaits.length > 0) &&
                     "border-t border-border/60",
                 )}
               >
-                <PanelSubheading parked count={parkedWaits.length}>
-                  <T>Waiting</T>
-                </PanelSubheading>
+                {sectioned ? (
+                  <PanelSubheading count={parkedWaits.length}>
+                    <T>Waiting</T>
+                  </PanelSubheading>
+                ) : null}
                 <div className="grid max-h-[min(10rem,25dvh)] grid-cols-[minmax(0,1fr)] overflow-y-auto">
                   {parkedWaits.map((wait) => (
                     <ParkedWaitRow
@@ -854,7 +869,11 @@ export function SubagentPanel(props: {
             <div
               className={cn(
                 "bg-card/90 dark:bg-card/75",
-                (header || hasSubagentSection) && "border-t border-border/60",
+                (header ||
+                  hasVisibleSubagentSection ||
+                  watchWaits.length > 0 ||
+                  parkedWaits.length > 0) &&
+                  "border-t border-border/60",
               )}
             >
               <WaitsOnYouRow threadRef={threadRef} waits={waitsOnYou} />
