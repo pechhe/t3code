@@ -404,6 +404,30 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
+export interface SetAwayOptions {
+  readonly scheduledCycleDate?: string;
+}
+
+const updateAwayState = Effect.fn("ServerSettings.updateAwayState")(function* (
+  current: ServerSettings,
+  away: boolean,
+  options?: SetAwayOptions,
+) {
+  const now = DateTime.formatIso(yield* DateTime.now);
+  return {
+    ...current,
+    away,
+    awayState: {
+      ...current.awayState,
+      ...(!current.away && away ? { turnedOnAt: now } : {}),
+      ...(current.away && !away ? { lastOffAt: now } : {}),
+      ...(options?.scheduledCycleDate === undefined
+        ? {}
+        : { lastScheduledOnDate: options.scheduledCycleDate }),
+    },
+  };
+});
+
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -448,7 +472,10 @@ export class ServerSettingsService extends Context.Service<
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** Away stays out of the settings patch so the reactor's `setAway` is the one way to change it. */
-    readonly setAway: (away: boolean) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly setAway: (
+      away: boolean,
+      options?: SetAwayOptions,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
@@ -556,7 +583,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           sharedProviderSetup: { ...sharedProviderSetupOf(current), shared },
         }),
       ),
-    setAway: (away) => updateTestSettings((current) => Effect.succeed({ ...current, away })),
+    setAway: (away, options) =>
+      updateTestSettings((current) => updateAwayState(current, away, options)),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
@@ -1988,8 +2016,8 @@ const make = Effect.gen(function* () {
           }),
         "received",
       ),
-    setAway: (away) =>
-      updateAndPersistSettings({}, (current) => Effect.succeed({ ...current, away })),
+    setAway: (away, options) =>
+      updateAndPersistSettings({}, (current) => updateAwayState(current, away, options)),
     withSettingsSnapshot,
     get streamChanges() {
       return materializeChanges(Stream.fromPubSub(changesPubSub));

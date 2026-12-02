@@ -722,6 +722,7 @@ export type OrchestrationV2ParkedWait = typeof OrchestrationV2ParkedWait.Type;
 export const OrchestrationV2OwnerWait = Schema.Struct({
   question: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
   startedAt: IsoDateTime,
+  setWhileAway: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2OwnerWait = typeof OrchestrationV2OwnerWait.Type;
 

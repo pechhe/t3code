@@ -17,13 +17,17 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import { forkParked } from "../serverActivation.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
+import type * as PeerEnvironments from "../peers/PeerEnvironments.ts";
+import { ServerSettingsService, type SetAwayOptions } from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { cancelledBeforeStart, neverStarted } from "./RestartBackgroundNote.ts";
@@ -36,23 +40,25 @@ import {
   AWAY_LEAD_ANSWER,
   AWAY_LEAD_CONTINUE_PROMPT,
   hasDoneStatusMarker,
+  hasPausedStatusMarker,
   isCoveredByAway,
   needsOwnerAnswer,
 } from "./arcRun.ts";
 import {
   isServerContinuationRun,
   MAX_CONTINUATION_CHAIN,
-  serverContinuationChainLength,
+  unattendedContinuationChainLength,
   UNATTENDED_CONTINUATION_MESSAGE_PREFIX,
 } from "./serverContinuation.ts";
 
+import { shouldAutoOffOnOwnerMessage, shouldTriggerScheduledAway } from "./awaySchedule.ts";
+
 const SUBAGENT_DONE = new Set(["completed", "failed", "cancelled", "interrupted"]);
 
-/**
- * A sweep only continues runs that ended just now: as the server went down, or as Away went on.
- * An older completed run was already judged, and a skip then (snoozed, watching, away off) stands.
- */
 const SWEEP_WINDOW_MS = 10 * 60 * 1000;
+const PAUSED_WINDOW_MS = 18 * 60 * 60 * 1000;
+
+type SweepWindow = { readonly pausedSince: DateTime.Utc; readonly hotSince?: DateTime.Utc };
 
 // Message-mode questions arrive after the turn ended; the continuation dismisses and answers them.
 function answerableLiveQuestion(request: OrchestrationV2RuntimeRequest) {
@@ -74,7 +80,14 @@ export class UnattendedReactor extends Context.Service<
      */
     readonly sweep: Effect.Effect<void>;
     /** Turning Away on sweeps at once, so threads already waiting on the owner carry on. */
-    readonly setAway: (away: boolean) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly setAway: (
+      away: boolean,
+      options?: SetAwayOptions,
+    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    readonly onOwnerMessage: (
+      peers?: Pick<PeerEnvironments.PeerEnvironments["Service"], "linked" | "callTool">,
+      now?: DateTime.Utc,
+    ) => Effect.Effect<void>;
   }
 >()("t3/orchestration-v2/UnattendedReactor") {}
 
@@ -85,6 +98,8 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettingsService;
   // Read on every event, so it is kept here rather than fetched from settings each time.
   const away = yield* Ref.make(false);
+  const snoozeChanged = yield* Queue.sliding<void>(1);
+  const awayWrites = yield* Semaphore.make(1);
   const covered = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
     return (yield* Ref.get(away)) && isCoveredByAway(thread, yield* DateTime.now);
   });
@@ -112,7 +127,11 @@ const make = Effect.gen(function* () {
     if (run !== undefined ? run.state !== "active" : yield* reportsToParentRun(records.thread)) {
       return;
     }
-    if (run === undefined && !(yield* covered(records.thread))) return;
+    if (
+      run === undefined &&
+      (records.thread.ownerWait?.setWhileAway === true || !(yield* covered(records.thread)))
+    )
+      return;
     const answer =
       run !== undefined
         ? ARC_RUN_ANSWER
@@ -133,7 +152,11 @@ const make = Effect.gen(function* () {
     });
   });
 
-  const continueAfter = Effect.fnUntraced(function* (threadId: ThreadId, sourceRunId: RunId) {
+  const continueAfter = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    sourceRunId: RunId,
+    window?: SweepWindow,
+  ) {
     const messageId = MessageId.make(`${UNATTENDED_CONTINUATION_MESSAGE_PREFIX}${sourceRunId}`);
     const records = yield* projections.getThreadRecords(
       threadId,
@@ -170,7 +193,7 @@ const make = Effect.gen(function* () {
     // thread themselves; a nudge then only makes the agent poll them.
     if (
       (thread.parkedWaits?.length ?? 0) > 0 ||
-      thread.ownerWait !== undefined ||
+      thread.ownerWait?.setWhileAway === true ||
       records.subagents.some(
         (task) => task.origin === "app_owned" && !SUBAGENT_DONE.has(task.status),
       ) ||
@@ -192,18 +215,32 @@ const make = Effect.gen(function* () {
         request.responseCapability.type === "message",
     );
 
-    // A non-run thread that explicitly ended with `🟢 Status: Done` (and has no pending
-    // questions) is finished: never burn a wasted turn nudging it.
     if (pendingQuestions.length === 0) {
+      const ended = source.completedAt;
+      const inPausedWindow =
+        window === undefined || (ended !== null && !DateTime.isLessThan(ended, window.pausedSince));
+      const inHotWindow =
+        window === undefined ||
+        (window.hotSince !== undefined &&
+          ended !== null &&
+          !DateTime.isLessThan(ended, window.hotSince));
+      if (!inPausedWindow && !inHotWindow) return;
       const { messages: sourceMessages } = yield* projections.getThreadRecords(
         threadId,
         ["messages"],
         { messageRoles: ["assistant"], messageRunIds: [sourceRunId] },
       );
-      if (sourceMessages.some((message) => hasDoneStatusMarker(message.text))) return;
+      const paused =
+        thread.ownerWait !== undefined || hasPausedStatusMarker(sourceMessages.at(-1)?.text);
+      if (
+        paused
+          ? !inPausedWindow
+          : !inHotWindow || sourceMessages.some((message) => hasDoneStatusMarker(message.text))
+      )
+        return;
     }
 
-    if (serverContinuationChainLength(runs, source) >= MAX_CONTINUATION_CHAIN) {
+    if (unattendedContinuationChainLength(runs, source) >= MAX_CONTINUATION_CHAIN) {
       yield* Effect.logInfo("Not continuing an away thread nudged too many times in a row", {
         threadId,
         sourceRunId,
@@ -240,7 +277,25 @@ const make = Effect.gen(function* () {
     const awayAnswer = thread.agentTask !== undefined ? AWAY_LEAD_ANSWER : AWAY_ANSWER;
     const awayContinue =
       thread.agentTask !== undefined ? AWAY_LEAD_CONTINUE_PROMPT : AWAY_CONTINUE_PROMPT;
-    const text = answerableQuestions.length > 0 ? `${awayAnswer}\n\n${awayContinue}` : awayContinue;
+    const beforeAwayQuestion = thread.ownerWait?.question;
+    if (beforeAwayQuestion !== undefined) {
+      yield* engine.dispatch({
+        type: "thread.thread-watch",
+        commandId: CommandId.make(`server:unattended-clear-owner-wait:${sourceRunId}`),
+        threadId,
+        watching: false,
+        target: { kind: "owner" },
+      });
+    }
+    const text = [
+      ...(answerableQuestions.length > 0 ? [awayAnswer] : []),
+      awayContinue,
+      ...(beforeAwayQuestion === undefined
+        ? []
+        : [
+            `Before Away turned on, you asked the owner: “${beforeAwayQuestion}”. Decide it if reversible and log any consequential decision. If it is a hard-stop boundary, park again with watch({ kind: "owner" }).`,
+          ]),
+    ].join("\n\n");
     yield* engine.dispatch({
       type: "message.dispatch",
       commandId: CommandId.make(`server:unattended-continuation:${sourceRunId}`),
@@ -271,6 +326,9 @@ const make = Effect.gen(function* () {
   // Untraced: it runs once per domain event, so a span per event would swamp traces.
   const handle: UnattendedReactor["Service"]["handle"] = Effect.fnUntraced(
     function* (event) {
+      if (event.type === "thread.metadata-updated" && (yield* Ref.get(away))) {
+        yield* Queue.offer(snoozeChanged, undefined);
+      }
       if (event.type === "runtime-request.updated" && answerableLiveQuestion(event.payload)) {
         return yield* answerQuestion(event.threadId, event.payload.id);
       }
@@ -292,18 +350,77 @@ const make = Effect.gen(function* () {
       ),
   );
 
+  const sweepWindow = Effect.fn("UnattendedReactor.sweepWindow")(function* (
+    now: DateTime.Utc,
+    includeHot: boolean,
+  ) {
+    const floor = DateTime.subtract(now, { milliseconds: PAUSED_WINDOW_MS });
+    const { awayState } = yield* settings.getSettings;
+    const lastOff = awayState.lastOffAt === null ? floor : DateTime.makeUnsafe(awayState.lastOffAt);
+    return {
+      pausedSince: DateTime.isGreaterThan(lastOff, floor) ? lastOff : floor,
+      ...(includeHot
+        ? { hotSince: DateTime.subtract(now, { milliseconds: SWEEP_WINDOW_MS }) }
+        : {}),
+    };
+  });
+
+  const sweepThread = Effect.fn("UnattendedReactor.sweepThread")(
+    function* (threadId: ThreadId, window: SweepWindow) {
+      const { thread, runs, runtimeRequests } = yield* projections.getThreadRecords(threadId, [
+        "runs",
+        "runtimeRequests",
+      ]);
+      if (thread.ownerWait?.setWhileAway === true || !(yield* covered(thread))) return;
+      for (const request of runtimeRequests) {
+        if (answerableLiveQuestion(request)) yield* answerQuestion(threadId, request.id);
+      }
+      const latest = runs.reduce<OrchestrationV2Run | undefined>(
+        (last, run) =>
+          !neverStarted(run) && (last === undefined || runRanAfter(run, last)) ? run : last,
+        undefined,
+      );
+      if (latest?.status === "completed") yield* continueAfter(threadId, latest.id, window);
+    },
+    (effect, threadId) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("away sweep thread failed", { threadId, cause }),
+        ),
+      ),
+  );
+
+  const eligible = sql`
+    deleted_at IS NULL AND archived_at IS NULL
+    AND COALESCE(json_extract(payload_json, '$.awayOptOut'), 0) != 1
+    AND COALESCE(json_extract(payload_json, '$.settledOverride'), '') != 'settled'
+    AND COALESCE(json_extract(payload_json, '$.ownerWait.setWhileAway'), 0) != 1
+    AND (
+      (json_extract(payload_json, '$.lineage.parentThreadId') IS NULL
+        AND json_extract(payload_json, '$.agentTask') IS NULL)
+      OR json_extract(payload_json, '$.agentTask.role') = 'lead'
+    )
+  `;
+
   const sweep: UnattendedReactor["Service"]["sweep"] = Effect.gen(function* () {
     if (!(yield* Ref.get(away))) return;
-    const since = DateTime.subtract(yield* DateTime.now, { milliseconds: SWEEP_WINDOW_MS });
+    const now = yield* DateTime.now;
+    const window = yield* sweepWindow(now, true);
+    // Unstructured completions can still be hot after a very recent manual off/on.
+    const since =
+      window.hotSince !== undefined && DateTime.isLessThan(window.hotSince, window.pausedSince)
+        ? window.hotSince
+        : window.pausedSince;
     const rows = yield* sql<{ thread_id: string }>`
       SELECT thread_id FROM orchestration_v2_projection_threads AS thread
-      WHERE deleted_at IS NULL AND archived_at IS NULL
+      WHERE ${eligible}
       AND (
-        json_extract(payload_json, '$.lineage.parentThreadId') IS NULL
-        OR json_extract(payload_json, '$.agentTask.role') = 'lead'
+        json_extract(thread.payload_json, '$.snoozedUntil') IS NULL
+        OR json_extract(thread.payload_json, '$.snoozedUntil') <= ${DateTime.formatIso(now)}
       )
       AND (
-        EXISTS (
+        json_extract(thread.payload_json, '$.ownerWait') IS NOT NULL
+        OR EXISTS (
           SELECT 1 FROM orchestration_v2_projection_runtime_requests AS request
           WHERE request.thread_id = thread.thread_id
           AND request.status = 'pending' AND request.kind = 'user_input'
@@ -314,45 +431,146 @@ const make = Effect.gen(function* () {
           AND run.status = 'completed' AND run.completed_at >= ${DateTime.formatIso(since)}
         )
       )`;
-    for (const row of rows) {
-      const threadId = ThreadId.make(row.thread_id);
-      const { runs, runtimeRequests } = yield* projections.getThreadRecords(threadId, [
-        "runs",
-        "runtimeRequests",
-      ]);
-      for (const request of runtimeRequests) {
-        if (answerableLiveQuestion(request)) yield* answerQuestion(threadId, request.id);
-      }
-      const latest = runs.reduce<OrchestrationV2Run | undefined>(
-        (last, run) =>
-          !neverStarted(run) && (last === undefined || runRanAfter(run, last)) ? run : last,
-        undefined,
-      );
-      // The continuation carries the away answer to a question asked after the turn ended.
-      const waitingOnMessage = runtimeRequests.some(
-        (request) =>
-          request.kind === "user_input" &&
-          request.status === "pending" &&
-          request.responseCapability.type === "message",
-      );
-      if (
-        latest?.status === "completed" &&
-        latest.completedAt != null &&
-        (waitingOnMessage || !DateTime.isLessThan(latest.completedAt, since))
-      )
-        yield* continueAfter(threadId, latest.id);
-    }
+    for (const row of rows) yield* sweepThread(ThreadId.make(row.thread_id), window);
   }).pipe(Effect.catchCause((cause) => Effect.logWarning("away sweep failed", { cause })));
 
+  const snoozeExpiry = sql`json_extract(payload_json, '$.snoozedUntil')`;
+  const wakeSnoozes = Effect.fn("UnattendedReactor.wakeSnoozes")(function* () {
+    let checkedThrough: string | undefined;
+    while (true) {
+      if (!(yield* Ref.get(away))) {
+        checkedThrough = undefined;
+        yield* Queue.take(snoozeChanged);
+        continue;
+      }
+      const now = yield* DateTime.now;
+      const nowIso = DateTime.formatIso(now);
+      if (checkedThrough !== undefined && checkedThrough < nowIso) {
+        const due = yield* sql<{ thread_id: string }>`
+          SELECT thread_id FROM orchestration_v2_projection_threads
+          WHERE ${eligible} AND ${snoozeExpiry} > ${checkedThrough} AND ${snoozeExpiry} <= ${nowIso}`;
+        if (due.length > 0) {
+          const window = yield* sweepWindow(now, false);
+          for (const row of due) yield* sweepThread(ThreadId.make(row.thread_id), window);
+        }
+      }
+      checkedThrough = nowIso;
+      const [next] = yield* sql<{ expiry: string | null }>`
+        SELECT MIN(${snoozeExpiry}) AS expiry FROM orchestration_v2_projection_threads
+        WHERE ${eligible} AND ${snoozeExpiry} > ${nowIso}`;
+      if (next?.expiry == null) {
+        yield* Queue.take(snoozeChanged);
+      } else {
+        const remaining =
+          DateTime.toEpochMillis(DateTime.makeUnsafe(next.expiry)) -
+          DateTime.toEpochMillis(yield* DateTime.now);
+        yield* Queue.take(snoozeChanged).pipe(
+          Effect.timeoutOrElse({ duration: Math.max(0, remaining), orElse: () => Effect.void }),
+        );
+      }
+    }
+  });
+
+  const persistAway = Effect.fn("UnattendedReactor.persistAway")(function* (
+    next: boolean,
+    options?: SetAwayOptions,
+  ) {
+    const updated = yield* settings.setAway(next, options);
+    yield* Ref.set(away, updated.away);
+    yield* Queue.offer(snoozeChanged, undefined);
+    return updated;
+  });
+
   const setAway: UnattendedReactor["Service"]["setAway"] = Effect.fn("UnattendedReactor.setAway")(
-    function* (next) {
-      const before = (yield* settings.getSettings).away;
-      const updated = yield* settings.setAway(next);
-      yield* Ref.set(away, updated.away);
+    function* (next, options) {
+      const { before, updated } = yield* awayWrites.withPermits(1)(
+        Effect.gen(function* () {
+          const before = (yield* settings.getSettings).away;
+          const updated = yield* persistAway(next, options);
+          return { before, updated };
+        }),
+      );
       if (!before && updated.away) yield* sweep;
       return updated;
     },
   );
+
+  const checkSchedule = awayWrites
+    .withPermits(1)(
+      Effect.gen(function* () {
+        const current = yield* settings.getSettings;
+        const decision = shouldTriggerScheduledAway(
+          current.awaySchedule,
+          current.awayState,
+          current.away,
+          yield* DateTime.now,
+        );
+        if (!decision.trigger) return false;
+        yield* persistAway(true, { scheduledCycleDate: decision.cycleDate });
+        return true;
+      }),
+    )
+    .pipe(
+      Effect.flatMap((turnedOn) => (turnedOn ? sweep : Effect.void)),
+      Effect.catchCause((cause) => Effect.logWarning("scheduled Away check failed", { cause })),
+    );
+
+  const onOwnerMessage: UnattendedReactor["Service"]["onOwnerMessage"] = Effect.fn(
+    "UnattendedReactor.onOwnerMessage",
+  )(function* (peers, now) {
+    const turnedOff = yield* awayWrites
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* settings.getSettings;
+          if (
+            !shouldAutoOffOnOwnerMessage(
+              current.awaySchedule,
+              current.awayState,
+              current.away,
+              now ?? (yield* DateTime.now),
+            )
+          )
+            return false;
+          yield* persistAway(false);
+          return true;
+        }),
+      )
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("Away auto-off failed", { cause }).pipe(Effect.as(false)),
+        ),
+      );
+    if (!turnedOff || peers === undefined) return;
+    yield* peers.linked.pipe(
+      Effect.flatMap((linked) =>
+        Effect.forEach(
+          linked,
+          ({ environmentId }) =>
+            peers
+              .callTool({
+                environmentId,
+                name: "t3_environment_set_away",
+                arguments: { away: false },
+              })
+              .pipe(
+                Effect.tap((result) =>
+                  result.isError
+                    ? Effect.logWarning("Peer refused Away auto-off", { environmentId })
+                    : Effect.void,
+                ),
+                Effect.catch((cause) =>
+                  Effect.logWarning("Peer Away auto-off failed", { environmentId, cause }),
+                ),
+              ),
+          { concurrency: 4, discard: true },
+        ),
+      ),
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not list peers for Away auto-off", { cause }),
+      ),
+      Effect.forkDetach,
+    );
+  });
 
   const start: UnattendedReactor["Service"]["start"] = () =>
     forkParked(
@@ -364,7 +582,19 @@ const make = Effect.gen(function* () {
           [
             sweep,
             Stream.runForEach(engine.streamDomainEvents, handle),
-            Stream.runForEach(changes, (next) => Ref.set(away, next.away)),
+            Stream.runForEach(changes, () =>
+              Effect.gen(function* () {
+                const current = (yield* settings.getSettings).away;
+                if (current === (yield* Ref.get(away))) return;
+                yield* Ref.set(away, current);
+                yield* Queue.offer(snoozeChanged, undefined);
+              }),
+            ),
+            Effect.repeat(checkSchedule, Schedule.spaced("60 seconds")),
+            wakeSnoozes().pipe(
+              Effect.catch((cause) => Effect.logWarning("away snooze timer failed", { cause })),
+              Effect.repeat(Schedule.spaced("60 seconds")),
+            ),
           ],
           { concurrency: "unbounded", discard: true },
         );
@@ -376,7 +606,7 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  return { start, handle, sweep, setAway } satisfies UnattendedReactor["Service"];
+  return { start, handle, sweep, setAway, onOwnerMessage } satisfies UnattendedReactor["Service"];
 });
 
 export const layer = Layer.effect(UnattendedReactor, make);

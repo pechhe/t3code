@@ -132,6 +132,7 @@ import { useSearchableSetting } from "./settingsSearch";
 import { nativeLanguageName, SYSTEM_LANGUAGE } from "@t3tools/client-runtime/locales";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { BackgroundActivitySettingsRow } from "./BackgroundActivitySettings";
+import { AwayScheduleSettings } from "./AwayScheduleSettings";
 import { BlackholeSettings } from "./BlackholeSettings";
 import { AdvancedSettings } from "./AdvancedSettings";
 import { PullRequestLinksOpenInAppSetting } from "./IntegrationsSettings";
@@ -2109,6 +2110,8 @@ export function ThreadsSettingsPanel() {
           <SnoozePresetsRow />
         </SettingsSection>
       ) : null}
+
+      {hasServerTargets && !isProjectScope ? <AwayScheduleSettings /> : null}
 
       <SettingsSection id="usage-limits" title={gt("Usage limits")}>
         <SettingsRow

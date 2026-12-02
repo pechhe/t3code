@@ -43,6 +43,33 @@ export const DELEGATION_SETTINGS_SEARCH_ITEMS = [
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
+export const AWAY_SCHEDULE_SETTINGS_SEARCH_ITEMS = [
+  {
+    id: "scheduled-away",
+    title: msg("Scheduled Away"),
+    to: "/settings/threads",
+    searchTerms: [msg("away schedule nightly overnight automatic unattended turn on")],
+  },
+  {
+    id: "scheduled-away-start",
+    title: msg("Away start time"),
+    to: "/settings/threads",
+    searchTerms: [msg("away schedule start night begin time")],
+  },
+  {
+    id: "scheduled-away-auto-off",
+    title: msg("Away morning auto-off"),
+    to: "/settings/threads",
+    searchTerms: [msg("away schedule cutoff morning turn off first message wake")],
+  },
+  {
+    id: "scheduled-away-timezone",
+    title: msg("Away timezone"),
+    to: "/settings/threads",
+    searchTerms: [msg("away schedule iana time zone local")],
+  },
+] as const satisfies ReadonlyArray<SettingsSearchItem>;
+
 export const APPEARANCE_FEEL_SETTINGS_SEARCH_ITEMS = [
   {
     id: "interface-sounds",

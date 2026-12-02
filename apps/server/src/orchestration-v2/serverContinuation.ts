@@ -25,25 +25,39 @@ export function isServerContinuationRun(
   );
 }
 
-/**
- * Restart and unattended continuations share one count, so the two together cannot keep a
- * thread going longer than either alone.
- */
+function runsThrough(runs: ReadonlyArray<OrchestrationV2Run>, source: OrchestrationV2Run) {
+  return (
+    runs
+      // A continuation cut before it started consumed no turn, so it cannot be part of a restart loop.
+      .filter(
+        (run) =>
+          run.startedAt !== null &&
+          (run.id === source.id || (!neverStarted(run) && !runRanAfter(run, source))),
+      )
+      .toSorted((a, b) => (runRanAfter(a, b) ? -1 : 1))
+  );
+}
+
 export function serverContinuationChainLength(
   runs: ReadonlyArray<OrchestrationV2Run>,
   source: OrchestrationV2Run,
 ): number {
-  const ran = runs
-    // A continuation cut before it started consumed no turn, so it cannot be part of a restart loop.
-    .filter(
-      (run) =>
-        run.startedAt !== null &&
-        (run.id === source.id || (!neverStarted(run) && !runRanAfter(run, source))),
-    )
-    .toSorted((a, b) => (runRanAfter(a, b) ? -1 : 1));
   let length = 0;
-  for (const run of ran) {
+  for (const run of runsThrough(runs, source)) {
     if (!isServerContinuationRun(run)) break;
+    length += 1;
+  }
+  return length;
+}
+
+export function unattendedContinuationChainLength(
+  runs: ReadonlyArray<OrchestrationV2Run>,
+  source: OrchestrationV2Run,
+): number {
+  let length = 0;
+  for (const run of runsThrough(runs, source)) {
+    if (run.restartContinuationOfRunId !== undefined) continue;
+    if (!run.userMessageId.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX)) break;
     length += 1;
   }
   return length;

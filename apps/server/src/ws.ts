@@ -168,6 +168,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as UnattendedReactor from "./orchestration-v2/UnattendedReactor.ts";
+import { isSlashCommandMessage } from "./orchestration-v2/ContextHandoffDelivery.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -1571,6 +1572,12 @@ export const layerWsRpc = (
         settings: Parameters<typeof ServerSettings.settingsForClient>[0],
       ) => ServerSettings.settingsForClient(settings, { liveResponseStreaming, ...settingsClient });
       const currentSessionId = currentSession.sessionId;
+      const awayReactor = yield* UnattendedReactor.UnattendedReactor;
+      const awayPeers = yield* PeerEnvironments.PeerEnvironments;
+      const onOwnerMessage = (text: string) =>
+        isSlashCommandMessage({ role: "user", text })
+          ? Effect.void
+          : awayReactor.onOwnerMessage(awayPeers);
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -2155,6 +2162,13 @@ export const layerWsRpc = (
                       return yield* threadProjectMove.move(command);
                     if (command.type === "thread.project.move.undo")
                       return yield* threadProjectMove.undo(command);
+                    if (
+                      command.type === "message.dispatch" &&
+                      command.createdBy === "user" &&
+                      (command.creationSource === "web" || command.creationSource === "mobile") &&
+                      command.guestMessageId === undefined
+                    )
+                      yield* onOwnerMessage(command.text);
                     return yield* (
                       command.type === "prepared-run.retry"
                         ? threadLaunch.retryPreparation(command)
@@ -2313,7 +2327,14 @@ export const layerWsRpc = (
                     })
                     .pipe(
                       Effect.andThen(
-                        ThreadMessageIntake.launchThread(clientThreadLaunchInput(input)),
+                        (input.initialMessage === undefined
+                          ? Effect.void
+                          : onOwnerMessage(input.initialMessage.text)
+                        ).pipe(
+                          Effect.andThen(
+                            ThreadMessageIntake.launchThread(clientThreadLaunchInput(input)),
+                          ),
+                        ),
                       ),
                       Effect.provide(intakeContext),
                     ),

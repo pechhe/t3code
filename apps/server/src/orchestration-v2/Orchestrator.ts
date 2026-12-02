@@ -4706,7 +4706,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       return yield* emitThread({
         ...thread,
-        ownerWait: { question: target.question, startedAt: DateTime.formatIso(now) },
+        ownerWait: {
+          question: target.question,
+          startedAt: DateTime.formatIso(now),
+          setWhileAway: yield* serverSettings.getSettings.pipe(
+            Effect.map((settings) => settings.away),
+            Effect.orElseSucceed(() => false),
+          ),
+        },
       });
     }
     const cancelQueuedWakes = (runs: ReadonlyArray<{ readonly id: RunId }>) =>

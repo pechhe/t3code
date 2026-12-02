@@ -128,6 +128,12 @@ export function withoutThreadRun(thread: OrchestrationV2AppThread): Orchestratio
 export const hasDoneStatusMarker = (text: string | undefined): boolean =>
   text !== undefined && DONE_STATUS_LINE.test(text);
 
+const PAUSED_STATUS_LINE =
+  /(?:^|\r?\n)[ \t]*(?:🟡[ \t]*Status:[ \t]*Checkpoint|🔴[ \t]*Status:[ \t]*Waiting on you)\b/;
+
+export const hasPausedStatusMarker = (text: string | undefined): boolean =>
+  text !== undefined && PAUSED_STATUS_LINE.test(text);
+
 /** Away covers every top-level thread and standalone Spec lead (not read-only or writing helpers). */
 const isAwayEligibleThread = (thread: {
   readonly lineage: Pick<OrchestrationV2AppThread["lineage"], "parentThreadId">;

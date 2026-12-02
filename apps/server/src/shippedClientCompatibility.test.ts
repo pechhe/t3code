@@ -8,6 +8,7 @@ import {
   NodeId,
   OrchestrationV2DelegatedCompletionTaskDeliveryState,
   OrchestrationV2Notification,
+  OrchestrationV2OwnerWait,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
   type OrchestrationV2ThreadArcRun,
@@ -102,12 +103,33 @@ function violations(value: unknown, schema: JsonSchema, at: string): ReadonlyArr
 }
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
+const decodeSettings = Schema.decodeEffect(ServerSettings);
+const encodeOwnerWait = Schema.encodeSync(OrchestrationV2OwnerWait);
+const decodeOwnerWait = Schema.decodeSync(OrchestrationV2OwnerWait);
+const decodeShippedOwnerWait = Schema.decodeSync(
+  Schema.Struct({
+    question: OrchestrationV2OwnerWait.fields.question,
+    startedAt: OrchestrationV2OwnerWait.fields.startedAt,
+  }),
+);
 const encodeExperiment = Schema.encodeSync(Experiment);
 const encodeAssignment = Schema.encodeSync(ExperimentAssignment);
 const decodeAssignment = Schema.decodeUnknownSync(ExperimentAssignment);
 
 const forkSettings = {
   ...DEFAULT_SERVER_SETTINGS,
+  away: true,
+  awaySchedule: {
+    enabled: true,
+    startTime: "23:00",
+    autoOffAfterTime: "05:00",
+    timezone: "Europe/London",
+  },
+  awayState: {
+    turnedOnAt: "2026-12-01T23:00:00Z",
+    lastOffAt: "2026-12-01T08:00:00Z",
+    lastScheduledOnDate: "2026-12-01",
+  },
   responseStreamingMode: "live" as const,
   pooledModelKeys: ["claude-opus-5-5"],
   favorites: [
@@ -148,8 +170,18 @@ it.effect(
         settingsForClient(forkSettings, { liveResponseStreaming: false }),
       );
       assert.deepEqual(violations(sent, shipped, "settings"), []);
+      const decoded = yield* decodeSettings(sent);
+      assert.deepEqual(decoded.awaySchedule, forkSettings.awaySchedule);
+      assert.deepEqual(decoded.awayState, forkSettings.awayState);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it("shipped clients ignore the optional Away marker on an owner wait", () => {
+  const oldWait = { question: "May I publish?", startedAt: "2026-12-02T03:00:00Z" };
+  const sent = encodeOwnerWait({ ...oldWait, setWhileAway: true });
+  assert.deepEqual(decodeShippedOwnerWait(sent), oldWait);
+  assert.deepEqual(decodeOwnerWait(oldWait), oldWait);
+});
 
 it("a client that predates endedThreadWatches still decodes a thread shell that carries it", () => {
   const { id, title, parkedWaits } = OrchestrationV2ThreadShell.fields;

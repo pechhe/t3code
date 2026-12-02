@@ -1579,9 +1579,34 @@ export const UsageSlotBudgetWrite = Schema.Struct({
   }),
 );
 
+const AwayClockTime = Schema.String.check(Schema.isPattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/));
+
+export const AwaySchedule = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  startTime: AwayClockTime.pipe(Schema.withDecodingDefault(Effect.succeed("00:00"))),
+  autoOffAfterTime: AwayClockTime.pipe(Schema.withDecodingDefault(Effect.succeed("05:00"))),
+  timezone: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+export type AwaySchedule = typeof AwaySchedule.Type;
+
+export const AwayState = Schema.Struct({
+  turnedOnAt: Schema.NullOr(IsoDateTime).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  lastOffAt: Schema.NullOr(IsoDateTime).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
+  lastScheduledOnDate: Schema.NullOr(Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+});
+export type AwayState = typeof AwayState.Type;
+
 export const ServerSettings = Schema.Struct({
   /** Away: every covered thread here keeps working without the owner. Set only through `server.setAway`. */
   away: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  awaySchedule: AwaySchedule.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(AwaySchedule)({}))),
+  ),
+  awayState: AwayState.pipe(
+    Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(AwayState)({}))),
+  ),
   delegation: DelegationRuntimeSettings.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(DelegationRuntimeSettings)({}))),
   ),
@@ -2110,6 +2135,14 @@ const ModelSelectionPatch = Schema.Struct({
 });
 
 export const ServerSettingsPatch = Schema.Struct({
+  awaySchedule: Schema.optionalKey(
+    Schema.Struct({
+      enabled: Schema.optionalKey(Schema.Boolean),
+      startTime: Schema.optionalKey(AwayClockTime),
+      autoOffAfterTime: Schema.optionalKey(AwayClockTime),
+      timezone: Schema.optionalKey(Schema.String),
+    }),
+  ),
   delegation: Schema.optionalKey(DelegationRuntimeSettingsPatch),
   setModelFavorites: Schema.optionalKey(
     Schema.Array(Schema.Struct({ ...ModelFavorite.fields, favorite: Schema.Boolean })),
