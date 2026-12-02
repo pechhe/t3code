@@ -13,6 +13,7 @@ import {
   AuthSourceControlWriteScope,
   EnvironmentAuthorizationError,
   EnvironmentId,
+  type RunId,
   type ScopedThreadRef,
   ThreadId,
   sessionGrantsScope,
@@ -354,6 +355,10 @@ export function useThreadActions() {
   const setThreadAutoSettleMutation = useOrchestrationCommand(threadEnvironment.setAutoSettle, {
     reportFailure: false,
   });
+  const dismissInferredAttentionMutation = useOrchestrationCommand(
+    threadEnvironment.dismissInferredAttention,
+    { reportFailure: false },
+  );
   const reorderPinnedThreadMutation = useOrchestrationCommand(threadEnvironment.reorderPin, {
     reportFailure: false,
   });
@@ -843,6 +848,12 @@ export function useThreadActions() {
     });
   };
 
+  const dismissInferredAttention = async (target: ScopedThreadRef, runId: RunId) =>
+    dismissInferredAttentionMutation({
+      environmentId: target.environmentId,
+      input: { threadId: target.threadId, runId },
+    });
+
   const setThreadAutoSettle = async (target: ScopedThreadRef, enabled: boolean) => {
     if (!readEnvironmentSupportsAutoSettleOptOut(target.environmentId)) {
       return AsyncResult.failure(
@@ -1168,6 +1179,7 @@ export function useThreadActions() {
     reorderActiveThread,
     markThreadUnread,
     markThreadRead,
+    dismissInferredAttention,
     setThreadAutoSettle,
     turnThreadIntoProject: (target: ScopedThreadRef) =>
       createProjectFromThread({

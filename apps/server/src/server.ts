@@ -31,6 +31,7 @@ import * as UnattendedReactor from "./orchestration-v2/UnattendedReactor.ts";
 import * as ReviewerWrapUpReactor from "./orchestration-v2/ReviewerWrapUpReactor.ts";
 import * as ArcRunReactor from "./orchestration-v2/ArcRunReactor.ts";
 import * as ForgeWatchReactor from "./orchestration-v2/ForgeWatchReactor.ts";
+import * as InferredAttentionReactor from "./orchestration-v2/InferredAttentionReactor.ts";
 import * as StalledChildReactor from "./orchestration-v2/StalledChildReactor.ts";
 import * as LandingWatchReactor from "./orchestration-v2/LandingWatchReactor.ts";
 import * as ThreadWatchReactor from "./orchestration-v2/ThreadWatchReactor.ts";
@@ -912,6 +913,11 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* ThreadWatchReactor.ThreadWatchReactor).start();
     }),
   ).pipe(Layer.provide(ThreadWatchReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* (yield* InferredAttentionReactor.InferredAttentionReactor).start();
+    }),
+  ).pipe(Layer.provide(InferredAttentionReactor.layer), Layer.provide(ProjectionStoreV2.layer)),
   Layer.effectDiscard(
     Effect.gen(function* () {
       yield* (yield* RepositoryChipSync.RepositoryChipSync).start();

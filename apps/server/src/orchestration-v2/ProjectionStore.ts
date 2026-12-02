@@ -259,7 +259,7 @@ export type ProjectionSettlementCandidate = Pick<
   | "parkedWaits"
   | "ownerWait"
 > &
-  Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt"> & {
+  Pick<OrchestrationV2AppThread, "lastSnoozeWakeAt" | "inferredOwnerAttention"> & {
     /** Latest user or MCP agent message; automatic server and provider wakes are excluded. */
     readonly latestResumingMessageAt: DateTime.Utc | null;
   };
@@ -2150,6 +2150,8 @@ export function threadShellFromProjection(
     latestRunFailedAt: latestRunFailedAt == null ? null : DateTime.formatIso(latestRunFailedAt),
     parkedWaitGaveUp: projection.thread.parkedWaitGaveUp,
     ownerWait: projection.thread.ownerWait,
+    inferredOwnerAttention: projection.thread.inferredOwnerAttention,
+    latestRunId: latestRun?.id ?? null,
     stalled: projection.thread.stalled,
     undeliveredDelegatedResult: hasUndeliveredDelegatedResult(projection.subagents ?? []),
     descendantApprovalPending: options.descendantApprovalPending === true,
@@ -2548,6 +2550,8 @@ function shellStateStanding(state: ShellThreadState) {
     latestRunFailedAt: state.latestRunFailedAt,
     parkedWaitGaveUp: state.thread.parkedWaitGaveUp,
     ownerWait: state.thread.ownerWait,
+    inferredOwnerAttention: state.thread.inferredOwnerAttention,
+    latestRunId: state.latestRunId,
     stalled: state.thread.stalled,
     undeliveredDelegatedResult: state.hasUndeliveredDelegatedResult,
     descendantApprovalPending: state.hasDescendantApproval,

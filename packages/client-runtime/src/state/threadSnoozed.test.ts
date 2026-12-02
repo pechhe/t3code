@@ -226,6 +226,30 @@ describe("effectiveSnoozed", () => {
     ).toBe(true);
   });
 
+  it("wakes on inferred owner attention raised after the snooze, and stays snoozed on an older one", () => {
+    const older: ThreadSnoozeShell = {
+      ...makeShell({ snoozedUntil: FUTURE_WAKE }),
+      standing: {
+        state: "needs_you",
+        reason: "inferred",
+        inferredAt: SNOOZED_AT,
+      },
+    };
+    expect(effectiveSnoozed(older, { now: NOW })).toBe(true);
+    expect(threadWokeAt(older, { now: NOW })).toBe(null);
+
+    const fresher: ThreadSnoozeShell = {
+      ...makeShell({ snoozedUntil: FUTURE_WAKE }),
+      standing: {
+        state: "needs_you",
+        reason: "inferred",
+        inferredAt: "2026-04-10T10:15:00.000Z",
+      },
+    };
+    expect(effectiveSnoozed(fresher, { now: NOW })).toBe(false);
+    expect(threadWokeAt(fresher, { now: NOW })).toBe("2026-04-10T10:15:00.000Z");
+  });
+
   it("stays snoozed when a run requested after the snooze completes", () => {
     const shell = {
       ...makeShell({ snoozedUntil: FUTURE_WAKE }),

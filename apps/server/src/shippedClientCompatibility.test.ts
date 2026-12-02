@@ -584,12 +584,24 @@ it("a shipped client decodes a stalled thread and one that waits on the owner as
       },
     },
   };
+  const inferredNeedsYouWire = {
+    id: "thread-inferred-needs-you",
+    title: "Hybrid check",
+    status: "completed",
+    standing: {
+      state: "needs_you",
+      reason: "inferred",
+      inferredAt: "2026-11-10T10:00:00.000Z",
+      inferredRunId: "run:1",
+    },
+  };
   for (const wire of [
     stalledWire,
     waitingOnOwnerWire,
     checkWaitWire,
     landingWire,
     releaseWaitWire,
+    inferredNeedsYouWire,
   ]) {
     const decoded = Schema.decodeUnknownSync(shippedShell)(wire);
     assert.equal(decoded.status, "completed");

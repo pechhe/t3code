@@ -599,6 +599,21 @@ export const closeGuestShare = Effect.fn("EnvironmentCommands.closeGuestShare")(
   return yield* simpleThreadCommand("thread.guest-share.close", input);
 });
 
+export interface DismissInferredAttentionInput extends ThreadCommandInput {
+  readonly runId: RunId;
+}
+export const dismissInferredAttention = Effect.fn("EnvironmentCommands.dismissInferredAttention")(
+  function* (input: DismissInferredAttentionInput) {
+    const commandId = yield* allocateCommandId(input);
+    return yield* dispatch({
+      type: "thread.inferred-attention.dismiss",
+      commandId,
+      threadId: input.threadId,
+      runId: input.runId,
+    });
+  },
+);
+
 export interface ResolveGuestMessageInput extends ThreadCommandInput {
   readonly guestMessageId: GuestMessageId;
   readonly decision: "send" | "dismiss";

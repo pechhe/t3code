@@ -344,6 +344,17 @@ describe("createThreadNotificationGate with the server's standing", () => {
     elapse();
     expect(notify).not.toHaveBeenCalled();
   });
+
+  it("replaces a held completion with an input notification when inferred attention arrives, and stays quiet on dismiss", () => {
+    const { notify, observe, elapse } = heldHarness();
+    observe(standing("working"));
+    observe(standing("finished"));
+    observe({ ...standing("needs_you"), standingReason: "inferred" });
+    elapse();
+    observe(standing("finished"));
+    elapse();
+    expect(notify.mock.calls).toEqual([["thread", "input"]]);
+  });
 });
 
 describe("quiet thread completions", () => {

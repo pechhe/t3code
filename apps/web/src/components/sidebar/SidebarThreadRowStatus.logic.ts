@@ -50,7 +50,10 @@ export function resolveSidebarThreadRowStatus(input: {
   // Ready and action-required rows keep their unread and wake prominence.
   // Standing adds a stalled child and an owner-only wait; a more specific status still wins.
   const standingAttention =
-    thread.standing?.question !== undefined || status === "waiting" || status === "ready"
+    thread.standing?.question !== undefined ||
+    thread.standing?.reason === "inferred" ||
+    status === "waiting" ||
+    status === "ready"
       ? threadStandingAttention(thread.standing, thread.parkedWaitGaveUp, input.lastVisitedAt)
       : null;
   const standingWait =

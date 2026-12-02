@@ -8,7 +8,10 @@ import {
   isOrchestrationV2WorkActive,
   type ThreadId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2InferredOwnerAttention,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadStanding,
+  type RunId,
 } from "@t3tools/contracts";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
@@ -174,8 +177,29 @@ function pullRequestSettles(
   return pullRequestAtMs >= userAnchorMs;
 }
 
+function activeInferredOwnerAttentionAt(thread: {
+  readonly inferredOwnerAttention?: OrchestrationV2InferredOwnerAttention | undefined;
+  readonly latestRunId: RunId | null;
+  readonly standing?: OrchestrationV2ThreadStanding | undefined;
+}): string | null {
+  const inferred = thread.inferredOwnerAttention;
+  if (
+    inferred !== undefined &&
+    inferred.dismissedAt === undefined &&
+    inferred.runId === thread.latestRunId
+  ) {
+    return inferred.at;
+  }
+  if (thread.standing?.state === "needs_you" && thread.standing.reason === "inferred") {
+    return thread.standing.inferredAt ?? "";
+  }
+  return null;
+}
+
 export function isAutoSettlementCandidate(
-  thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">,
+  thread: Omit<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt"> & {
+    readonly standing?: OrchestrationV2ThreadStanding | undefined;
+  },
   nowMs: number,
 ): boolean {
   if (thread.archivedAt !== null || thread.settledOverride !== null) return false;
@@ -188,6 +212,7 @@ export function isAutoSettlementCandidate(
   if ((thread.pendingBackgroundTasks ?? []).length > 0) return false;
   // A waiting thread is listed in Waiting, not done with; its wake brings it back.
   if ((thread.parkedWaits?.length ?? 0) > 0 || thread.ownerWait !== undefined) return false;
+  if (activeInferredOwnerAttentionAt(thread) !== null) return false;
   if (threadHasQueuedTurnStart(thread, nowMs)) return false;
   // Interrupted runs must keep the same snooze protection the sidebar shows.
   return !isSnoozed(thread, nowMs);
@@ -204,7 +229,11 @@ export function isSnoozed(
     | "pendingRuntimeRequest"
     | "pendingGuestMessageCount"
     | "ownerWait"
-  >,
+    | "inferredOwnerAttention"
+    | "latestRunId"
+  > & {
+    readonly standing?: OrchestrationV2ThreadStanding | undefined;
+  },
   nowMs: number,
 ): boolean {
   const snoozedUntilMs = toMillis(thread.snoozedUntil);
@@ -224,6 +253,13 @@ export function isSnoozed(
   if (
     thread.ownerWait !== undefined &&
     (snoozedAtMs === null || Date.parse(thread.ownerWait.startedAt) > snoozedAtMs)
+  ) {
+    return false;
+  }
+  const inferredAt = activeInferredOwnerAttentionAt(thread);
+  if (
+    inferredAt !== null &&
+    (snoozedAtMs === null || (inferredAt !== "" && Date.parse(inferredAt) > snoozedAtMs))
   ) {
     return false;
   }

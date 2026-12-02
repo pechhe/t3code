@@ -399,6 +399,73 @@ describe("deriveThreadStanding", () => {
       },
       { state: "working" },
     ],
+    [
+      "inferred owner attention on the latest run",
+      {
+        latestRunId: run,
+        inferredOwnerAttention: { runId: run, at: "2026-11-10T10:00:00.000Z" },
+      },
+      {
+        state: "needs_you",
+        reason: "inferred",
+        inferredAt: "2026-11-10T10:00:00.000Z",
+        inferredRunId: run,
+      },
+    ],
+    [
+      "inferred owner attention takes precedence over a parked wait",
+      {
+        latestRunId: run,
+        parkedWaits: [shortTimeWait],
+        inferredOwnerAttention: { runId: run, at: "2026-11-10T10:00:00.000Z" },
+      },
+      {
+        state: "needs_you",
+        reason: "inferred",
+        inferredAt: "2026-11-10T10:00:00.000Z",
+        inferredRunId: run,
+      },
+    ],
+    [
+      "dismissed inferred owner attention falls back to parked waits",
+      {
+        latestRunId: run,
+        parkedWaits: [shortTimeWait],
+        inferredOwnerAttention: {
+          runId: run,
+          at: "2026-11-10T10:00:00.000Z",
+          dismissedAt: "2026-11-10T10:05:00.000Z",
+        },
+      },
+      { state: "waiting", waitCategory: "waiting" },
+    ],
+    [
+      "stale inferred owner attention from an earlier run is ignored",
+      {
+        latestRunId: RunId.make("run:newer"),
+        inferredOwnerAttention: { runId: run, at: "2026-11-10T10:00:00.000Z" },
+      },
+      { state: "finished" },
+    ],
+    [
+      "explicit owner wait outranks inferred owner attention",
+      {
+        latestRunId: run,
+        ownerWait,
+        inferredOwnerAttention: { runId: run, at: "2026-11-10T10:00:00.000Z" },
+      },
+      { state: "needs_you", reason: "question", question: ownerWait.question },
+    ],
+    [
+      "active work outranks inferred owner attention",
+      {
+        status: "running",
+        activeRunId: run,
+        latestRunId: run,
+        inferredOwnerAttention: { runId: run, at: "2026-11-10T10:00:00.000Z" },
+      },
+      { state: "working" },
+    ],
   ] as ReadonlyArray<readonly [string, Partial<ThreadStandingInput>, unknown]>)(
     "reports %s",
     (_name, overrides, expected) => {

@@ -43,6 +43,7 @@ import {
   AuthOrchestrationOperateScope,
   type ContextMenuSource,
   type EnvironmentId,
+  type RunId,
   type EnvironmentMachineKind,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -689,6 +690,7 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
+  onDismissInferredAttention?: ((threadRef: ScopedThreadRef, runId: RunId) => void) | undefined;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
 };
 
@@ -743,6 +745,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     onCommitRename,
     onContextMenu,
     onAcknowledgeWoke,
+    onDismissInferredAttention,
     onFileDropThreads,
     onRenameTitleChange,
     onSettle,
@@ -918,6 +921,18 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     event.stopPropagation();
     if (props.wokeAt === null) return;
     onAcknowledgeWoke(threadRef, props.wokeAt);
+  };
+  const inferredDismissRunId =
+    thread.standing?.state === "needs_you" && thread.standing.reason === "inferred"
+      ? (thread.standing.inferredRunId ?? thread.latestRun?.runId ?? null)
+      : null;
+  const canDismissInferredAttention =
+    onDismissInferredAttention !== undefined && inferredDismissRunId !== null && canOperateThread;
+  const handleDismissInferredAttentionClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (inferredDismissRunId === null) return;
+    onDismissInferredAttention?.(threadRef, inferredDismissRunId);
   };
   const handleContextMenu = (event: ReactMouseEvent) => {
     event.preventDefault();
@@ -1738,6 +1753,9 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                   <SidebarThreadRowHoverActions
                     snoozeMenuOpen={snoozeMenuOpen}
                     onDiscardDraft={hasUnsentDraft ? handleDiscardDraftClick : null}
+                    onDismissInferredAttention={
+                      canDismissInferredAttention ? handleDismissInferredAttentionClick : null
+                    }
                     onInsert={handleInsertClick}
                     onSettle={props.settlementSupported ? handleSettleClick : null}
                     onSettlePointerDown={handleActionPointerDown}

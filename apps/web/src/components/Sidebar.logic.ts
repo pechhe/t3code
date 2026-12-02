@@ -1290,7 +1290,9 @@ export function threadStandingAttention(
 ): "needs_you" | "gave_up" | "check_wait" | "stalled" | null {
   if (
     standing?.state === "needs_you" &&
-    (standing.question !== undefined || standing.waitsOnPerson !== undefined)
+    (standing.question !== undefined ||
+      standing.waitsOnPerson !== undefined ||
+      standing.reason === "inferred")
   )
     return "needs_you";
   // A wait that gave up is the owner's to look at until they open the thread.
@@ -1364,7 +1366,7 @@ export function resolveThreadStatusPill(input: {
     base.label === msg("Watching") ||
     (thread.parkedWaitGaveUp !== undefined && base.label === msg("Done"));
   const attention =
-    quiet || standing?.question !== undefined
+    quiet || standing?.question !== undefined || standing?.reason === "inferred"
       ? threadStandingAttention(standing, thread.parkedWaitGaveUp, lastVisitedAt)
       : null;
   if (attention === "check_wait" && standing?.waitReview !== undefined) {

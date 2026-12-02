@@ -168,7 +168,7 @@ export function startThreadNotifications(
                     ? m(msg("Check wait"))
                     : state.standingReason === "wait_gave_up"
                       ? m(msg("Wait gave up"))
-                      : state.waitsOn !== null
+                      : state.waitsOn !== null || state.standingReason === "inferred"
                         ? m(msg("Needs you"))
                         : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {

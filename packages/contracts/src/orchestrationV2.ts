@@ -738,6 +738,18 @@ export const OrchestrationV2OwnerWait = Schema.Struct({
 });
 export type OrchestrationV2OwnerWait = typeof OrchestrationV2OwnerWait.Type;
 
+/**
+ * Server-inferred owner attention from classifying a completed top-level run's final assistant
+ * reply. Cleared on reply, settle, or a new run; `dismissedAt` suppresses it for that run.
+ */
+export const OrchestrationV2InferredOwnerAttention = Schema.Struct({
+  runId: RunId,
+  at: IsoDateTime,
+  dismissedAt: Schema.optional(IsoDateTime),
+});
+export type OrchestrationV2InferredOwnerAttention =
+  typeof OrchestrationV2InferredOwnerAttention.Type;
+
 /** A wait that gave up; set until the owner next writes to the thread or it waits again. */
 export const OrchestrationV2ParkedWaitGaveUp = Schema.Struct({
   title: TrimmedNonEmptyString,
@@ -819,6 +831,7 @@ export const OrchestrationV2ThreadStandingReason = Schema.Literals([
   "plan_ready",
   "acceptance",
   "question",
+  "inferred",
   "failed",
   "stalled",
   "wait_gave_up",
@@ -873,6 +886,10 @@ export const OrchestrationV2ThreadStanding = Schema.Struct({
   stalled: Schema.optional(OrchestrationV2ThreadStalled),
   /** `needs_you` because the thread's agent asked its owner this and waits on the answer. */
   question: Schema.optional(Schema.String),
+  /** `needs_you` (`reason: "inferred"`): when the classified run completed, for snooze gating. */
+  inferredAt: Schema.optional(IsoDateTime),
+  /** `needs_you` (`reason: "inferred"`): run that produced the flag, so stale dismisses cannot clear a newer run. */
+  inferredRunId: Schema.optional(RunId),
   waitsOnPerson: Schema.optional(OrchestrationV2ThreadStandingWaitsOnPerson),
 });
 export type OrchestrationV2ThreadStanding = typeof OrchestrationV2ThreadStanding.Type;
@@ -967,6 +984,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   endedThreadWatches: Schema.optional(Schema.Array(OrchestrationV2EndedThreadWatch)),
   parkedWaits: Schema.optional(Schema.Array(OrchestrationV2ParkedWait)),
   ownerWait: Schema.optional(OrchestrationV2OwnerWait),
+  inferredOwnerAttention: Schema.optional(OrchestrationV2InferredOwnerAttention),
   parkedWaitGaveUp: Schema.optional(OrchestrationV2ParkedWaitGaveUp),
   parkedWaitWoke: Schema.optional(OrchestrationV2ParkedWaitWoke),
   stalled: Schema.optional(OrchestrationV2ThreadStalled),
@@ -4314,6 +4332,13 @@ export const OrchestrationV2Command = Schema.Union([
     /** With `watching: false`, ends this wait by id instead of by target. */
     watchId: Schema.optional(TrimmedNonEmptyString),
   }),
+  /** Dismisses a server-inferred Needs you flag on the specified completed run. */
+  Schema.Struct({
+    type: Schema.Literal("thread.inferred-attention.dismiss"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    runId: RunId,
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.issue.link"),
     commandId: CommandId,
@@ -4975,6 +5000,13 @@ const OrchestrationV2InternalCommand = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     stalled: Schema.optional(OrchestrationV2ThreadStalled),
+  }),
+  /** Records or clears server-inferred owner attention for a completed top-level run. */
+  Schema.Struct({
+    type: Schema.Literal("thread.inferred-attention.set"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    inferredOwnerAttention: Schema.optional(OrchestrationV2InferredOwnerAttention),
   }),
   OrchestrationV2ThreadArcRunWakeCommand,
   /**

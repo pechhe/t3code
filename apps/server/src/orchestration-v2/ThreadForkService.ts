@@ -119,6 +119,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         parkedWaitGaveUp: _sourceParkedWaitGaveUp,
         parkedWaitWoke: _sourceParkedWaitWoke,
         ownerWait: _sourceOwnerWait,
+        inferredOwnerAttention: _sourceInferredOwnerAttention,
         ...sourceThread
       } = input.sourceProjection.thread;
       const targetThread: OrchestrationV2AppThread = {

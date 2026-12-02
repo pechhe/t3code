@@ -5,7 +5,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { m } from "../i18n/messages";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import { type EnvironmentId, type RunId, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -1012,6 +1012,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     unsettleThread,
     snoozeThread,
     unsnoozeThread,
+    dismissInferredAttention,
     pinThread,
     unpinThread,
     confirmAndUnpinThread,
@@ -1817,6 +1818,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       }
     })();
   };
+  const attemptDismissInferredAttention = useStableCallback(
+    (threadRef: ScopedThreadRef, runId: RunId) => {
+      void (async () => {
+        const result = await dismissInferredAttention(threadRef, runId);
+        if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+          const error = squashAtomCommandFailure(result);
+          toastManager.add(
+            stackedThreadToast({
+              type: "error",
+              title: gt("Failed to dismiss Needs you"),
+              description: thrownErrorMessage(error, m) ?? gt("An error occurred."),
+            }),
+          );
+        }
+      })();
+    },
+  );
   const restrictBelowPins: Modifier = (args) =>
     restrictBelowSidebarLabel(args, dragLabelOffsetRef.current);
   const dndModifiers = [
@@ -2839,6 +2857,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       isActive: projectScopeKeys.includes(threadProjectGroup.projectKey),
                     }
                   : null,
+              canDismissInferredAttention:
+                thread.standing?.state === "needs_you" &&
+                thread.standing.reason === "inferred" &&
+                (thread.standing.inferredRunId ?? thread.latestRun?.runId ?? null) !== null,
               isPinned,
               isSettled,
               autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -2929,6 +2951,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 }),
               );
             }
+            return;
+          }
+          case "dismiss-inferred-attention": {
+            const runId = thread.standing?.inferredRunId ?? thread.latestRun?.runId ?? null;
+            if (runId !== null) attemptDismissInferredAttention(threadRef, runId);
             return;
           }
           case "settle":
@@ -3781,6 +3808,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             onUnsnooze={attemptUnsnooze}
                             onUnpin={attemptUnpin}
                             onAcknowledgeWoke={acknowledgeWoke}
+                            onDismissInferredAttention={attemptDismissInferredAttention}
                             onFileDropThreads={handleThreadFileDrop}
                           />
                         );

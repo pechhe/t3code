@@ -192,4 +192,18 @@ describe("buildThreadActionMenuItems", () => {
     const items = buildThreadActionMenuItems({ ...baseState, canRename: false });
     expect(items.filter((item) => item.disabled).map((item) => item.id)).toEqual(["rename"]);
   });
+
+  it("shows Dismiss Needs you only when inferred owner attention is active", () => {
+    const without = buildThreadActionMenuItems(baseState);
+    expect(without.map((item) => item.id)).not.toContain("dismiss-inferred-attention");
+
+    const withFlag = buildThreadActionMenuItems({
+      ...baseState,
+      canDismissInferredAttention: true,
+    });
+    expect(withFlag.find((item) => item.id === "dismiss-inferred-attention")).toMatchObject({
+      label: "Dismiss Needs you",
+      icon: "bell-off",
+    });
+  });
 });

@@ -94,7 +94,10 @@ function pendingQuestionAt(shell: ThreadSnoozeShell): string | null {
   return (
     shell.source?.ownerWait?.startedAt ??
     shell.pendingUserInputAt ??
-    (request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null)
+    (request?.kind === "user_input" ? DateTime.formatIso(request.createdAt) : null) ??
+    (shell.standing?.state === "needs_you" && shell.standing.reason === "inferred"
+      ? (shell.standing.inferredAt ?? null)
+      : null)
   );
 }
 
@@ -144,6 +147,8 @@ function standingRaisedHandWhileSnoozed(shell: ThreadSnoozeShell): boolean {
       return after(standing.waitReview?.flaggedAt);
     case "wait_gave_up":
       return after(shell.parkedWaitGaveUp?.at);
+    case "inferred":
+      return after(standing.inferredAt);
     default:
       return false;
   }

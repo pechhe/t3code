@@ -11,6 +11,7 @@ export type ThreadActionMenuId =
   | "filter-by-project"
   | "turn-into-project"
   | "project-settings"
+  | "dismiss-inferred-attention"
   | "pin"
   | "unpin"
   | "settle"
@@ -111,6 +112,8 @@ export interface ThreadActionMenuState {
     readonly label: string;
     readonly isActive: boolean;
   } | null;
+  /** True when the thread's Needs you state came from turn-end reply classification. */
+  readonly canDismissInferredAttention?: boolean;
   readonly isPinned: boolean;
   readonly isSettled: boolean;
   readonly autoSettleEnabled: boolean;
@@ -190,6 +193,15 @@ export function buildThreadActionMenuItems(
             id: "new-thread-on-branch" as const,
             label: resolve(msg("New thread on {branch}", { branch: state.branch })),
             icon: "message-square-plus",
+          },
+        ]
+      : []),
+    ...(state.canDismissInferredAttention
+      ? [
+          {
+            id: "dismiss-inferred-attention" as const,
+            label: resolve(msg("Dismiss Needs you")),
+            icon: "bell-off",
           },
         ]
       : []),

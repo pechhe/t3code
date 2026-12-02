@@ -117,6 +117,7 @@ export function useThreadActionMenu(input: {
     unsnoozeThread,
     pinThread,
     confirmAndUnpinThread,
+    dismissInferredAttention,
     setThreadAutoSettle,
     archiveThread,
     deleteThread,
@@ -168,6 +169,10 @@ export function useThreadActionMenu(input: {
       canRename: onStartRename !== undefined,
       branch: thread.branch ?? null,
       projectFilter: null,
+      canDismissInferredAttention:
+        thread.standing?.state === "needs_you" &&
+        thread.standing.reason === "inferred" &&
+        (thread.standing.inferredRunId ?? thread.latestRun?.runId ?? null) !== null,
       isPinned: thread.pinnedAt != null,
       isSettled: supports.settlement && thread.settledOverride === "settled",
       autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -263,6 +268,14 @@ export function useThreadActionMenu(input: {
           if (result._tag === "Failure") {
             failureToast(m(msg("Could not create thread")), squashAtomCommandFailure(result));
           }
+          return;
+        }
+        case "dismiss-inferred-attention": {
+          const runId = thread.standing?.inferredRunId ?? thread.latestRun?.runId ?? null;
+          if (runId === null) return;
+          await reportFailure(m(msg("Failed to dismiss Needs you")), () =>
+            dismissInferredAttention(threadRef, runId),
+          );
           return;
         }
         case "settle":

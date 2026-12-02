@@ -1,4 +1,4 @@
-import { CommandId, type ModelSelection, type ThreadId } from "@t3tools/contracts";
+import { CommandId, type ModelSelection, type RunId, type ThreadId } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -8,6 +8,7 @@ import {
   type EnvironmentId,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadStanding,
 } from "@t3tools/contracts";
 
 import { createSetStanceCommand } from "./threadStanceCommand.ts";
@@ -34,6 +35,7 @@ import {
   type UpdateThreadMetadataInput,
   archiveThread,
   closeGuestShare,
+  dismissInferredAttention,
   resolveGuestMessage,
   cancelQueuedRun,
   createThread,
@@ -98,6 +100,7 @@ export type {
   CancelQueuedRunInput,
   CreateThreadInput,
   DeleteThreadInput,
+  DismissInferredAttentionInput,
   EditQueuedRunInput,
   InterruptThreadTurnInput,
   MarkThreadUnreadInput,
@@ -135,6 +138,31 @@ export type {
   WatchThreadPullRequestInput,
   EndThreadWaitInput,
 } from "../operations/commands.ts";
+function applyDismissInferredAttention(
+  thread: OrchestrationV2ThreadShell,
+  runId: RunId,
+): OrchestrationV2ThreadShell {
+  if (thread.standing?.state !== "needs_you" || thread.standing.reason !== "inferred") {
+    return thread;
+  }
+  if (thread.standing.inferredRunId !== undefined && thread.standing.inferredRunId !== runId) {
+    return thread;
+  }
+  const waits = thread.parkedWaits ?? [];
+  const nextStanding: OrchestrationV2ThreadStanding =
+    waits.length > 0
+      ? {
+          state: "waiting",
+          waitCategory: waits.every(
+            (wait) => wait.target.kind === "landing" || wait.target.kind === "production",
+          )
+            ? "landing"
+            : "waiting",
+        }
+      : { state: "finished" };
+  return { ...thread, standing: nextStanding };
+}
+
 function applySettle(
   thread: OrchestrationV2ThreadShell,
   now: DateTime.Utc,
@@ -378,6 +406,12 @@ export function createThreadEnvironmentAtoms<R, E>(
     setAutoSettle: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-auto-settle",
       execute: setThreadAutoSettle,
+      scheduler,
+      concurrency,
+    }),
+    dismissInferredAttention: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:dismiss-inferred-attention",
+      execute: dismissInferredAttention,
       scheduler,
       concurrency,
     }),
@@ -754,6 +788,9 @@ export function createThreadEnvironmentAtoms<R, E>(
       ...thread,
       autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
     })),
+    dismissInferredAttention: optimistic.wrap(commands.dismissInferredAttention, (thread, input) =>
+      applyDismissInferredAttention(thread, input.runId),
+    ),
     setCompactAt: optimistic.wrap(commands.setCompactAt, (thread, input) => ({
       ...thread,
       compactAt: input.compactAt,

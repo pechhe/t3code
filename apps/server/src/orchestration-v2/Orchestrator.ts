@@ -184,6 +184,7 @@ import {
 } from "./CommandReplayExpiry.ts";
 import { managedBrowserReleaseEffects } from "./managedBrowserRelease.ts";
 import { commandStanceChoice, commandStanceChoiceField } from "./stanceChoice.ts";
+import { isEligibleForInferredOwnerAttention } from "./inferredOwnerAttention.ts";
 import {
   ContextHandoffServiceV2,
   readForkHistoryItems,
@@ -282,7 +283,6 @@ import {
   productionWake,
   timeWake,
   withParkedNote,
-  withoutOwnerWait,
   withParkedWaits,
 } from "./parkedWait.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -779,12 +779,20 @@ function withoutThreadAttention(
 ) {
   if (
     thread.ownerWait === undefined &&
+    thread.inferredOwnerAttention === undefined &&
     (acknowledgement === undefined || thread.parkedWaitGaveUp === undefined) &&
     (acknowledgement !== "reply" || thread.parkedWaitWoke === undefined) &&
     !isCompletionStall(thread.stalled)
   )
     return thread;
-  const { ownerWait: _ownerWait, parkedWaitGaveUp, parkedWaitWoke, stalled, ...rest } = thread;
+  const {
+    ownerWait: _ownerWait,
+    inferredOwnerAttention: _inferredOwnerAttention,
+    parkedWaitGaveUp,
+    parkedWaitWoke,
+    stalled,
+    ...rest
+  } = thread;
   return {
     ...rest,
     ...(acknowledgement === undefined && parkedWaitGaveUp !== undefined
@@ -792,6 +800,32 @@ function withoutThreadAttention(
       : {}),
     ...(acknowledgement !== "reply" && parkedWaitWoke !== undefined ? { parkedWaitWoke } : {}),
     ...(stalled !== undefined && !isCompletionStall(stalled) ? { stalled } : {}),
+  };
+}
+
+function withDismissedInferredAttention(
+  thread: OrchestrationV2AppThread,
+  latestRunId: RunId | null | undefined,
+  latestRunCompletedAt: DateTime.Utc | null | undefined,
+  now: DateTime.Utc,
+): OrchestrationV2AppThread {
+  if (latestRunId == null) return thread;
+  if (
+    thread.inferredOwnerAttention?.runId === latestRunId &&
+    thread.inferredOwnerAttention.dismissedAt !== undefined
+  ) {
+    return thread;
+  }
+  return {
+    ...thread,
+    inferredOwnerAttention: {
+      runId: latestRunId,
+      at:
+        thread.inferredOwnerAttention?.runId === latestRunId
+          ? thread.inferredOwnerAttention.at
+          : DateTime.formatIso(latestRunCompletedAt ?? now),
+      dismissedAt: DateTime.formatIso(now),
+    },
   };
 }
 
@@ -834,6 +868,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.thread-watch.update-status":
     case "thread.thread-watch.waits-on-person":
     case "thread.stalled.set":
+    case "thread.inferred-attention.set":
+    case "thread.inferred-attention.dismiss":
     case "thread.arc-run":
     case "thread.arc-run.wake":
     case "thread.workspace-attachment.update":
@@ -4981,6 +5017,111 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
   });
 
+  const dispatchThreadInferredAttentionSet = Effect.fn(
+    "orchestrationV2.dispatch.threadInferredAttentionSet",
+  )(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "thread.inferred-attention.set" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const { thread, runs } = yield* projectionStore
+      .getThreadRecords(command.threadId, ["runs"])
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    if (thread.deletedAt !== null) return;
+    const next = command.inferredOwnerAttention;
+    if (next === undefined) {
+      if (thread.inferredOwnerAttention === undefined) return;
+      const { inferredOwnerAttention: _previous, ...rest } = thread;
+      const now = yield* DateTime.now;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...rest, updatedAt: now },
+      });
+      return;
+    }
+    if (thread.archivedAt !== null || thread.settledOverride === "settled") return;
+    if (runs.some((run) => isActiveRun(run) || run.status === "queued")) return;
+    const latestRun = runs.findLast((run) => run.status !== "queued");
+    if (latestRun?.id !== next.runId || latestRun.status !== "completed") return;
+    // Never overwrite an already-recorded or user-dismissed/settled flag for the same run.
+    if (thread.inferredOwnerAttention?.runId === next.runId) return;
+    const shell = yield* projectionStore
+      .getThreadShell(command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    if (shell === null || !isEligibleForInferredOwnerAttention(shell, next.runId)) return;
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: { ...thread, inferredOwnerAttention: next, updatedAt: now },
+    });
+  });
+
+  const dispatchThreadInferredAttentionDismiss = Effect.fn(
+    "orchestrationV2.dispatch.threadInferredAttentionDismiss",
+  )(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "thread.inferred-attention.dismiss" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const thread = yield* projectionStore
+      .getThread(command.threadId)
+      .pipe(
+        Effect.mapError(
+          (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+        ),
+      );
+    if (
+      thread.deletedAt !== null ||
+      thread.inferredOwnerAttention === undefined ||
+      thread.inferredOwnerAttention.dismissedAt !== undefined ||
+      thread.inferredOwnerAttention.runId !== command.runId
+    ) {
+      return;
+    }
+    const now = yield* DateTime.now;
+    yield* emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
+      threadId: thread.id,
+      providerInstanceId: thread.providerInstanceId,
+      occurredAt: now,
+      payload: {
+        ...thread,
+        inferredOwnerAttention: {
+          ...thread.inferredOwnerAttention,
+          dismissedAt: DateTime.formatIso(now),
+        },
+        updatedAt: now,
+      },
+    });
+  });
+
   // Ending the watch and queueing its wake share one transaction, and the wake's message id comes
   // from the watch, so a crash or a replay cannot lose the wake or send it twice. The decision is
   // made here from stored state, so the reactor only says when to look.
@@ -6262,6 +6403,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
       }
+      const settlementShell =
+        command.type === "thread.settle" || command.type === "thread.archive"
+          ? yield* projectionStore
+              .getThreadShell(command.threadId)
+              .pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+                ),
+              )
+          : null;
       const projectMoveThread =
         command.type === "thread.project-move.record"
           ? yield* recordProjectMove(command, thread, now)
@@ -6272,8 +6423,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             return projectMoveThread!;
           case "thread.archive":
             return {
-              // Archiving ends every wait without a wake.
-              ...withParkedWaits(withoutOwnerWait(withoutThreadRun(thread)), [], now),
+              // Archiving ends every wait without a wake and suppresses stale in-flight attention.
+              ...withDismissedInferredAttention(
+                withParkedWaits(
+                  withoutThreadRun(withoutThreadAttention(thread, "settle")),
+                  [],
+                  now,
+                ),
+                settlementShell?.latestRunId,
+                settlementShell?.latestRunCompletedAt,
+                now,
+              ),
               archivedAt: now,
               workFocus: null,
               titleRegeneration: null,
@@ -6290,7 +6450,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             const alreadySettled =
               thread.settledOverride === "settled" && thread.settledAt !== null && !wasPinned;
             return {
-              ...withoutThreadRun(withoutThreadAttention(thread, "settle")),
+              ...withDismissedInferredAttention(
+                withoutThreadRun(withoutThreadAttention(thread, "settle")),
+                settlementShell?.latestRunId,
+                settlementShell?.latestRunCompletedAt,
+                now,
+              ),
               settledOverride: "settled",
               workFocus: null,
               settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
@@ -18307,6 +18472,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.stalled.set":
         yield* dispatchThreadStalled(command, events);
         break;
+      case "thread.inferred-attention.set":
+        yield* dispatchThreadInferredAttentionSet(command, events);
+        break;
+      case "thread.inferred-attention.dismiss":
+        yield* dispatchThreadInferredAttentionDismiss(command, events);
+        break;
       case "thread.arc-run":
       case "thread.arc-run.wake": {
         const autonomousRunDeps = {
@@ -18796,6 +18967,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.thread-watch.waits-on-person" ||
           command.type === "thread.thread-watch.update-status" ||
           command.type === "thread.stalled.set" ||
+          command.type === "thread.inferred-attention.set" ||
+          command.type === "thread.inferred-attention.dismiss" ||
           command.type === "thread.arc-run" ||
           command.type === "thread.arc-run.wake" ||
           command.type === "thread.background-work.settle" ||

@@ -1,9 +1,11 @@
 import type {
+  OrchestrationV2InferredOwnerAttention,
   OrchestrationV2ParkedWait,
   OrchestrationV2ParkedWaitGaveUp,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadStanding,
   OrchestrationV2ThreadStandingWaitCategory,
+  RunId,
 } from "@t3tools/contracts";
 
 import { backgroundWorkHoldsCompletion } from "./orchestrationV2PendingBackgroundWork.ts";
@@ -111,6 +113,10 @@ export type ThreadStandingInput = Pick<
     readonly lastVisitedAt?: string | null;
     /** Timestamp when the latest failed run ended, for unseen-failure gating. */
     readonly latestRunFailedAt?: string | null;
+    /** Server-inferred owner attention from classifying the latest completed run's reply. */
+    readonly inferredOwnerAttention?: OrchestrationV2InferredOwnerAttention | undefined;
+    /** Latest run id, used so a stale inferred flag cannot apply to a newer run. */
+    readonly latestRunId?: RunId | null | undefined;
   };
 
 /**
@@ -241,6 +247,20 @@ export function deriveThreadStanding(input: ThreadStandingInput): OrchestrationV
         },
       };
     }
+  }
+
+  const inferred = input.inferredOwnerAttention;
+  if (
+    inferred !== undefined &&
+    inferred.dismissedAt === undefined &&
+    (input.latestRunId === undefined || inferred.runId === input.latestRunId)
+  ) {
+    return {
+      state: "needs_you",
+      reason: "inferred",
+      inferredAt: inferred.at,
+      inferredRunId: inferred.runId,
+    };
   }
 
   const waitingChildTasks = tasks.filter(childWaits);

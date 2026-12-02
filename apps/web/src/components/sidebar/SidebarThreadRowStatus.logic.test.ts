@@ -103,6 +103,24 @@ describe("resolveSidebarThreadRowStatus wait vocabulary", () => {
       rowStatus({ standing: { state: "finished" }, latestRun: { status: "failed" } }, "ready"),
     ).toMatchObject({ label: "Failed", className: "text-muted-foreground" });
   });
+
+  it("shows Needs you for inferred owner attention even when parked waits exist", () => {
+    expect(
+      rowStatus(
+        {
+          standing: {
+            state: "needs_you",
+            reason: "inferred",
+            inferredAt: "2026-06-01T00:00:00.000Z",
+          },
+        },
+        "waiting",
+      ),
+    ).toMatchObject({
+      label: "Needs you",
+      icon: "input",
+    });
+  });
 });
 
 describe("resolveSidebarThreadRowStatus", () => {

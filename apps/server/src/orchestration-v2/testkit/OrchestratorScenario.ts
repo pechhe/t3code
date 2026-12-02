@@ -171,6 +171,7 @@ function commandThreadIds(command: OrchestrationV2Command): ReadonlyArray<Thread
     case "thread.issue.unlink":
     case "thread.pull-request.watch":
     case "thread.thread-watch":
+    case "thread.inferred-attention.dismiss":
     case "thread.arc-run":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":

@@ -991,4 +991,68 @@ describe("settle and snooze while the environment is offline", () => {
       expect(yield* queued(h)).toEqual(before);
     }),
   );
+
+  it.effect(
+    "optimistically dismisses inferred attention only when runId matches inferredRunId",
+    () =>
+      Effect.gen(function* () {
+        const run1 = RunId.make("run:1");
+        const run2 = RunId.make("run:2");
+        const h = yield* makeHarness();
+        h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+          ...SNAPSHOT,
+          threads: [
+            {
+              ...SNAPSHOT.threads[0]!,
+              status: "completed",
+              latestRunId: run2,
+              standing: {
+                state: "needs_you",
+                reason: "inferred",
+                inferredAt: "2026-09-12T10:00:00.000Z",
+                inferredRunId: run2,
+              },
+            },
+          ],
+        });
+
+        const staleFiber = yield* Effect.forkChild(
+          h.commands.dismissInferredAttention.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, runId: run1 },
+          }),
+        );
+        const staleReq = yield* Queue.take(h.requests);
+        expect(staleReq.command).toMatchObject({
+          type: "thread.inferred-attention.dismiss",
+          threadId: THREAD_ID,
+          runId: run1,
+        });
+        expect(h.registry.get(h.visibleAtom)?.threads[0]?.standing).toMatchObject({
+          state: "needs_you",
+          reason: "inferred",
+          inferredRunId: run2,
+        });
+        yield* Deferred.succeed(staleReq.reply, { sequence: 2 });
+        yield* Fiber.join(staleFiber);
+
+        const matchFiber = yield* Effect.forkChild(
+          h.commands.dismissInferredAttention.run(h.registry, {
+            environmentId: ENVIRONMENT_ID,
+            input: { threadId: THREAD_ID, runId: run2 },
+          }),
+        );
+        const matchReq = yield* Queue.take(h.requests);
+        expect(matchReq.command).toMatchObject({
+          type: "thread.inferred-attention.dismiss",
+          threadId: THREAD_ID,
+          runId: run2,
+        });
+        expect(h.registry.get(h.visibleAtom)?.threads[0]?.standing).toEqual({
+          state: "finished",
+        });
+        yield* Deferred.succeed(matchReq.reply, { sequence: 3 });
+        yield* Fiber.join(matchFiber);
+      }),
+  );
 });

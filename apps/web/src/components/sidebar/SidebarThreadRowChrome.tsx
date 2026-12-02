@@ -1,4 +1,4 @@
-import { AlarmClockIcon, CheckIcon, LinkIcon, Undo2Icon, XIcon } from "lucide-react";
+import { AlarmClockIcon, BellOffIcon, CheckIcon, LinkIcon, Undo2Icon, XIcon } from "lucide-react";
 import {
   forwardRef,
   type ComponentPropsWithoutRef,
@@ -83,7 +83,14 @@ export const SidebarThreadRowTrigger = forwardRef<
 });
 
 type SidebarTooltipButtonProps = Omit<ComponentPropsWithoutRef<"button">, "className"> & {
-  readonly kind: "woke" | "unsettle" | "settle" | "discard" | "insert" | "settle-label";
+  readonly kind:
+    | "woke"
+    | "unsettle"
+    | "settle"
+    | "discard"
+    | "dismiss-attention"
+    | "insert"
+    | "settle-label";
   readonly isWoke?: boolean;
   readonly compact?: boolean;
   readonly statusTone?: string;
@@ -111,7 +118,7 @@ export const SidebarTooltipButton = forwardRef<HTMLButtonElement, SidebarTooltip
                 "pointer-events-none absolute inset-y-0 right-0 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 group-any-hover/sidebar-row:pointer-events-auto group-any-hover/sidebar-row:opacity-100",
                 isWoke && "group-any-hover/sidebar-row:static",
               )
-            : kind === "discard"
+            : kind === "discard" || kind === "dismiss-attention"
               ? "inline-flex cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
               : kind === "insert"
                 ? "inline-flex h-full cursor-pointer items-center rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
@@ -135,6 +142,8 @@ export const SidebarTooltipButton = forwardRef<HTMLButtonElement, SidebarTooltip
             </>
           ) : kind === "discard" ? (
             <XIcon className="size-3.5" />
+          ) : kind === "dismiss-attention" ? (
+            <BellOffIcon className="size-3.5" />
           ) : (
             <LinkIcon className="size-3" />
           ))}
@@ -147,6 +156,7 @@ export const SidebarTooltipButton = forwardRef<HTMLButtonElement, SidebarTooltip
 export function SidebarThreadRowHoverActions(props: {
   readonly snoozeMenuOpen: boolean;
   readonly onDiscardDraft: ((event: ReactMouseEvent) => void) | null;
+  readonly onDismissInferredAttention?: ((event: ReactMouseEvent) => void) | null;
   readonly onInsert: (event: ReactMouseEvent) => void;
   readonly onSettle: ((event: ReactMouseEvent) => void) | null;
   readonly onSettlePointerDown: (event: ReactPointerEvent) => void;
@@ -176,6 +186,25 @@ export function SidebarThreadRowHoverActions(props: {
           />
           <TooltipPopup side="top">
             <T>Discard draft</T>
+          </TooltipPopup>
+        </Tooltip>
+      ) : null}
+      {props.onDismissInferredAttention ? (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <SidebarTooltipButton
+                kind="dismiss-attention"
+                type="button"
+                aria-label={gt("Dismiss Needs you")}
+                onClick={props.onDismissInferredAttention}
+                onPointerDown={(event) => event.stopPropagation()}
+                onDoubleClick={(event) => event.stopPropagation()}
+              />
+            }
+          />
+          <TooltipPopup side="top">
+            <T>Dismiss Needs you</T>
           </TooltipPopup>
         </Tooltip>
       ) : null}
