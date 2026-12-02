@@ -12,9 +12,9 @@ import * as Effect from "effect/Effect";
 
 import type { ProjectionStoreV2 } from "./ProjectionStore.ts";
 
-export const ACTIVE_WORK_RADAR_MAX_THREADS = 10;
-export const ACTIVE_WORK_RADAR_IDLE_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const ACTIVE_WORK_RADAR_FOCUS_STALE_MS = 6 * 60 * 60 * 1000;
+const ACTIVE_WORK_RADAR_MAX_THREADS = 10;
+const ACTIVE_WORK_RADAR_IDLE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const ACTIVE_WORK_RADAR_FOCUS_STALE_MS = 6 * 60 * 60 * 1000;
 
 function oneLine(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
