@@ -156,6 +156,7 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
     expect(note).toContain("Default to doing the work directly yourself");
     expect(note).toContain("genuine independent parallelism");
     expect(note).toContain("never for small or medium single-track changes");
+    expect(note).toContain('action: "set_stance", stance: "orchestrate"');
     expect(delegationStanceNote("auto", true)).toBe("");
   });
 
@@ -304,6 +305,17 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
             modelSelection: { ...model, model: "concrete-model" },
           },
           expected: { stance: "implement", source: "model" },
+        },
+        {
+          name: "agent promotion",
+          input: {
+            thread: {
+              modelSelection: model,
+              arcRun,
+              stanceChoice: { stance: "orchestrate", chosenBy: "agent" },
+            },
+          },
+          expected: { stance: "orchestrate", source: "agent" },
         },
         {
           name: "parent choice",

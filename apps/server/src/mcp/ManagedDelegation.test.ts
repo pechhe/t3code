@@ -9,7 +9,7 @@ import {
   ProviderThreadId,
   type ChampionMeasurementAdmission,
   type ChampionFinding,
-  type CommandId,
+  CommandId,
 } from "@t3tools/contracts";
 import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
@@ -348,6 +348,7 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       readonly itemProject?: string | null;
       /** Each accepted command yields a running child task, so a delegation succeeds. */
       readonly children?: boolean;
+      readonly failPromotion?: boolean;
       /** Edits the saved policy. */
       readonly policy?: (manifest: AgentPolicyManifestType) => AgentPolicyManifestType;
     } = {},
@@ -376,12 +377,12 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       const scratchFolder = `${scratchRoot}/chat`;
       yield* fs.makeDirectory(scratchFolder, { recursive: true });
       const policy = snapshot();
-      yield* fs.writeFileString(
-        `${policyRoot}/roles/policy.json`,
-        yield* encodeManifest(options.policy?.(policy.manifest) ?? policy.manifest),
-      );
-      for (const role of Object.values(policy.manifest.roles))
-        yield* fs.writeFileString(`${policyRoot}/${role.brief}`, "Role brief\n");
+      const manifest = options.policy?.(policy.manifest) ?? policy.manifest;
+      yield* fs.writeFileString(`${policyRoot}/roles/policy.json`, yield* encodeManifest(manifest));
+      for (const role of Object.values(manifest.roles)) {
+        if (role !== undefined)
+          yield* fs.writeFileString(`${policyRoot}/${role.brief}`, "Role brief\n");
+      }
       const threadId = ThreadId.make("lead-thread");
       const projectId = ProjectId.make(options.scratch ? "scratch-project" : "lead-project");
       const projectRoots = new Map<string, string>([
@@ -407,6 +408,7 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
           lineage: options.parentLineage ?? { parentThreadId: null, relationshipToParent: null },
           projectId,
           title: "Lead",
+          deletedAt: null,
           runtimeMode: "full-access",
           interactionMode: "default",
           worktreePath: options.scratch ? scratchFolder : bound ? lead : null,
@@ -458,6 +460,7 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       };
       const catalog = options.providers ?? [codex, claude];
       const dispatched: Array<unknown> = [];
+      const promotions: Array<unknown> = [];
       const continued: Array<unknown> = [];
       // Whether each dispatch ran inside the managed workspace lock.
       const locked: Array<boolean> = [];
@@ -532,6 +535,22 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
           },
           dispatch: (command) =>
             Effect.suspend(() => {
+              if (command.type === "thread.stance.set") {
+                promotions.push(command);
+                if (options.failPromotion === true)
+                  return Effect.fail(new Error("promotion failed") as never);
+                parent = {
+                  ...parent,
+                  thread: {
+                    ...parent.thread,
+                    stanceChoice: {
+                      stance: command.stance,
+                      chosenBy: command.chosenBy ?? "owner",
+                    },
+                  },
+                };
+                return Effect.succeed({ sequence: 2, storedEvents: [] } as never);
+              }
               if (options.champion && command.type !== "delegated_task.request")
                 return Effect.succeed({ sequence: 1, storedEvents: [] } as never);
               dispatched.push(command);
@@ -761,17 +780,15 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
         // Forge names the item's repository; most tests have no item to read.
         projectOf: () => Effect.succeed(Option.fromNullishOr(options.itemProject)),
       });
-      const delegate = (
+      const runDelegation = (
         input: Parameters<Mcp.OrchestratorMcpService["Service"]["delegateTask"]>[1],
       ) =>
         Effect.gen(function* () {
           const mcp = yield* Mcp.OrchestratorMcpService;
-          return yield* mcp
-            .delegateTask(
-              options.readOnlyCaller === true ? { ...scope, endpointKey: "reader" } : scope,
-              input,
-            )
-            .pipe(Effect.flip);
+          return yield* mcp.delegateTask(
+            options.readOnlyCaller === true ? { ...scope, endpointKey: "reader" } : scope,
+            input,
+          );
         }).pipe(
           Effect.provide(
             Mcp.layer.pipe(
@@ -935,13 +952,139 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
         scratchFolder,
         base,
         policyRoot,
-        delegate,
+        delegate: (input: Parameters<typeof runDelegation>[0]) =>
+          runDelegation(input).pipe(
+            Effect.catchTags({ ServerSettingsError: Effect.die }),
+            Effect.flip,
+          ),
+        runDelegation,
+        parentStance: () => parent.thread.stanceChoice,
+        promotions,
         roles,
         dispatched,
         continued,
         locked,
       };
     });
+
+  it.effect.each([
+    { role: "implementer", initial: "auto", accepts: true, promotes: true },
+    { role: "scout", initial: "auto", accepts: true, promotes: false },
+    { role: "implementer", initial: "auto", accepts: false, promotes: false },
+    { role: "implementer", initial: "orchestrate", accepts: true, promotes: false },
+  ] as const)(
+    "promotes only new accepted writers on Auto ($role, $initial, accepts=$accepts)",
+    (row) =>
+      Effect.gen(function* () {
+        const h = yield* harness(undefined, true, {
+          children: row.accepts,
+          parentStance: { stance: row.initial, chosenBy: "owner" },
+          policy: (manifest) => {
+            return {
+              ...manifest,
+              roles: {
+                ...manifest.roles,
+                scout: {
+                  list: "workhorse",
+                  brief: "roles/scout.md",
+                  sourceAccess: "read-only",
+                  toolProfile: "web-research",
+                  taskClasses: ["non-ui"],
+                },
+              },
+            };
+          },
+        });
+        const result = yield* h
+          .runDelegation({
+            task: "Work on an assigned piece",
+            clientRequestId: "promotion-test",
+            target: { model: codexModel },
+            agentTask: request({ role: row.role, workspacePath: h.lead }),
+          })
+          .pipe(Effect.result);
+        const error = result._tag === "Failure" ? result.failure.message : undefined;
+        expect(result._tag, error).toBe(row.accepts ? "Success" : "Failure");
+        expect(h.dispatched, error).toHaveLength(1);
+        expect(h.promotions).toEqual(
+          row.promotes
+            ? [
+                expect.objectContaining({
+                  type: "thread.stance.set",
+                  threadId: "lead-thread",
+                  commandId: CommandId.make(
+                    `${(h.dispatched[0] as { commandId: CommandId }).commandId}:promote-parent-stance`,
+                  ),
+                }),
+              ]
+            : [],
+        );
+        expect(h.parentStance()).toEqual(
+          row.promotes
+            ? { stance: "orchestrate", chosenBy: "agent" }
+            : { stance: row.initial, chosenBy: "owner" },
+        );
+      }).pipe(Effect.provide(Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}))),
+  );
+
+  it.effect.each([false, true])(
+    "only promotes linked writer acceptances with a new receipt (%s)",
+    (newlyAccepted) =>
+      Effect.gen(function* () {
+        const h = yield* harness(undefined, true, {
+          parentStance: { stance: "auto", chosenBy: "owner" },
+        });
+        const linkedCommandId = CommandId.make("linked-delegation");
+        yield* h
+          .runDelegation({
+            task: "Work in the linked project",
+            clientRequestId: "linked-promotion-test",
+            target: { environmentId: EnvironmentId.make("linked"), model: codexModel },
+            agentTask: request({ workspacePath: h.lead }),
+          })
+          .pipe(
+            Effect.provide(
+              Layer.mock(ContextRemoteDelegation.RemoteDelegation)({
+                delegate: () =>
+                  Effect.succeed({
+                    taskId: NodeId.make("linked-task"),
+                    ...(newlyAccepted ? { acceptedWriterCommandId: linkedCommandId } : {}),
+                  }),
+              }),
+            ),
+            Effect.result,
+          );
+        expect(h.promotions).toEqual(
+          newlyAccepted
+            ? [expect.objectContaining({ commandId: `${linkedCommandId}:promote-parent-stance` })]
+            : [],
+        );
+        expect(h.parentStance()).toEqual(
+          newlyAccepted
+            ? { stance: "orchestrate", chosenBy: "agent" }
+            : { stance: "auto", chosenBy: "owner" },
+        );
+      }),
+  );
+
+  it.effect("keeps an accepted writer delegation when parent stance promotion fails", () =>
+    Effect.gen(function* () {
+      const h = yield* harness(undefined, true, {
+        children: true,
+        failPromotion: true,
+        parentStance: { stance: "auto", chosenBy: "owner" },
+      });
+      const result = yield* h.runDelegation({
+        task: "Work on an assigned piece",
+        clientRequestId: "promotion-failure-test",
+        target: { model: codexModel },
+        agentTask: request({ role: "implementer", workspacePath: h.lead }),
+      });
+      expect(result.taskId).toBe(NodeId.make("node:task:1"));
+      expect(h.promotions).toHaveLength(1);
+      expect(h.parentStance()).toEqual({ stance: "auto", chosenBy: "owner" });
+    }).pipe(Effect.provide(Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}))),
+  );
 
   it.effect(
     "discovers and dispatches a fresh explicit author-model review with truthful evidence",

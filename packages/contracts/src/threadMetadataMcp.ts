@@ -14,6 +14,7 @@ import {
   OrchestrationV2ThreadDecisionEntry,
   OrchestrationV2ThreadDecisionInput,
 } from "./autonomousRun.ts";
+import { DelegationStanceChoice } from "./delegationStance.ts";
 import { OrchestrationV2ThreadWorkItem } from "./orchestrationV2.ts";
 import { ThreadLinkedPullRequest } from "./threadPullRequest.ts";
 import { ThreadTitleRegeneration } from "./threadTitle.ts";
@@ -74,6 +75,7 @@ export const ThreadMetadataMcpAction = Schema.Literals([
   "unlink_work_item",
   "arc_run",
   "set_focus",
+  "set_stance",
 ]).annotate({
   description: "Metadata mutation. Each action takes only its own fields.",
 });
@@ -118,11 +120,24 @@ export const ThreadMetadataMcpUpdateInput = Schema.Struct({
       "Required only for arc_run, on your own thread. start names one of: arc (Forge Arc number, optional ref/specs/plan/current), spec (single Forge Spec number, optional ref), or label (open-ended task goal). checkpoint names phase and note (plus plan/current on Arc runs). decision logs one consequential assumption/decision ({decision,alternative,why,howToReverse,source?}) on any active run or top-level thread. pause holds the run; end finishes it and returns decisionLog.",
   }),
   focus: Schema.optional(Schema.NullOr(Schema.String)),
+  stance: Schema.optional(Schema.Literal("orchestrate")).annotate({
+    description: "Required only for set_stance to switch this thread from Auto to Orchestrate.",
+  }),
   clientRequestId: Schema.optional(ThreadMetadataClientRequestId),
 }).check(
   Schema.makeFilter((input) => {
     if (input.action !== "set_focus" && input.focus !== undefined)
       return `${input.action} does not accept focus.`;
+    if (input.action === "set_stance") {
+      return input.stance !== undefined &&
+        input.title === undefined &&
+        input.pullRequest === undefined &&
+        input.workItem === undefined &&
+        input.arcRun === undefined
+        ? true
+        : "set_stance requires stance and accepts no title, pullRequest, workItem or arcRun.";
+    }
+    if (input.stance !== undefined) return `${input.action} does not accept stance.`;
     if (input.action === "arc_run") {
       if (
         input.arcRun === undefined ||
@@ -189,6 +204,7 @@ export const ThreadMetadataMcpUpdateResult = Schema.Struct({
   linkedPullRequest: Schema.NullOr(ThreadLinkedPullRequest),
   workItem: Schema.NullOr(OrchestrationV2ThreadWorkItem),
   arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
+  stanceChoice: Schema.optional(DelegationStanceChoice),
   autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
   decisionLog: Schema.optional(Schema.Array(OrchestrationV2ThreadDecisionEntry)),
   updatedAt: IsoDateTime,

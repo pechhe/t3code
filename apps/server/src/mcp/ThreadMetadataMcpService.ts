@@ -1,5 +1,6 @@
 import {
   CommandId,
+  DEFAULT_DELEGATION_STANCE,
   OrchestratorMcpFailure,
   type OrchestrationV2AppThread,
   type OrchestrationV2Command,
@@ -13,6 +14,9 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+
+import { ManagedAgentService } from "../agents/ManagedAgentService.ts";
 
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -74,7 +78,10 @@ function metadataCommand(input: {
       "link_work_item" | "unlink_work_item" | "arc_run"
     >;
   };
-}): Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }> {
+}): Extract<
+  OrchestrationV2Command,
+  { readonly type: "thread.metadata.update" | "thread.stance.set" }
+> {
   switch (input.update.action) {
     case "set_focus":
       return {
@@ -82,6 +89,14 @@ function metadataCommand(input: {
         commandId: input.commandId,
         threadId: input.threadId,
         workFocus: input.update.focus?.trim() || null,
+      };
+    case "set_stance":
+      return {
+        type: "thread.stance.set",
+        commandId: input.commandId,
+        threadId: input.threadId,
+        stance: "orchestrate",
+        chosenBy: "agent",
       };
     case "rename":
       return {
@@ -128,6 +143,7 @@ function resultFromThread(input: {
     | "titleRegeneration"
     | "linkedPullRequest"
     | "workItem"
+    | "stanceChoice"
     | "arcRun"
     | "autonomousRun"
     | "decisionLog"
@@ -149,6 +165,7 @@ function resultFromThread(input: {
           },
     linkedPullRequest: input.thread.linkedPullRequest ?? null,
     workItem: input.thread.workItem ?? null,
+    ...(input.thread.stanceChoice === undefined ? {} : { stanceChoice: input.thread.stanceChoice }),
     ...(input.thread.arcRun === undefined ? {} : { arcRun: input.thread.arcRun }),
     ...(input.thread.autonomousRun === undefined
       ? {}
@@ -212,6 +229,41 @@ const make = Effect.gen(function* () {
         "capability_denied",
         "An Arc run belongs to the thread that runs it: call this from that thread.",
       );
+    }
+    if (input.action === "set_stance") {
+      if (threadId !== scope.thread?.threadId) {
+        return yield* failure(
+          "capability_denied",
+          "You can only set the stance of your own thread.",
+        );
+      }
+      if (shell.agentTask?.sourceAccess === "read-only") {
+        return yield* failure("capability_denied", "Read-only helpers cannot change their stance.");
+      }
+      const managed = yield* Effect.serviceOption(ManagedAgentService);
+      const stance = Option.isSome(managed)
+        ? (yield* managed.value
+            .resolveStance({ thread: shell })
+            .pipe(Effect.mapError((error) => failure("orchestration_error", errorMessage(error)))))
+            .stance
+        : (shell.stanceChoice?.stance ?? DEFAULT_DELEGATION_STANCE);
+      if (stance === "implement") {
+        return yield* failure(
+          "capability_denied",
+          "Only an Auto thread can switch itself to Orchestrate.",
+        );
+      }
+      if (stance === "orchestrate") {
+        const sequence = yield* threadManagement
+          .getThreadEventSequence(threadId)
+          .pipe(Effect.mapError((error) => failure("orchestration_error", errorMessage(error))));
+        return resultFromThread({
+          action: input.action,
+          commandId: updateCommandId,
+          sequence,
+          thread: shell,
+        });
+      }
     }
     const arcRunInput = input.arcRun;
     const dispatched =

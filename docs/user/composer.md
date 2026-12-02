@@ -173,19 +173,23 @@ The three-position lever beside the model controls sets how much a thread hands 
 other agents. Its stops, top to bottom, are Orchestrate, Auto and Implement; hover a stop's
 icon to see its name and what it does.
 
-- **Orchestrate**: the agent keeps the outcome, the decisions and the checking, and
-  hands building to implementers wherever the design is settled.
+- **Orchestrate**: the lead saves its context for the goal, open design, decisions and
+  checks. It asks scouts to explore large codebases, hands settled work to suitable
+  implementers, and sends review findings and failing checks back to them.
 - **Auto**: the agent does the work itself by default. It can hand off work or start
   another thread when independent work can genuinely run in parallel, needs distinct
-  specialists, or belongs to a multi-part Spec.
+  specialists, or belongs to a multi-part Spec. It switches to Orchestrate when it
+  starts an Arc or successfully delegates to a writer. It can also switch itself
+  with `t3_thread_update` (`action: "set_stance"`, `stance: "orchestrate"`).
 - **Implement**: the agent builds everything itself. It can still start read-only
   helpers (a scout, browser task, reviewer or advisor); T3 refuses to start a writing
   helper or launch a new thread for it.
 
 A new thread starts on its model's default stance, or on Auto when the model has
 none. Set a default per model in **Settings → Delegation → Models**. Once you move
-the lever it stays where you put it, including when you change the model. You can
-move it on an existing thread at any time, and the next message uses the new stance.
+the lever, changing models does not move it. Auto can still promote to Orchestrate;
+move the lever at any time to switch back or lock the thread on Implement. The next
+message uses the new stance.
 In a narrow window the stance is in the composer's **…** menu.
 
 A default belongs to the model's name, as its note does: every account that offers

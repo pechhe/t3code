@@ -462,6 +462,36 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
     );
   });
 
+  // Promotion runs after a writer delegation has already committed, so failures are logged and ignored.
+  const promoteParentStance = Effect.fn("ManagedDelegation.promoteParentStance")(
+    function* (parentThreadId: ThreadId, commandId: CommandId) {
+      const managed = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
+      if (Option.isNone(managed)) return;
+      const thread = yield* threadManagement.getThreadShell(parentThreadId);
+      if (thread === null || thread.deletedAt !== null) return;
+      const resolved = yield* managed.value.resolveStance({ thread });
+      if (resolved.stance !== "auto") return;
+      yield* threadManagement.dispatch({
+        type: "thread.stance.set",
+        commandId: CommandId.make(`${commandId}:promote-parent-stance`),
+        threadId: parentThreadId,
+        stance: "orchestrate",
+        chosenBy: "agent",
+      });
+    },
+    (effect, parentThreadId, commandId) =>
+      effect.pipe(
+        Effect.tapError((error) =>
+          Effect.logWarning("Failed to promote parent thread stance after writer delegation.", {
+            parentThreadId,
+            commandId,
+            error,
+          }),
+        ),
+        Effect.ignore,
+      ),
+  );
+
   const delegateTask = Effect.fn("OrchestratorMcpService.delegateTask")(
     function* (
       callerScope: McpInvocationScope,
@@ -721,10 +751,14 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
-        const { taskId } = yield* remoteDelegation.delegate(scope, {
+        const linked = yield* remoteDelegation.delegate(scope, {
           ...input,
           target: { ...input.target, environmentId },
         });
+        if (input.followup === undefined && linked.acceptedWriterCommandId !== undefined) {
+          yield* promoteParentStance(parent.thread.id, linked.acceptedWriterCommandId);
+        }
+        const { taskId } = linked;
         return yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
@@ -1810,6 +1844,9 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
             });
           }
 
+          if (!isRetryOfAcceptedDelegation && prepared?.binding.sourceAccess === "scoped-write") {
+            yield* promoteParentStance(parent.thread.id, commandId);
+          }
           committedTaskId = taskId;
           return taskId;
         }),

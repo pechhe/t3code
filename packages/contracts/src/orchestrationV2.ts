@@ -4384,6 +4384,7 @@ export const OrchestrationV2Command = Schema.Union([
     commandId: CommandId,
     threadId: ThreadId,
     stance: StoredDelegationStance,
+    chosenBy: Schema.optional(Schema.Literals(["owner", "agent"])),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.interaction-mode.set"),

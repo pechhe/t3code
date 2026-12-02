@@ -1430,18 +1430,26 @@ effectIt.effect("uses the current stance on each turn of a thread with native hi
     });
     const initial = harness.projection();
     yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain("Delegation stance: auto");
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain(
+      'action: "set_stance", stance: "orchestrate"',
+    );
+    harness.setProjection({
+      ...initial,
+      thread: { ...initial.thread, stanceChoice: { stance: "orchestrate", chosenBy: "agent" } },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[1]?.[0].message.text).toContain(
+      "Protect your context for the overall goal, decisions, and checking.",
+    );
     harness.setProjection({
       ...initial,
       thread: { ...initial.thread, stanceChoice: { stance: "implement", chosenBy: "owner" } },
     });
     yield* harness.start;
-    expect(harness.startTurn.mock.calls[1]?.[0].message.text).toContain(
+    expect(harness.startTurn.mock.calls[2]?.[0].message.text).toContain(
       "Delegation stance: implement",
     );
-    expect(harness.startTurn.mock.calls[1]?.[0].message.text).not.toContain(
-      "Delegation stance: auto",
-    );
+    expect(harness.startTurn.mock.calls[2]?.[0].message.text).not.toContain("set_stance");
   }),
 );
 

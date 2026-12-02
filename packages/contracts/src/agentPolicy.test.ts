@@ -722,6 +722,11 @@ describe("delegation stance", () => {
     expect(decodeManifest(saved).models.sol?.defaultStance).toBe("auto");
   });
 
+  it("round-trips an agent's Orchestrate promotion", () => {
+    const choice = { stance: "orchestrate", chosenBy: "agent" } as const;
+    expect(decodeStanceChoice(encodeStanceChoice(choice))).toEqual(choice);
+  });
+
   it("accepts Auto on new delegation requests without reintroducing Flexible", () => {
     const task = {
       role: "implementer",

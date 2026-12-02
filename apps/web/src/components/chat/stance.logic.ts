@@ -20,13 +20,14 @@ export const DELEGATION_STANCE_OPTIONS: readonly [
   {
     stance: "orchestrate",
     label: "Orchestrate",
-    tooltip: "Plans, decides and checks. Hands settled building to implementers.",
+    tooltip:
+      "Protects lead context: plans, decides and checks; hands settled building to implementers.",
   },
   {
     stance: "auto",
     label: "Auto",
     tooltip:
-      "Builds directly by default. Delegates to implementers or launches threads only when justified.",
+      "Builds directly by default. Switches to Orchestrate if the thread starts delegating writers or leading an Arc.",
   },
   {
     stance: "implement",
@@ -74,7 +75,7 @@ export function resolveServerThreadStance(input: {
   if (input.pending !== null && input.pending.threadKey === input.threadKey) {
     return input.pending.stance;
   }
-  return input.serverResolved?.stance ?? input.serverChoice?.stance ?? DEFAULT_DELEGATION_STANCE;
+  return input.serverChoice?.stance ?? input.serverResolved?.stance ?? DEFAULT_DELEGATION_STANCE;
 }
 
 export function shouldClearPendingStance(input: {

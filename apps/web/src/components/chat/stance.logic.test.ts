@@ -115,6 +115,45 @@ describe("stance.logic", () => {
     ).toBe(true);
   });
 
+  it.each(["auto", "implement"] as const)(
+    "shows an agent promotion and an owner override to %s",
+    (stance) => {
+      const threadKey = "env-1:thread-1";
+      const promoted = { stance: "orchestrate", chosenBy: "agent" } as const;
+      const staleAuto = { stance: "auto", source: "fallback" } as const;
+      const stalePromotion = { stance: "orchestrate", source: "agent" } as const;
+      const pending = { threadKey, stance };
+      const owner = touchDraftStance(stance);
+
+      expect(
+        resolveServerThreadStance({
+          threadKey,
+          pending: null,
+          serverChoice: promoted,
+          serverResolved: staleAuto,
+        }),
+      ).toBe("orchestrate");
+      expect(
+        resolveServerThreadStance({
+          threadKey,
+          pending,
+          serverChoice: promoted,
+          serverResolved: stalePromotion,
+        }),
+      ).toBe(stance);
+      expect(shouldClearPendingStance({ threadKey, pending, serverChoice: promoted })).toBe(false);
+      expect(shouldClearPendingStance({ threadKey, pending, serverChoice: owner })).toBe(true);
+      expect(
+        resolveServerThreadStance({
+          threadKey,
+          pending: null,
+          serverChoice: owner,
+          serverResolved: stalePromotion,
+        }),
+      ).toBe(stance);
+    },
+  );
+
   it("steps through Orchestrate, Auto and Implement", () => {
     expect(DELEGATION_STANCE_OPTIONS.map((option) => option.label)).toEqual([
       "Orchestrate",

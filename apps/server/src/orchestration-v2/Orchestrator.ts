@@ -5707,6 +5707,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
       }
+      // An owner choice can commit between automatic stance resolution and dispatch.
+      if (
+        command.type === "thread.stance.set" &&
+        command.chosenBy === "agent" &&
+        thread.stanceChoice !== undefined &&
+        thread.stanceChoice.stance !== "auto"
+      ) {
+        return;
+      }
       if (
         command.type === "thread.metadata.update" &&
         command.expectedWorktreePath !== undefined &&
@@ -6860,7 +6869,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           case "thread.stance.set":
             return {
               ...thread,
-              stanceChoice: { stance: command.stance, chosenBy: "owner" },
+              stanceChoice: { stance: command.stance, chosenBy: command.chosenBy ?? "owner" },
               updatedAt: now,
             };
           case "thread.interaction-mode.set":

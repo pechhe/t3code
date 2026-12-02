@@ -130,6 +130,58 @@ it.effect("sets a thread's stance as the owner's choice, through the existing me
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect.each([
+  { initial: undefined, expected: undefined },
+  { initial: "auto", expected: { stance: "orchestrate", chosenBy: "agent" } },
+  { initial: "implement", expected: { stance: "implement", chosenBy: "owner" } },
+  { initial: "orchestrate", expected: { stance: "orchestrate", chosenBy: "owner" } },
+] as const)("Arc start retains or promotes the stored choice ($initial)", ({ initial, expected }) =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const threadId = yield* createThread("thread:arc-stance");
+    const id = (suffix: string) => CommandId.make(`${threadId}:${suffix}`);
+    if (initial !== undefined) {
+      yield* orchestrator.dispatch({
+        type: "thread.stance.set",
+        commandId: id("choice"),
+        threadId,
+        stance: initial,
+      });
+    }
+    yield* orchestrator.dispatch({
+      type: "thread.arc-run",
+      commandId: id("arc-start"),
+      threadId,
+      op: "start",
+      arc: { number: 12 },
+      specs: [101],
+    });
+    const started = yield* orchestrator.getThreadShell(threadId);
+    assert.equal(started?.arcRun?.arc.number, 12);
+    assert.deepEqual(started?.stanceChoice, expected);
+    if (initial === "auto") {
+      yield* orchestrator.dispatch({
+        type: "thread.stance.set",
+        commandId: id("override"),
+        threadId,
+        stance: "auto",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.arc-run",
+        commandId: id("checkpoint"),
+        threadId,
+        op: "checkpoint",
+        phase: "Review",
+        note: "Checking results.",
+      });
+      assert.deepEqual((yield* orchestrator.getThreadShell(threadId))?.stanceChoice, {
+        stance: "auto",
+        chosenBy: "owner",
+      });
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("still decodes and projects the rollover events already stored", () =>
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;

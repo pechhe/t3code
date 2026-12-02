@@ -463,7 +463,7 @@ it.effect("a shipped client decodes a shell carrying an Arc run plan and current
       progressAt: "2026-11-13T09:00:00.000Z",
       ceilingSince: "2026-11-13T09:00:00.000Z",
     };
-    const stanceChoice = { stance: "auto", chosenBy: "owner" };
+    const stanceChoice = { stance: "orchestrate", chosenBy: "agent" };
     const sent = encodeForkShell({ arcRun, stanceChoice });
     assert.deepEqual(sent.stanceChoice, stanceChoice);
     assert.deepEqual(decodeForkShell(sent).stanceChoice, stanceChoice);
@@ -471,6 +471,7 @@ it.effect("a shipped client decodes a shell carrying an Arc run plan and current
     assert.deepEqual(violations(sent, shipped, "shell"), []);
     assert.deepEqual(decodeForkShell(sent).arcRun, arcRun);
     assert.notProperty(shipped.properties ?? {}, "arcRun");
+    assert.notProperty(shipped.properties ?? {}, "stanceChoice");
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

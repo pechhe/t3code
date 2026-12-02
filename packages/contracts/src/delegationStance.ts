@@ -25,13 +25,13 @@ export const StoredDelegationStance = Schema.Literals([
 /** The only stance a thread stores: one somebody chose. Absent means nobody chose. */
 export const DelegationStanceChoice = Schema.Struct({
   stance: StoredDelegationStance,
-  chosenBy: Schema.Literals(["owner", "parent"]),
+  chosenBy: Schema.Literals(["owner", "parent", "agent"]),
 });
 export type DelegationStanceChoice = typeof DelegationStanceChoice.Type;
 
 /** A stance as the server resolves it, with the first rule that applied. */
 export const ResolvedDelegationStance = Schema.Struct({
   stance: StoredDelegationStance,
-  source: Schema.Literals(["owner", "parent", "role", "arc", "model", "fallback"]),
+  source: Schema.Literals(["owner", "parent", "agent", "role", "arc", "model", "fallback"]),
 });
 export type ResolvedDelegationStance = typeof ResolvedDelegationStance.Type;

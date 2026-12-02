@@ -472,6 +472,9 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
     occurredAt: now,
     payload: {
       ...rest,
+      ...(command.op === "start" && thread.stanceChoice?.stance === "auto"
+        ? { stanceChoice: { stance: "orchestrate" as const, chosenBy: "agent" as const } }
+        : {}),
       ...(nextArc === undefined ? {} : { arcRun: nextArc }),
       ...(nextAuto === undefined ? {} : { autonomousRun: nextAuto }),
       ...(nextDecisionLog === undefined ? {} : { decisionLog: nextDecisionLog }),

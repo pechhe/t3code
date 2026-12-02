@@ -6,10 +6,14 @@ import {
   EnvironmentId,
   ProviderInstanceId,
   ThreadId,
+  type DelegationStanceChoice,
+  type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { ManagedAgentService } from "../agents/ManagedAgentService.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 
 import { OrchestratorDispatchError } from "../orchestration-v2/Orchestrator.ts";
@@ -76,6 +80,109 @@ it.effect("link_work_item hands a friendly ref to Build as written, and reports 
     );
     expect(references).toEqual(["t3-30", "YS-12.1"]);
     expect(results.map((error) => error.code)).toEqual(["invalid_request", "invalid_request"]);
+  }),
+);
+
+it.effect.each([
+  { name: "fallback Auto", promoted: true },
+  { name: "owner Auto", choice: { stance: "auto", chosenBy: "owner" }, promoted: true },
+  { name: "owner Orchestrate", choice: { stance: "orchestrate", chosenBy: "owner" } },
+  { name: "owner Implement", choice: { stance: "implement", chosenBy: "owner" }, denied: true },
+  { name: "delegated writer", access: "scoped-write", denied: true },
+  { name: "read-only helper", access: "read-only", denied: true },
+  { name: "other thread", other: true, denied: true },
+] satisfies ReadonlyArray<{
+  name: string;
+  choice?: DelegationStanceChoice;
+  access?: "scoped-write" | "read-only";
+  promoted?: boolean;
+  denied?: boolean;
+  other?: boolean;
+}>)("set_stance handles $name", (row) =>
+  Effect.gen(function* () {
+    const { choice, access, promoted, denied, other } = row;
+    let shell = {
+      id: threadId,
+      title: "Thread",
+      updatedAt: DateTime.makeUnsafe("2026-11-13T09:00:00.000Z"),
+      deletedAt: null,
+      stanceChoice: choice,
+      agentTask: access === undefined ? undefined : { sourceAccess: access },
+    } as OrchestrationV2ThreadShell;
+    const sent: unknown[] = [];
+    const resolveInputs: unknown[] = [];
+    const layer = ThreadMetadataMcp.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          NodeCrypto.layer,
+          Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
+          Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: () => Effect.sync(() => shell),
+            getThreadEventSequence: () => Effect.succeed(7),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                sent.push(command);
+                if (command.type !== "thread.stance.set" || command.chosenBy === undefined) {
+                  throw new Error("Unexpected stance command");
+                }
+                shell = {
+                  ...shell,
+                  stanceChoice: { stance: command.stance, chosenBy: command.chosenBy },
+                };
+                return { sequence: 8, storedEvents: [] };
+              }),
+          }),
+        ),
+      ),
+    );
+    const update = Effect.gen(function* () {
+      const service = yield* ThreadMetadataMcp.ThreadMetadataMcpService;
+      return yield* service.update(scope, {
+        action: "set_stance",
+        stance: "orchestrate",
+        ...(other ? { threadId: ThreadId.make("thread:someone-else") } : {}),
+      });
+    }).pipe(Effect.provide(layer));
+    const result = yield* (
+      access === undefined
+        ? update
+        : update.pipe(
+            Effect.provide(
+              Layer.mock(ManagedAgentService)({
+                resolveStance: (input) =>
+                  Effect.sync(() => {
+                    resolveInputs.push(input.thread);
+                    return { stance: "implement", source: "role" };
+                  }),
+              }),
+            ),
+          )
+    ).pipe(Effect.result);
+    if (denied) {
+      expect(result).toMatchObject({ _tag: "Failure", failure: { code: "capability_denied" } });
+    } else {
+      expect(result).toMatchObject({
+        _tag: "Success",
+        success: {
+          action: "set_stance",
+          sequence: promoted ? 8 : 7,
+          stanceChoice: promoted ? { stance: "orchestrate", chosenBy: "agent" } : choice,
+        },
+      });
+    }
+    expect(resolveInputs).toEqual(access === "scoped-write" ? [shell] : []);
+    expect(sent).toEqual(
+      promoted
+        ? [
+            expect.objectContaining({
+              type: "thread.stance.set",
+              threadId,
+              stance: "orchestrate",
+              chosenBy: "agent",
+            }),
+          ]
+        : [],
+    );
   }),
 );
 
