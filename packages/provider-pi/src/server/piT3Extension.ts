@@ -33,6 +33,8 @@ export const T3_PI_READ_ONLY_ENV = "T3_PI_READ_ONLY";
 export const T3_PI_READ_ONLY_SHELL_ENV = "T3_PI_READ_ONLY_SHELL";
 /** Pi's own MCP client waits this long for a T3 tool; the server streams progress meanwhile. */
 export const T3_TOOL_TIMEOUT_SECONDS = 30 * 60;
+export const PI_READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS = 60;
+export const PI_BASH_DEFAULT_TIMEOUT_SECONDS = 180;
 
 /** The child text for a thread whose endpoint lists `listing`. */
 export const piChildInstructionsFor = (listing: {
@@ -79,6 +81,8 @@ const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const PROTOCOL = "2025-06-18";
 const CONTROL_TIMEOUT_MS = 60_000;
 const TOOL_TIMEOUT_SECONDS = ${T3_TOOL_TIMEOUT_SECONDS};
+const READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS = ${PI_READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS};
+const BASH_DEFAULT_TIMEOUT_SECONDS = ${PI_BASH_DEFAULT_TIMEOUT_SECONDS};
 const READ_ONLY_TOOLS = new Set(["read", "grep", "find", "ls"]);
 const FILE_CHANGE_TOOLS = new Set(${JSON.stringify(PI_FILE_CHANGE_TOOLS)});
 
@@ -589,6 +593,29 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   };
 
+  const isBuiltinBash = () =>
+    pi.getAllTools?.().some((tool) => tool.name === "bash" && tool.sourceInfo?.path === "builtin:bash") === true;
+
+  const applyDefaultBashTimeout = (
+    event: { readonly toolName: string; readonly input: unknown },
+    defaultTimeoutSeconds: number,
+  ) => {
+    if (
+      event.toolName !== "bash" ||
+      !isBuiltinBash() ||
+      typeof event.input !== "object" ||
+      event.input === null ||
+      Array.isArray(event.input)
+    ) {
+      return;
+    }
+    const input = event.input as { timeout?: unknown };
+    if (typeof input.timeout === "number" && Number.isFinite(input.timeout) && input.timeout > 0) {
+      return;
+    }
+    input.timeout = defaultTimeoutSeconds;
+  };
+
   pi.on("tool_call", async (event, ctx) => {
     if (event.toolName === "tool_search" && hasBuiltinToolSearch()) {
       const input = event.input as { query?: unknown; limit?: number };
@@ -603,11 +630,11 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (refusal !== undefined) return refusal;
     if (env(READ_ONLY_ENV) === "1") {
       // Pi must execute mutated inputs for nested codemode calls as well as direct calls.
-      if (event.toolName === "bash" && env(READ_ONLY_SHELL_ENV) === "1" &&
-          pi.getAllTools?.().some((tool) => tool.name === "bash" && tool.sourceInfo?.path === "builtin:bash")) {
+      if (event.toolName === "bash" && env(READ_ONLY_SHELL_ENV) === "1" && isBuiltinBash()) {
         try {
           const input = event.input as { command: string };
           input.command = await readOnlyShellCommand(input.command);
+          applyDefaultBashTimeout(event, READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS);
           return;
         } catch (error) {
           return { block: true, reason: "The read-only shell is unavailable on this host: " +
@@ -630,7 +657,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       };
     }
     const mode = runtimeMode();
-    if (mode === "full-access") return;
+    if (mode === "full-access") {
+      applyDefaultBashTimeout(event, BASH_DEFAULT_TIMEOUT_SECONDS);
+      return;
+    }
     if (
       isCodemodeContainer(event.toolName) ||
       (event.toolName === "tool_search" ? hasBuiltinToolSearch() : READ_ONLY_TOOLS.has(event.toolName)) ||
@@ -651,6 +681,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (!approved) {
       return { block: true, reason: \`\${event.toolName} was declined in T3 Code.\` };
     }
+    applyDefaultBashTimeout(event, BASH_DEFAULT_TIMEOUT_SECONDS);
   });
 
   // T3 drops notices outside a turn, so connection warnings wait for each session's first turn.

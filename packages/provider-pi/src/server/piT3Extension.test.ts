@@ -9,7 +9,11 @@ import { assert, describe, it } from "@effect/vitest";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import { PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
-import { T3_TOOL_TIMEOUT_SECONDS } from "./piT3Extension.ts";
+import {
+  PI_BASH_DEFAULT_TIMEOUT_SECONDS,
+  PI_READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS,
+  T3_TOOL_TIMEOUT_SECONDS,
+} from "./piT3Extension.ts";
 import { loadPiT3Extension, type FakePiTool } from "./piT3Extension.testkit.ts";
 import { PI_READ_ONLY_SHELL_FILENAME, PI_READ_ONLY_SHELL_SOURCE } from "./readOnlyShellSource.ts";
 
@@ -1120,6 +1124,215 @@ describe("Pi tool discovery permissions", () => {
     assert.match(first!, /\n\.\.\. \d+ more characters not shown \(sha256 [0-9a-f]{64}\)$/);
     assert.equal(short, JSON.stringify({ command: "ls" }, null, 2));
   });
+});
+
+describe("Pi default bash timeout", () => {
+  const builtinBash: FakePiTool = { name: "bash", sourceInfo: { path: "builtin:bash" } };
+  const shadowedBash: FakePiTool = {
+    name: "bash",
+    sourceInfo: { path: "/user/extensions/custom-bash.ts" },
+  };
+  const invalidTimeouts = [undefined, null, "10", 0, -5, -1, Number.NaN, Number.POSITIVE_INFINITY];
+
+  it("defaults builtin bash timeout to 60s in read-only shell mode and preserves positive finite values", async () => {
+    const extension = await loadPiT3Extension({
+      allTools: [builtinBash],
+      environment: {
+        ...T3_ENV,
+        T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
+        T3_PI_RUNTIME_MODE: "full-access",
+        T3_PI_READ_ONLY: "1",
+        T3_PI_READ_ONLY_SHELL: "1",
+      },
+      globals: {
+        NodeChildProcess: {
+          execFile: (
+            _binary: string,
+            _args: string[],
+            callback: (error: Error | null, stdout: string, stderr: string) => void,
+          ) => callback(null, "", ""),
+        },
+      },
+    });
+    try {
+      const hook = extension.hook<ToolCallHook>("tool_call");
+      for (const timeout of invalidTimeouts) {
+        const input: Record<string, unknown> = {
+          command: "git status",
+          ...(timeout === undefined ? {} : { timeout }),
+        };
+        assert.isUndefined(await hook({ toolName: "bash", input }));
+        assert.equal(input.timeout, PI_READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS);
+      }
+      for (const timeout of [15, 300]) {
+        const input = { command: "git status", timeout };
+        assert.isUndefined(await hook({ toolName: "bash", input }));
+        assert.equal(input.timeout, timeout);
+      }
+    } finally {
+      extension.runExitHandlers();
+    }
+  });
+
+  it("does not mutate bash input when read-only blocks, shadows, or fails the sandbox probe", async () => {
+    for (const test of [
+      {
+        name: "read-only without shell",
+        allTools: [builtinBash],
+        environment: { ...T3_ENV, T3_PI_READ_ONLY: "1" },
+      },
+      {
+        name: "shadowed bash in read-only shell",
+        allTools: [shadowedBash],
+        environment: { ...T3_ENV, T3_PI_READ_ONLY: "1", T3_PI_READ_ONLY_SHELL: "1" },
+      },
+      {
+        name: "sandbox probe failure",
+        allTools: [builtinBash],
+        environment: {
+          ...T3_ENV,
+          T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
+          T3_PI_READ_ONLY: "1",
+          T3_PI_READ_ONLY_SHELL: "1",
+        },
+        globals: {
+          NodeChildProcess: {
+            execFile: (
+              _binary: string,
+              _args: string[],
+              callback: (error: Error | null, stdout: string, stderr: string) => void,
+            ) => callback(new Error("probe failed"), "", "no Landlock"),
+          },
+        },
+      },
+    ]) {
+      const extension = await loadPiT3Extension(test);
+      try {
+        const input: Record<string, unknown> = { command: "echo hi" };
+        const refusal = await extension.hook<ToolCallHook>("tool_call")({
+          toolName: "bash",
+          input,
+        });
+        assert.equal(refusal?.block, true, test.name);
+        assert.isFalse("timeout" in input, test.name);
+      } finally {
+        extension.runExitHandlers();
+      }
+    }
+  });
+
+  it("defaults builtin bash timeout to 180s in full-access and preserves positive finite values", async () => {
+    const extension = await loadPiT3Extension({
+      runtimeMode: "full-access",
+      allTools: [builtinBash],
+    });
+    const hook = extension.hook<ToolCallHook>("tool_call");
+    for (const timeout of invalidTimeouts) {
+      const input: Record<string, unknown> = {
+        command: "ls",
+        ...(timeout === undefined ? {} : { timeout }),
+      };
+      assert.isUndefined(await hook({ toolName: "bash", input }));
+      assert.equal(input.timeout, PI_BASH_DEFAULT_TIMEOUT_SECONDS);
+    }
+    for (const timeout of [10, 600]) {
+      const input = { command: "ls", timeout };
+      assert.isUndefined(await hook({ toolName: "bash", input }));
+      assert.equal(input.timeout, timeout);
+    }
+    const editInput: Record<string, unknown> = { path: "a.ts" };
+    assert.isUndefined(await hook({ toolName: "edit", input: editInput }));
+    assert.isFalse("timeout" in editInput);
+  });
+
+  it("does not mutate shadowed bash or guard-refused bash in full-access", async () => {
+    const shadowed = await loadPiT3Extension({
+      runtimeMode: "full-access",
+      allTools: [shadowedBash],
+    });
+    const shadowedInput: Record<string, unknown> = { command: "ls" };
+    assert.isUndefined(
+      await shadowed.hook<ToolCallHook>("tool_call")({ toolName: "bash", input: shadowedInput }),
+    );
+    assert.isFalse("timeout" in shadowedInput);
+
+    const guarded = await loadPiT3Extension({
+      runtimeMode: "full-access",
+      allTools: [builtinBash],
+      result: { structuredContent: { allowed: false, reason: "main is protected" } },
+    });
+    const guardedInput: Record<string, unknown> = { command: "git push origin main" };
+    const refusal = await guarded.hook<ToolCallHook>("tool_call")({
+      toolName: "bash",
+      input: guardedInput,
+    });
+    assert.deepEqual(refusal, { block: true, reason: "main is protected" });
+    assert.isFalse("timeout" in guardedInput);
+  });
+
+  it.each(["approval-required", "auto-accept-edits"])(
+    "confirms original bash input in %s before applying 180s default timeout on approval",
+    async (runtimeMode) => {
+      const extension = await loadPiT3Extension({
+        runtimeMode,
+        allTools: [builtinBash],
+      });
+      const hook = extension.hook<ToolCallHook>("tool_call");
+      const seenDetails: string[] = [];
+
+      const declinedInput: Record<string, unknown> = { command: "echo declined" };
+      const declined = await hook(
+        { toolName: "bash", input: declinedInput },
+        {
+          ui: {
+            confirm: async (_title: string, detail: string) => {
+              seenDetails.push(detail);
+              return false;
+            },
+          },
+        },
+      );
+      assert.equal(declined?.block, true);
+      assert.isFalse("timeout" in declinedInput);
+
+      const omittedInput: Record<string, unknown> = { command: "echo approved" };
+      assert.isUndefined(
+        await hook(
+          { toolName: "bash", input: omittedInput },
+          {
+            ui: {
+              confirm: async (_title: string, detail: string) => {
+                seenDetails.push(detail);
+                return true;
+              },
+            },
+          },
+        ),
+      );
+      assert.equal(omittedInput.timeout, PI_BASH_DEFAULT_TIMEOUT_SECONDS);
+
+      const explicitInput = { command: "echo explicit", timeout: 45 };
+      assert.isUndefined(
+        await hook(
+          { toolName: "bash", input: explicitInput },
+          {
+            ui: {
+              confirm: async (_title: string, detail: string) => {
+                seenDetails.push(detail);
+                return true;
+              },
+            },
+          },
+        ),
+      );
+      assert.equal(explicitInput.timeout, 45);
+      assert.deepEqual(seenDetails, [
+        JSON.stringify({ command: "echo declined" }, null, 2),
+        JSON.stringify({ command: "echo approved" }, null, 2),
+        JSON.stringify({ command: "echo explicit", timeout: 45 }, null, 2),
+      ]);
+    },
+  );
 });
 
 async function loadRequestHook() {
