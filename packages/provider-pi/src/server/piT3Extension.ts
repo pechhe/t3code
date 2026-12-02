@@ -27,6 +27,8 @@ export const T3_MCP_AGENT_SERVERS_ENV = "T3_MCP_AGENT_SERVERS";
  */
 export const T3_PI_INSTRUCTIONS_ENV = "T3_PI_INSTRUCTIONS";
 export const T3_PI_NO_PR_LINKING_ENV = "T3_PI_NO_PR_LINKING";
+/** Registered command T3 sends each turn with the runtime block as one JSON string. */
+export const PI_T3_RUNTIME_INSTRUCTIONS_COMMAND = "t3-runtime-instructions";
 export const T3_PI_AGENT_ROLE_ENV = "T3_PI_AGENT_ROLE";
 export const T3_PI_AGENT_CONFIG_ROOT_ENV = "T3_PI_AGENT_CONFIG_ROOT";
 export const T3_PI_READ_ONLY_ENV = "T3_PI_READ_ONLY";
@@ -79,6 +81,7 @@ ${PI_READ_ONLY_SHELL_EXTENSION_SOURCE}
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
+const RUNTIME_INSTRUCTIONS_COMMAND = ${JSON.stringify(PI_T3_RUNTIME_INSTRUCTIONS_COMMAND)};
 const PROTOCOL = "2025-06-18";
 const CONTROL_TIMEOUT_MS = 60_000;
 const TOOL_TIMEOUT_SECONDS = ${T3_TOOL_TIMEOUT_SECONDS};
@@ -844,6 +847,56 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       );
     });
   }
+  // T3 sends the per-turn runtime block (file links, folders) and the feedback line as one JSON
+  // object each turn, since both change without a restart. The feedback line names t3_feedback, so
+  // it is used only while t3_feedback is registered in this process, checked at each turn.
+  // Later commands replace the stored values.
+  const overridden = new Set<string>();
+  let runtimeInstructions: string | undefined;
+  let feedbackInstructions: string | undefined;
+  const feedbackTool = \`mcp__\${mcpNamespace("t3-code")}__t3_feedback\`;
+  const feedbackReachable = () => {
+    try {
+      // A user's own t3-code server replaces T3's, so its t3_feedback is not T3's.
+      return hasT3 && !overridden.has(mcpNamespace("t3-code")) && builtinMcpConnects() && typeof pi.getAllTools === "function" &&
+        pi.getAllTools().some((tool) => tool.name === feedbackTool && tool.exposure !== "hidden");
+    } catch {
+      return false;
+    }
+  };
+  const nonBlank = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
+  pi.registerCommand(RUNTIME_INSTRUCTIONS_COMMAND, {
+    description: "Set the runtime instructions T3 Code adds to the system prompt",
+    handler: async (args) => {
+      runtimeInstructions = undefined;
+      feedbackInstructions = undefined;
+      try {
+        const value = JSON.parse(args);
+        runtimeInstructions = nonBlank(value?.runtime);
+        feedbackInstructions = nonBlank(value?.feedback);
+      } catch {
+        // An unreadable command clears the block rather than keeping a stale one.
+      }
+    },
+  });
+  const runtimeBlock = () => {
+    if (runtimeInstructions === undefined) return "";
+    return "\\n\\n" + runtimeInstructions + (feedbackReachable() && feedbackInstructions ? "\\n\\n" + feedbackInstructions : "");
+  };
+  const minimalPrompt = delegatedTask && env(ROLE_ENV) === "browser";
+  if (!hasT3) {
+    // Without T3's guidance hook below, still give the model the runtime block.
+    pi.on("before_agent_start", (event) => {
+      const block = minimalPrompt ? "" : runtimeBlock().trim();
+      if (!block) return undefined;
+      const sections = event.systemPromptOptions?.sections;
+      if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
+        sections.t3_runtime_instructions = block;
+        return undefined;
+      }
+      return { systemPrompt: event.systemPrompt + "\\n\\n" + block };
+    });
+  }
   if (servers.length === 0) return;
 
   // Pi's MCP connects these with the thread's credentials. A server of the same name in
@@ -866,7 +919,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
     return found;
   };
-  const overridden = new Set<string>();
   const checkOverrides = (ctx: ExtensionContext) => {
     overridden.clear();
     const configured = configuredServers(ctx);
@@ -1003,7 +1055,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       ? options?.contextFiles?.map((file) => ({ path: file.path, characters: file.content.length })) ?? [] : [];
     promptSkills = options?.forceSystemPrompt === undefined
       ? options?.skills?.map((skill) => ({ name: skill.name, path: skill.filePath })) ?? [] : [];
-    const instructions = (process.env[INSTRUCTIONS_ENV] ?? ORCHESTRATION_INSTRUCTIONS) + (!helper && !env(NO_PR_LINKING_ENV) ? "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS : "");
+    const instructions = (process.env[INSTRUCTIONS_ENV] ?? ORCHESTRATION_INSTRUCTIONS) + (!helper && !env(NO_PR_LINKING_ENV) ? "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS : "") + (browser ? "" : runtimeBlock());
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.

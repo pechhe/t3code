@@ -57,6 +57,11 @@ import { parsePiCompactCommand, type PiCompactCommand } from "./commands.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  AGENT_FEEDBACK_INSTRUCTIONS,
+  buildRuntimeInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
+import { PI_T3_RUNTIME_INSTRUCTIONS_COMMAND } from "./piT3Extension.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import {
   ProviderAdapterDriverCreateError,
@@ -135,6 +140,7 @@ function piPromptCache(message: unknown): PiPromptCache | undefined {
 const PI_REQUEST_TIMEOUT_MS = 15_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
 const decodePiJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const encodeJsonValue = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const PI_SESSION_TIMEOUT_MS = 60_000;
 const MAX_EXTENSION_STATUSES = 32;
 const MAX_EXTENSION_STATUS_KEY_LENGTH = 256;
@@ -3862,6 +3868,66 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         }
       });
 
+      // Feedback mode and folders change between turns, and a respawned process starts without the
+      // block, so every turn sends it. Pi switches models per turn, so the text names none.
+      // A process without the extension would take the command as a user message, so ask it first.
+      let runtimeCommandProbe:
+        | { readonly connection: unknown; readonly loaded: boolean }
+        | undefined;
+      const applyRuntimeInstructions = Effect.fnUntraced(function* (
+        turnInput: Pick<
+          ProviderAdapter.ProviderAdapterV2TurnInput,
+          "agentFeedback" | "runtimePolicy"
+        >,
+      ) {
+        if (runtimeCommandProbe?.connection !== connection) {
+          const commands = yield* request({ type: "get_commands" }).pipe(
+            Effect.orElseSucceed(() => undefined),
+          );
+          const list = recordField(commands, "commands");
+          // A failed inventory proves nothing about the process, so the next turn asks again.
+          if (!Array.isArray(list)) return;
+          // A prompt template or skill of the same name would start a run instead.
+          const samePath = (value: string | undefined) =>
+            value === undefined ||
+            value.replace(/\\/g, "/").replace(/\/+$/, "") ===
+              extensionPath.replace(/\\/g, "/").replace(/\/+$/, "");
+          runtimeCommandProbe = {
+            connection,
+            loaded: list.some(
+              (entry) =>
+                recordString(entry, "name") === PI_T3_RUNTIME_INSTRUCTIONS_COMMAND &&
+                recordString(entry, "source") === "extension" &&
+                samePath(recordString(recordField(entry, "sourceInfo"), "path")) &&
+                samePath(recordString(entry, "path")),
+            ),
+          };
+        }
+        if (runtimeCommandProbe === undefined) return;
+        if (!runtimeCommandProbe.loaded) return;
+        const payload = {
+          runtime: buildRuntimeInstructions({
+            harness: "Pi",
+            agentFeedback: "off",
+            // The extension's own prompt already carries the PR-linking block.
+            pullRequestLinking: false,
+            runtimePolicy: turnInput.runtimePolicy,
+          }),
+          // The extension adds this line only when T3's tools exist in the process.
+          feedback: AGENT_FEEDBACK_INSTRUCTIONS[turnInput.agentFeedback ?? "off"],
+        };
+        const result = yield* request({
+          type: "prompt",
+          message: `/${PI_T3_RUNTIME_INSTRUCTIONS_COMMAND} ${encodeJsonValue(payload)}`,
+        });
+        const disposition = recordString(result, "disposition");
+        if (disposition !== undefined && disposition !== "handled") {
+          return yield* protocolError(
+            "T3 Code's Pi extension did not apply the runtime instructions",
+          );
+        }
+      });
+
       const resolvePromptPayload = Effect.fnUntraced(function* (
         text: string,
         attachments: ReadonlyArray<ChatAttachment>,
@@ -4004,7 +4070,10 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             const continuation =
               turnInput.message.createdBy === "agent" &&
               turnInput.message.creationSource === "provider";
-            if (!continuation) yield* applySelection(turnInput.modelSelection);
+            if (!continuation) {
+              yield* applySelection(turnInput.modelSelection);
+              yield* applyRuntimeInstructions(turnInput);
+            }
             if (turnInput.appThread.title !== appliedSessionName) {
               yield* request({
                 type: "set_session_name",

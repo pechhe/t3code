@@ -14,6 +14,7 @@ import { PI_T3_EXTENSION_SOURCE } from "./piT3Extension.ts";
 
 export interface FakePiTool {
   readonly name: string;
+  readonly exposure?: string;
   readonly sourceInfo?: {
     readonly path?: string;
     readonly source?: string;

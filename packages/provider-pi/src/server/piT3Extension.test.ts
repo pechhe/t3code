@@ -15,6 +15,7 @@ import {
   PI_READ_ONLY_BASH_DEFAULT_TIMEOUT_SECONDS,
   T3_TOOL_TIMEOUT_SECONDS,
 } from "./piT3Extension.ts";
+import { PI_T3_RUNTIME_INSTRUCTIONS_COMMAND } from "./piT3Extension.ts";
 import { loadPiT3Extension, type FakePiTool } from "./piT3Extension.testkit.ts";
 import { PI_READ_ONLY_SHELL_FILENAME, PI_READ_ONLY_SHELL_SOURCE } from "./readOnlyShellSource.ts";
 
@@ -117,6 +118,128 @@ describe("Pi orchestration prompt section", () => {
     assert.isUndefined(result);
     assert.include(sections.t3_code_orchestration, "orchestrator_capabilities");
     assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+  });
+});
+
+describe("Pi runtime instructions command", () => {
+  const send = (
+    extension: Awaited<ReturnType<typeof loadPiT3Extension>>,
+    runtime: string,
+    feedback?: string,
+  ) =>
+    extension.commands.get(PI_T3_RUNTIME_INSTRUCTIONS_COMMAND)!(
+      JSON.stringify({ runtime, feedback }),
+    );
+  const prompt = async (extension: Awaited<ReturnType<typeof loadPiT3Extension>>) => {
+    await extension.hook<(event: unknown, ctx: unknown) => unknown>("session_start")?.({}, {});
+    const result = (await extension.hook<AgentStartHook>("before_agent_start")({
+      systemPrompt: "base",
+    })) as { systemPrompt?: string } | undefined;
+    return result?.systemPrompt ?? "";
+  };
+
+  it("appends the latest block verbatim and replaces it on the next command", async () => {
+    const extension = await loadPiT3Extension();
+    assert.notInclude(await prompt(extension), "<runtime_info>");
+
+    const first = '<runtime_info>$HOME @file \\n\n  tab\t "quoted" ${x}</runtime_info>\nline two';
+    await send(extension, first);
+    assert.isTrue((await prompt(extension)).endsWith("\n\n" + first));
+
+    await send(extension, "<runtime_info>second</runtime_info>");
+    const withSecond = await prompt(extension);
+    assert.notInclude(withSecond, "$HOME");
+    assert.isTrue(withSecond.endsWith("\n\n<runtime_info>second</runtime_info>"));
+
+    await extension.commands.get(PI_T3_RUNTIME_INSTRUCTIONS_COMMAND)!("not json");
+    assert.notInclude(await prompt(extension), "<runtime_info>");
+  });
+
+  it("keeps a browser helper's prompt minimal but gives other helpers the block", async () => {
+    const browser = await loadPiT3Extension({ role: "browser", delegatedInstructions: "child" });
+    await send(browser, "<runtime_info>x</runtime_info>");
+    assert.notInclude(await prompt(browser), "<runtime_info>");
+
+    const scout = await loadPiT3Extension({ role: "scout", delegatedInstructions: "child" });
+    await send(scout, "<runtime_info>x</runtime_info>");
+    assert.include(await prompt(scout), "<runtime_info>x</runtime_info>");
+  });
+
+  const feedbackTool = { name: "mcp__t3_code__t3_feedback", exposure: "codemode" };
+
+  it("adds the feedback line only while t3_feedback is registered, per turn", async () => {
+    const withT3 = await loadPiT3Extension({ allTools: [feedbackTool] });
+    await send(withT3, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+    assert.include(await prompt(withT3), "FEEDBACK LINE");
+
+    const noMcp = await loadPiT3Extension({ builtinMcp: false, allTools: [feedbackTool] });
+    await send(noMcp, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+    const noMcpPrompt = await prompt(noMcp);
+    assert.include(noMcpPrompt, "<runtime_info>x</runtime_info>");
+    assert.notInclude(noMcpPrompt, "FEEDBACK LINE");
+  });
+
+  it("omits the feedback line when MCP connected but t3_feedback never registered", async () => {
+    const extension = await loadPiT3Extension({ allTools: [] });
+    await send(extension, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+    assert.notInclude(await prompt(extension), "FEEDBACK LINE");
+  });
+
+  it("follows a late connect and a disconnect without a new session", async () => {
+    const extension = await loadPiT3Extension({ allTools: [] });
+    await send(extension, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+    assert.notInclude(await prompt(extension), "FEEDBACK LINE");
+    extension.allTools.push(feedbackTool);
+    assert.include(await prompt(extension), "FEEDBACK LINE");
+    extension.allTools.splice(0);
+    assert.notInclude(await prompt(extension), "FEEDBACK LINE");
+  });
+
+  it("adds no feedback line and re-registers nothing when feedback turns on without t3_feedback listed", async () => {
+    const extension = await loadPiT3Extension({ allTools: [] });
+    await prompt(extension);
+    const registered = extension.servers.length;
+    await send(extension, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+    const text = await prompt(extension);
+    assert.include(text, "<runtime_info>x</runtime_info>");
+    assert.notInclude(text, "FEEDBACK LINE");
+    assert.lengthOf(extension.servers, registered);
+
+    // A new session lists the tool once T3 serves it.
+    extension.allTools.push(feedbackTool);
+    assert.include(await prompt(extension), "FEEDBACK LINE");
+    assert.lengthOf(extension.servers, registered);
+  });
+
+  it("adds no feedback line when a user's mcp.json replaces t3-code", async () => {
+    const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pi-feedback-override-"));
+    try {
+      await NodeFSP.writeFile(
+        NodePath.join(root, "mcp.json"),
+        JSON.stringify({ mcpServers: { "t3-code": { url: "http://mine.invalid/mcp" } } }),
+      );
+      const extension = await loadPiT3Extension({ agentDir: root, allTools: [feedbackTool] });
+      await send(extension, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+      const text = await prompt(extension);
+      assert.include(text, "<runtime_info>x</runtime_info>");
+      assert.notInclude(text, "FEEDBACK LINE");
+
+      extension.allTools.splice(0);
+      const registered = extension.servers.length;
+      await send(extension, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+      assert.lengthOf(extension.servers, registered);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("still gives the block when the thread has no T3 tools", async () => {
+    const extension = await loadPiT3Extension({ withoutT3: true });
+    await send(extension, "<runtime_info>x</runtime_info>", "FEEDBACK LINE");
+    const text = await prompt(extension);
+    assert.include(text, "<runtime_info>x</runtime_info>");
+    assert.notInclude(text, "FEEDBACK LINE");
+    assert.notInclude(text, "orchestrator_capabilities");
   });
 });
 

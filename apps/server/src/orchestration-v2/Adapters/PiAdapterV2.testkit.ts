@@ -24,6 +24,8 @@ import { PI_PROVIDER, PiAdapterV2Driver } from "@t3tools/provider-pi/server";
 
 export const PI_RPC_REPLAY_PROTOCOL = "pi.rpc-jsonl";
 export const PI_REPLAY_ANY = "<any>";
+/** Emitted frames name the injected extension by this placeholder; replay substitutes the process's `--extension` path. */
+export const PI_REPLAY_EXTENSION_PATH = "<extension-path>";
 
 const PiRpcReplayTranscript = Schema.Struct({
   provider: Schema.Literal(PI_PROVIDER),
@@ -142,6 +144,22 @@ function processStartFrame(command: ChildProcess.Command) {
   return { type: "process_start", args: [...args] };
 }
 
+function extensionPathOf(command: ChildProcess.Command): string | undefined {
+  const args = ChildProcess.isStandardCommand(command) ? command.args : [];
+  const path = args[args.indexOf("--extension") + 1];
+  return typeof path === "string" ? path : undefined;
+}
+
+function withExtensionPath(value: unknown, extensionPath: string | undefined): unknown {
+  if (extensionPath === undefined) return value;
+  if (value === PI_REPLAY_EXTENSION_PATH) return extensionPath;
+  if (Array.isArray(value)) return value.map((entry) => withExtensionPath(entry, extensionPath));
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, entry]) => [key, withExtensionPath(entry, extensionPath)]),
+  );
+}
+
 function entryProcess(entry: ProviderReplayEntryType): number {
   const label = entry.type === "runtime_exit" ? undefined : entry.label;
   const match = label === undefined ? null : /@p(\d+)$/u.exec(label);
@@ -178,6 +196,7 @@ interface PiReplayProcess {
   readonly ordinal: number;
   readonly stdout: Queue.Queue<Uint8Array, Cause.Done>;
   readonly ids: Map<string, string>;
+  readonly extensionPath: string | undefined;
   open: boolean;
 }
 
@@ -203,6 +222,7 @@ class PiReplayController {
       ordinal: this.processes.length + 1,
       stdout,
       ids: new Map(),
+      extensionPath: extensionPathOf(command),
       open: true,
     };
     this.processes.push(process);
@@ -317,7 +337,8 @@ class PiReplayController {
       const reboundId = typeof recordedId === "string" ? process.ids.get(recordedId) : undefined;
       const rebound =
         isRecord(frame) && reboundId !== undefined ? { ...frame, id: reboundId } : frame;
-      Queue.offerUnsafe(process.stdout, new TextEncoder().encode(`${encodeJsonLine(rebound)}\n`));
+      const resolved = withExtensionPath(rebound, process.extensionPath);
+      Queue.offerUnsafe(process.stdout, new TextEncoder().encode(`${encodeJsonLine(resolved)}\n`));
     }
     return emitted;
   }

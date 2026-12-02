@@ -43,6 +43,7 @@ import { makePiAdapterV2, PiAdapterV2Driver, type PiAdapterV2Options } from "./a
 import type { PiRpcRecord } from "./rpc.ts";
 import { loadPiT3Extension } from "./piT3Extension.testkit.ts";
 import { PI_T3_SERVICE_TIER_COMMAND } from "./mcpExtensionSource.ts";
+import { PI_T3_RUNTIME_INSTRUCTIONS_COMMAND } from "./piT3Extension.ts";
 
 const layerTest = Layer.mergeAll(
   NodeServices.layer,
@@ -94,6 +95,7 @@ interface FakePi {
   readonly queueModels: (models: ReadonlyArray<unknown>) => void;
   readonly vetoNextNewSession: () => void;
   readonly allRequests: () => ReadonlyArray<PiRpcRecord>;
+  readonly runtimeInstructionRequests: () => ReadonlyArray<string>;
   readonly promptThinkingLevels: ReadonlyArray<string>;
   readonly promptModels: ReadonlyArray<string>;
   /** Simulates a native extension changing Pi's active selection. */
@@ -107,6 +109,12 @@ interface FakePi {
   readonly reloadExtensions: (newSessionFile?: string) => void;
   /** Pi before 0.99 acknowledges prompts without a disposition. */
   readonly omitPromptDisposition: () => void;
+  /** Pi without T3's extension: get_commands lacks the runtime command. */
+  readonly withoutRuntimeCommand: () => void;
+  /** Replaces the runtime command's get_commands entry, e.g. a same-named prompt template. */
+  readonly setRuntimeCommandEntry: (entry: Record<string, unknown>) => void;
+  /** Fails the next n get_commands requests. */
+  readonly failGetCommands: (times: number) => void;
   readonly queueStats: (data: unknown) => void;
   /** Pi before 0.84.4 answers clear_queue as an unknown command. */
   readonly setClearQueue: (
@@ -145,6 +153,10 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   const stateQueue: Array<Record<string, unknown>> = [];
   const statsQueue: Array<unknown> = [];
   const allRequests: Array<PiRpcRecord> = [];
+  const runtimeInstructionRequests: Array<string> = [];
+  let hasRuntimeCommand = true;
+  let runtimeCommandEntry: Record<string, unknown> = { source: "extension" };
+  let getCommandsFailures = 0;
   let deferState = false;
   let deferredStateStarted: Deferred.Deferred<void> | undefined;
   let deferredStateRequest: PiRpcRecord | undefined;
@@ -169,6 +181,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
   let promptDisposition = true;
   let currentModel = "default";
   const serviceTierCommand = `/${PI_T3_SERVICE_TIER_COMMAND}`;
+  const runtimeInstructionsCommand = `/${PI_T3_RUNTIME_INSTRUCTIONS_COMMAND}`;
 
   const emit = (record: PiRpcRecord, chunkBytes?: number) =>
     Effect.gen(function* () {
@@ -192,6 +205,19 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
       success: true,
     };
     switch (record["type"]) {
+      case "get_commands":
+        if (getCommandsFailures > 0) {
+          getCommandsFailures -= 1;
+          return { ...base, success: false, error: "commands unavailable" };
+        }
+        return {
+          ...base,
+          data: {
+            commands: hasRuntimeCommand
+              ? [{ name: PI_T3_RUNTIME_INSTRUCTIONS_COMMAND, ...runtimeCommandEntry }]
+              : [],
+          },
+        };
       case "get_state":
         if (failStateAfter !== null && failStateAfter-- === 0) {
           failStateAfter = null;
@@ -294,6 +320,21 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
         stdinBuffer = stdinBuffer.slice(newline + 1);
         if (line.length === 0) continue;
         const record = decodeJsonLine(line) as PiRpcRecord;
+        // Sent every turn; answered at once and kept out of the queue and request log.
+        if (
+          record["type"] === "prompt" &&
+          String(record["message"]).startsWith(runtimeInstructionsCommand)
+        ) {
+          runtimeInstructionRequests.push(String(record["message"]));
+          yield* emit({
+            type: "response",
+            id: record["id"],
+            command: "prompt",
+            success: true,
+            data: { disposition: "handled" },
+          });
+          continue;
+        }
         if (
           record["type"] === "prompt" &&
           !String(record["message"]).startsWith(serviceTierCommand)
@@ -374,6 +415,15 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
       serviceTier = null;
       if (newSessionFile !== undefined) sessionFile = newSessionFile;
     },
+    withoutRuntimeCommand: () => {
+      hasRuntimeCommand = false;
+    },
+    setRuntimeCommandEntry: (entry) => {
+      runtimeCommandEntry = entry;
+    },
+    failGetCommands: (times) => {
+      getCommandsFailures = times;
+    },
     omitPromptDisposition: () => {
       promptDisposition = false;
     },
@@ -414,6 +464,7 @@ const makeFakePi: Effect.Effect<FakePi> = Effect.gen(function* () {
       vetoNewSession = true;
     },
     allRequests: () => allRequests,
+    runtimeInstructionRequests: () => runtimeInstructionRequests,
     vetoNextSwitch: () => {
       vetoSwitch = true;
     },
@@ -560,6 +611,9 @@ const startTurn = Effect.fnUntraced(function* (
   threadId = THREAD_ID,
   continuation = false,
   videoFrames?: ProviderAdapter.ProviderAdapterV2TurnMessage["videoFrames"],
+  turn: Partial<
+    Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "agentFeedback" | "runtimePolicy">
+  > = {},
 ) {
   const appThread = yield* makeAppThread(model, threadId);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
@@ -582,10 +636,199 @@ const startTurn = Effect.fnUntraced(function* (
     },
     modelSelection: selection ?? modelSelection(model),
     runtimePolicy,
+    ...turn,
   });
 });
 
 describe("PiAdapterV2", () => {
+  it.effect("sends the runtime block every turn, with the turn's feedback mode and folders", () =>
+    Effect.gen(function* () {
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      yield* sessions.set({
+        environmentId: EnvironmentId.make("environment-pi-runtime"),
+        threadId: THREAD_ID,
+        providerSessionId: "mcp-session-pi-runtime",
+        providerInstanceId: PI_INSTANCE_ID,
+        endpoint: "http://fixture.invalid/mcp",
+        authorizationHeader: "Bearer fixture-token",
+        browserToolsAvailable: false,
+      });
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      const folders = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        ...runtimePolicy,
+        cwd: "/work/a",
+        workspace: {
+          folders: [
+            { name: "a", path: "/work/a", isGitRepository: true },
+            { name: "b", path: "/work/b", isGitRepository: false },
+          ],
+          extraRoots: ["/work/b"],
+        },
+      });
+      const turns = [
+        { agentFeedback: "auto" as const },
+        { agentFeedback: "off" as const, runtimePolicy: folders },
+        {},
+      ];
+      for (const [index, turn] of turns.entries()) {
+        yield* startTurn(
+          runtime,
+          providerThread,
+          "default",
+          [],
+          "Hello",
+          undefined,
+          index + 1,
+          THREAD_ID,
+          false,
+          undefined,
+          turn,
+        );
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent((event) => event.type === "turn.terminal");
+      }
+      const sent = fake.runtimeInstructionRequests().map((message) => {
+        const [command, ...json] = message.split(" ");
+        assert.equal(command, `/${PI_T3_RUNTIME_INSTRUCTIONS_COMMAND}`);
+        assert.notInclude(message, "\n");
+        return JSON.parse(json.join(" ")) as { runtime: string; feedback: string };
+      });
+      assert.lengthOf(sent, 3);
+      for (const { runtime: text } of sent) {
+        assert.include(text, "<runtime_info>");
+        assert.include(text, "files viewer");
+        assert.notInclude(text, "<pull_request_linking>");
+        assert.notInclude(text, "model slug");
+      }
+      // The block never names t3_feedback; the separate line follows the turn's mode.
+      assert.include(sent[0]!.feedback, "t3_feedback");
+      assert.notInclude(sent[0]!.runtime, "<workspace_folders>");
+      assert.equal(sent[1]!.feedback, "");
+      assert.include(sent[1]!.runtime, "<workspace_folders>");
+      assert.include(sent[1]!.runtime, "/work/b");
+      // Settings are read per turn: the third turn carries neither.
+      assert.notInclude(sent[2]!.runtime, "<workspace_folders>");
+      assert.equal(sent[2]!.feedback, "");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("sends the feedback line without deciding whether T3 tools exist", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(
+        runtime,
+        providerThread,
+        "default",
+        [],
+        "Hello",
+        undefined,
+        1,
+        THREAD_ID,
+        false,
+        undefined,
+        {
+          agentFeedback: "auto",
+        },
+      );
+      const [message] = fake.runtimeInstructionRequests();
+      const sent = JSON.parse(message!.slice(message!.indexOf(" ") + 1));
+      assert.notInclude(sent.runtime, "t3_feedback");
+      assert.include(sent.feedback, "t3_feedback");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("does not send the command to a Pi process without T3's extension", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      fake.withoutRuntimeCommand();
+      const { runtime } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      yield* startTurn(runtime, providerThread, "default", [], "Hello", undefined, 1, THREAD_ID);
+      yield* fake.takeRequest("prompt");
+      assert.lengthOf(fake.runtimeInstructionRequests(), 0);
+      assert.isFalse(
+        fake.allRequests().some((request) => String(request["message"]).includes("t3-runtime")),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  const runTurns = (configure: (fake: FakePi) => void, turns: number) =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      configure(fake);
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection("default"),
+        runtimePolicy,
+      });
+      for (let turn = 1; turn <= turns; turn += 1) {
+        yield* startTurn(
+          runtime,
+          providerThread,
+          "default",
+          [],
+          "Hello",
+          undefined,
+          turn,
+          THREAD_ID,
+        );
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent((event) => event.type === "turn.terminal");
+      }
+      return fake;
+    });
+
+  it.effect("does not send the command when a prompt template shares its name", () =>
+    Effect.gen(function* () {
+      const fake = yield* runTurns(
+        (f) => f.setRuntimeCommandEntry({ source: "prompt", sourceInfo: { path: "/p/x.md" } }),
+        1,
+      );
+      assert.lengthOf(fake.runtimeInstructionRequests(), 0);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("does not send the command from an extension at another path", () =>
+    Effect.gen(function* () {
+      const fake = yield* runTurns(
+        (f) =>
+          f.setRuntimeCommandEntry({ source: "extension", sourceInfo: { path: "/other/ext.ts" } }),
+        1,
+      );
+      assert.lengthOf(fake.runtimeInstructionRequests(), 0);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("probes again after a failed get_commands instead of caching it", () =>
+    Effect.gen(function* () {
+      const fake = yield* runTurns((f) => f.failGetCommands(1), 2);
+      assert.lengthOf(fake.runtimeInstructionRequests(), 1);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("sends labeled video images and skips vanished frames", () =>
     Effect.gen(function* () {
       const videoFs = yield* FileSystem.FileSystem;

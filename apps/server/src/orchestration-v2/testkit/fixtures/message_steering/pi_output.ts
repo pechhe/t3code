@@ -28,7 +28,11 @@ export function assertPiMessageSteeringOutput(
   const outbound = transcript.entries.flatMap((entry) =>
     entry.type === "expect_outbound" ? [entry.frame] : [],
   );
-  const prompts = outbound.filter((frame) => frameField(frame, "type") === "prompt");
+  const prompts = outbound.filter(
+    (frame) =>
+      frameField(frame, "type") === "prompt" &&
+      !String(frameField(frame, "message")).startsWith("/t3-runtime-instructions "),
+  );
   assert.deepEqual(
     prompts.map((frame) => [frameField(frame, "message"), frameField(frame, "streamingBehavior")]),
     [

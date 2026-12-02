@@ -15,6 +15,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   makePiRecordingSpawner,
   PI_REPLAY_ANY,
+  PI_REPLAY_EXTENSION_PATH,
   PI_RPC_REPLAY_PROTOCOL,
   PiOrchestratorReplayHarness,
 } from "../src/orchestration-v2/Adapters/PiAdapterV2.testkit.ts";
@@ -87,8 +88,21 @@ function normalizeEntries(input: {
     `${escapeRegExp(input.sessionDir)}/[^\\s"']+?\\.jsonl`,
     "gu",
   );
+  // The injected extension lives in a per-run cache path that get_commands reports back.
+  const extensionPaths = input.entries.flatMap((entry) =>
+    entry.type === "expect_outbound" &&
+    isRecord(entry.frame) &&
+    entry.frame.type === "process_start" &&
+    Array.isArray(entry.frame.args)
+      ? entry.frame.args.filter(
+          (arg, index, args): arg is string =>
+            typeof arg === "string" && args[index - 1] === "--extension",
+        )
+      : [],
+  );
   const normalizeString = (value: string): string =>
-    value
+    extensionPaths
+      .reduce((text, path) => text.replaceAll(path, PI_REPLAY_EXTENSION_PATH), value)
       .replace(sessionFilePattern, (file) => {
         const existing = sessionFiles.get(file);
         if (existing !== undefined) return existing;
