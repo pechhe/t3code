@@ -122,7 +122,7 @@ const metrics = Tool.make("t3_champions_metrics", {
 const report = Tool.make("t3_champions_report", {
   ...shared,
   description:
-    "Complete your readings run or goal review. Readings: use the frozen methods from t3_champions_check_context; copy metricId, version, unit and source verbatim; put commands, paths and collection details in evidence; failed collection is value null, status error, never invented. Include every required metric it lists once; server-collected ones are refused. A goal review sends no samples and must send goalScore (0-10 for the whole goal, reasons it is not higher, change since the previous score citing readings), and may add at most 3 learnings per finding and learningCandidates (statement, evidence, home) for learnings no finding owns; a readings run's goalScore, learnings and candidates are refused. Each new finding opens a case; supply existingFindingId to update an open one. A setup run's summary alone completes it.",
+    "Complete a readings run, goal review or setup. Readings: use frozen methods from t3_champions_check_context (copy metricId, version, unit, source; evidence holds commands/paths; failed is value null, status error; include every required metric once; server-collected refused). Reviews: samples [], goalScore (0-10, reasons, change), max 2 new findings (min 1 below target; optional decision), max 3 learnings/finding and learningCandidates (readings refuse these). Pass existingFindingId to update an open finding.",
   parameters: Schema.Struct({
     samples: Schema.optional(ChampionReportInput.fields.samples),
     findings: Schema.optional(ChampionReportInput.fields.findings),

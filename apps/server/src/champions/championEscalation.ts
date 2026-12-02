@@ -14,11 +14,6 @@ import type {
 export const NOT_SAVED_PREFIX = "Not saved to agent-config: ";
 /** Runs of one rhythm in a row that end without a clean report before a Champion is stuck; fewer stay quiet. */
 const STUCK_AFTER_FAILURES = 3;
-/** A goal finding's id ends with this; its score, not a metric, opens it. */
-export const GOAL_FINDING_SUFFIX = ":goal";
-const isGoalFinding = (finding: { readonly id: string }) =>
-  finding.id.endsWith(GOAL_FINDING_SUFFIX);
-
 /** A Champion's one tidy-up finding ends with this; it carries learning candidates no finding owns. */
 export const TIDY_UP_FINDING_SUFFIX = ":tidy-up";
 export const isTidyUpFinding = (finding: { readonly id: string }) =>
@@ -70,15 +65,13 @@ export const classifyFinding = (
       ? "Decision requested"
       : finding.alarm === true
         ? "Alarm reached"
-        : isGoalFinding(finding)
-          ? "Goal score below target"
-          : isTidyUpFinding(finding)
-            ? "Learnings to record"
-            : finding.metricId !== null
-              ? "Metric outside target"
-              : journey
-                ? "Confirmed journey failure"
-                : "New finding",
+        : isTidyUpFinding(finding)
+          ? "Learnings to record"
+          : finding.metricId !== null
+            ? "Metric outside target"
+            : journey
+              ? "Confirmed journey failure"
+              : "New finding",
     resolved: settledStatus(finding),
     ...(finding.alarm === true ? { alarm: true } : {}),
   };

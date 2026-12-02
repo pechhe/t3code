@@ -6811,7 +6811,13 @@ describe("escalation threads", () => {
           yield* service.runReview({ id: config.id });
           yield* service.report(f.caller(), {
             samples: [],
-            findings: [],
+            findings: [
+              {
+                existingFindingId: finding.id,
+                title: finding.title,
+                evidence: "Errors keep breaching.",
+              },
+            ],
             summary: "Angles: reliability, tests.",
             goalScore: { score: 5, reasons: "Errors keep breaching.", change: "First score." },
           });
@@ -7169,7 +7175,7 @@ describe("observe and score (T3-928)", () => {
   );
 
   it.effect(
-    "opens one goal finding below target, keeps it on a lower score, and closes it back at target while its case never ran",
+    "opens no :goal finding, rejects below-target reviews without findings, caps new review findings at 2, and supports decision proposals",
     () =>
       withFixture((f, service) =>
         Effect.gen(function* () {
@@ -7177,24 +7183,168 @@ describe("observe and score (T3-928)", () => {
           yield* service.upsert({ ...config, goalReview: { target: 9 } });
           yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
           yield* service.runReview({ id: config.id });
-          const below = yield* service.report(f.caller(), goal(8));
-          const finding = below.findings.find((x) => x.id.endsWith(":goal"))!;
-          assert.equal(finding.status, "open");
-          assert.equal(f.escalationLaunches.length, 1);
-          yield* service.runReview({ id: config.id });
-          yield* service.report(f.caller(), goal(6));
-          assert.equal(f.escalationLaunches.length, 1);
-          yield* service.runReview({ id: config.id });
-          const recovered = yield* service.report(f.caller(), goal(9));
-          assert.equal(recovered.findings.find((x) => x.id === finding.id)!.status, "dismissed");
-          assert.isTrue(
-            f.commands.some(
-              (command) =>
-                command.type === "thread.settle" && command.threadId === finding.escalationThreadId,
-            ),
+          const emptyBelow = yield* Effect.flip(service.report(f.caller(), goal(8))).pipe(
+            Effect.orDie,
           );
+          assert.equal(emptyBelow.reason, "invalid");
+          assert.include(emptyBelow.detail, "below target");
+
+          const tooMany = yield* Effect.flip(
+            service.report(f.caller(), {
+              ...goal(6),
+              findings: [
+                { title: "One", evidence: "First" },
+                { title: "Two", evidence: "Second" },
+                { title: "Three", evidence: "Third" },
+              ],
+            }),
+          ).pipe(Effect.orDie);
+          assert.equal(tooMany.reason, "invalid");
+          assert.include(tooMany.detail, "at most 2 new findings");
+
+          const reported = yield* service.report(f.caller(), {
+            ...goal(6),
+            findings: [
+              { title: "Slow build step", evidence: "Adds 90s per landing." },
+              {
+                title: "Drop duplicate check layer",
+                evidence: "Two checks run the same lint suite.",
+                decision: {
+                  question: "Remove the duplicate pre-check?",
+                  proposal: {
+                    action: "Delete the redundant wrapper",
+                    why: "Saves 45s per landing without reducing coverage",
+                  },
+                },
+              },
+            ],
+          });
+          assert.isUndefined(reported.findings.find((x) => x.id.endsWith(":goal")));
+          assert.equal(reported.findings.length, 2);
+          const decisionFinding = reported.findings.find(
+            (x) => x.title === "Drop duplicate check layer",
+          )!;
+          assert.equal(decisionFinding.decision?.status, "requested");
+          assert.equal(decisionFinding.decision?.question, "Remove the duplicate pre-check?");
+          assert.equal(f.escalationLaunches.length, 2);
+
+          // Readings runs refuse decision proposals.
+          yield* service.runCheck({ id: config.id });
+          const readingsDecision = yield* Effect.flip(
+            service.report(f.caller(), {
+              samples: [sample],
+              findings: [
+                {
+                  title: "Readings decision",
+                  evidence: "Not allowed here.",
+                  decision: { question: "Should not pass" },
+                },
+              ],
+              summary: "Attempted decision on readings",
+            }),
+          ).pipe(Effect.orDie);
+          assert.equal(readingsDecision.reason, "invalid");
+          yield* service.report(f.caller(), {
+            samples: [{ ...sample, value: 0 }],
+            findings: [],
+            summary: "OK",
+          });
+
+          // Reconfirming an open finding via existingFindingId satisfies below-target and does not count toward the 2-new cap.
+          yield* service.runReview({ id: config.id });
+          const reconfirmed = yield* service.report(f.caller(), {
+            ...goal(7),
+            findings: [
+              {
+                existingFindingId: reported.findings[0]!.id,
+                title: reported.findings[0]!.title,
+                evidence: "Still adds 90s.",
+              },
+              { title: "Third finding", evidence: "New 1." },
+              { title: "Fourth finding", evidence: "New 2." },
+            ],
+          });
+          assert.equal(reconfirmed.findings.length, 4);
         }),
       ),
+  );
+
+  it.effect(
+    "caps concurrent non-alarm Away case starts at 3 and never auto-starts decision-requested findings",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          yield* definitions(service);
+          yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
+          // Open 4 regular findings via readings + 1 decision finding via review while attended.
+          yield* service.runCheck({ id: config.id });
+          yield* service.report(f.caller(), {
+            samples: [sample],
+            findings: [
+              { title: "Backlog A", evidence: "A" },
+              { title: "Backlog B", evidence: "B" },
+              { title: "Backlog C", evidence: "C" },
+              { title: "Backlog D", evidence: "D" },
+            ],
+            summary: "Backlog",
+          });
+          yield* service.runReview({ id: config.id });
+          const afterReview = yield* service.report(f.caller(), {
+            ...goal(6),
+            findings: [
+              {
+                title: "Needs Henry decision",
+                evidence: "Structural choice.",
+                decision: { question: "Simplify layer X?" },
+              },
+            ],
+          });
+          const decisionThread = afterReview.findings.find(
+            (x) => x.title === "Needs Henry decision",
+          )!.escalationThreadId!;
+          const awayStarts = () => f.sent.filter((m) => m.text.includes("Henry is away"));
+          assert.equal(awayStarts().length, 0);
+
+          // Turning Away on starts at most 3 non-alarm cases and skips the decision case.
+          yield* f.settings.setAway(true).pipe(Effect.orDie);
+          yield* service.runDue;
+          assert.equal(awayStarts().length, 3);
+          assert.isFalse(awayStarts().some((m) => m.threadId === decisionThread));
+        }),
+      ),
+  );
+
+  it.effect("settles untouched legacy :goal findings during runDue", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        yield* definitions(service);
+        yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql<{
+          document_json: string;
+        }>`SELECT document_json FROM champions WHERE id = ${config.id}`.pipe(Effect.orDie);
+        const doc = JSON.parse(rows[0]!.document_json);
+        const goalThread = ThreadId.make("legacy-goal-thread");
+        doc.findings.push({
+          id: `${config.id}:goal`,
+          metricId: null,
+          seriesId: null,
+          title: "Legacy goal finding",
+          evidence: "Old score",
+          status: "open",
+          revision: null,
+          escalationThreadId: goalThread,
+          updatedAt: "1970-01-01T00:00:00.000Z",
+        });
+        doc.champion.openFindingCount = 1;
+        yield* sql`UPDATE champions SET document_json = ${JSON.stringify(doc)} WHERE id = ${config.id}`.pipe(
+          Effect.orDie,
+        );
+        yield* service.runDue;
+        const after = yield* service.get({ id: config.id });
+        assert.equal(after.findings.find((x) => x.id === `${config.id}:goal`)?.status, "dismissed");
+      }),
+    ),
   );
 
   it.effect("starts an alarm case at once while attended, flagged as an alarm", () =>
@@ -7935,11 +8085,14 @@ describe("learnings reach their home (T3-937)", () => {
       withFixture((f, service) =>
         Effect.gen(function* () {
           yield* activeChampion(service);
-          const full = yield* review(f, service, {
+          yield* service.runCheck({ id: config.id });
+          const full = yield* service.report(f.caller(), {
+            samples: [sample],
             findings: Array.from({ length: 12 }, (_, n) => ({
               title: `Weakness number ${n}`,
               evidence: "Weak.",
             })),
+            summary: "Full queue",
           });
           assert.equal(full.findings.filter((x) => x.status === "open").length, 10);
           const urgent = tidy(
@@ -7956,11 +8109,14 @@ describe("learnings reach their home (T3-937)", () => {
     withFixture((f, service) =>
       Effect.gen(function* () {
         yield* activeChampion(service);
-        yield* review(f, service, {
+        yield* service.runCheck({ id: config.id });
+        yield* service.report(f.caller(), {
+          samples: [sample],
           findings: Array.from({ length: 12 }, (_, n) => ({
             title: `Weakness number ${n}`,
             evidence: "Weak.",
           })),
+          summary: "Full queue",
         });
         yield* review(f, service, { learningCandidates: [candidate(1), candidate(2)] });
         const third = tidy(yield* review(f, service, { learningCandidates: [candidate(3)] }))!;

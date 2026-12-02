@@ -486,6 +486,12 @@ export const ChampionReportInput = Schema.Struct({
       existingFindingId: Schema.optional(Schema.String),
       title: ChampionLabel,
       evidence: ChampionText,
+      decision: Schema.optional(
+        Schema.Struct({
+          question: ChampionText,
+          proposal: Schema.optional(ChampionDecisionProposal),
+        }),
+      ),
       learnings: Schema.optional(
         Schema.Array(ChampionReportedLearning).check(Schema.isMaxLength(3)),
       ),

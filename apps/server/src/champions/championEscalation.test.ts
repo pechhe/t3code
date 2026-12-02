@@ -49,10 +49,6 @@ describe("classifyFinding", () => {
       classifyFinding(finding({ metricId: "m" }), false).trigger,
       "Metric outside target",
     );
-    assert.equal(
-      classifyFinding(finding({ id: "c:goal" }), false).trigger,
-      "Goal score below target",
-    );
     assert.deepEqual(classifyFinding(finding({ metricId: "m", alarm: true }), false), {
       severity: "incident",
       trigger: "Alarm reached",
@@ -114,7 +110,7 @@ describe("planEscalation", () => {
   const withThread = (overrides: Partial<EscalationFinding>) =>
     finding({ escalationThreadId: "thread-1", ...overrides });
 
-  it("opens exactly one case for a qualitative finding, a regression, a breach after lastCheckAt, a goal finding and an alarm", () => {
+  it("opens exactly one case for a qualitative finding, a regression, a breach after lastCheckAt and an alarm", () => {
     assert.deepEqual(planEscalation(doc([]), doc([finding()])), [ensure("f1")]);
     const metric = finding({ id: "m1", metricId: "m" });
     // A first-reading or chronic breach once a readings run has finished.
@@ -123,7 +119,6 @@ describe("planEscalation", () => {
     assert.deepEqual(planEscalation(ran([{ ...metric, status: "verified" }]), ran([metric])), [
       ensure("m1", { fresh: true }),
     ]);
-    assert.deepEqual(planEscalation(doc([]), doc([finding({ id: "c:goal" })])), [ensure("c:goal")]);
     // An alarm starts at once, even on the first-ever readings run.
     assert.deepEqual(planEscalation(doc([]), doc([{ ...metric, alarm: true }])), [
       ensure("m1", { start: true }),
