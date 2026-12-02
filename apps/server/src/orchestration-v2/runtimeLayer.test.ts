@@ -9877,7 +9877,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
         const threadId = ThreadId.make(`runtime-layer-worktree-left-for-checkout:${next}`);
-        const checkoutRoot = `${process.cwd()}/src`;
+        const checkoutRoot = yield* projectDirectory;
         yield* seedProject({
           projectId: ProjectId.make(`${threadId}:project`),
           title: "Checkout",
