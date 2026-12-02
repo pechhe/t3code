@@ -617,6 +617,36 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       }),
   );
 
+  it.effect.skipIf(windowsHost)(
+    "renews an expired stored sign-in through a closed session without signing out",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        yield* h.refresh();
+        yield* h.fs.writeFileString(
+          h.path.join(h.profileDirectory, "antigravity-acp", "antigravity-oauth-token"),
+          // The test clock starts at the epoch.
+          JSON.stringify({
+            token: { access_token: "a", refresh_token: "r", expiry: "1969-12-31T00:00:00Z" },
+          }),
+        );
+        const before = h.launches.length;
+        h.controls.selected = h.signedOut;
+        const refreshUsage = h.instance.refreshUsage;
+        if (!refreshUsage) return yield* Effect.die("Antigravity does not refresh usage.");
+        yield* refreshUsage;
+        const renewal = h.launches
+          .slice(before)
+          .filter((launch) => launch.tempDirectory !== undefined);
+        expect(renewal.map((launch) => launch.command)).toEqual([h.signedOut.executablePath]);
+        const snapshot = yield* h.instance.snapshot.getSnapshot;
+        // A revoked sign-in is left for the next turn to report.
+        expect(snapshot.auth.status).toBe("authenticated");
+        expect(snapshot.usageLimits?.unavailable?.message).toMatch(/saved sign-in has expired/);
+        yield* h.assertClosed;
+      }),
+  );
+
   it.effect.skipIf(windowsHost)("keeps the previous catalog when executable resolution fails", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();

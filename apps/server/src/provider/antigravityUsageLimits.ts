@@ -34,6 +34,7 @@ const SUMMARY_WINDOW_MINS = new Map([
   ["weekly", 7 * 24 * 60],
 ]);
 const MANUAL_REDIRECT: RequestInit = { redirect: "manual" };
+const RENEWAL_RETRY_MS = 15 * 60_000;
 const TokenFile = Schema.Struct({
   client_id: Schema.NonEmptyString,
   client_secret: Schema.NonEmptyString,
@@ -321,6 +322,8 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
   readonly profileDirectory: string;
   readonly authMethod: AntigravitySettings["authMethod"];
   readonly readKeyringSecret?: Effect.Effect<string | undefined, AntigravityKeyringError>;
+  /** Has agy renew the stored sign-in, which it otherwise does only during a turn. */
+  readonly renewSignIn?: Effect.Effect<void>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -339,6 +342,7 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     | { fingerprint: string; account: string; accessToken: string; expiresAt: number }
     | undefined;
   let generation = 0;
+  let renewalAttemptedAt = Number.NEGATIVE_INFINITY;
 
   const request = (request: HttpClientRequest.HttpClientRequest) =>
     client.execute(request).pipe(
@@ -368,11 +372,14 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     if (!(yield* fs.exists(tokenPath))) {
       cached = undefined;
       // Google account instances bypass the keyring, whose one entry every profile shares.
-      const stored = (yield* fs.exists(cliTokenPath))
-        ? yield* fs.readFileString(cliTokenPath)
-        : input.authMethod === "oauth-business"
-          ? yield* readKeyringSecret
-          : undefined;
+      const readStored = Effect.gen(function* () {
+        return (yield* fs.exists(cliTokenPath))
+          ? yield* fs.readFileString(cliTokenPath)
+          : input.authMethod === "oauth-business"
+            ? yield* readKeyringSecret
+            : undefined;
+      });
+      const stored = yield* readStored;
       if (stored === undefined) {
         return makeUnavailableUsageLimits({
           checkedAt,
@@ -380,8 +387,17 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
           message: "Sign in with Google to see Antigravity limits.",
         });
       }
-      const { token } = yield* decodeCliToken(stored);
-      if (!(Date.parse(token.expiry ?? "") > now + 60_000)) {
+      let { token } = yield* decodeCliToken(stored);
+      const fresh = () => Date.parse(token.expiry ?? "") > now + 60_000;
+      // The access token lasts an hour past the last turn. A renewal starts agy, so a failed one
+      // waits before the next try rather than running on every health check.
+      if (!fresh() && input.renewSignIn && now - renewalAttemptedAt >= RENEWAL_RETRY_MS) {
+        renewalAttemptedAt = now;
+        yield* input.renewSignIn.pipe(Effect.timeout("20 seconds"), Effect.ignore);
+        const renewed = yield* readStored;
+        if (renewed !== undefined) token = (yield* decodeCliToken(renewed)).token;
+      }
+      if (!fresh()) {
         return makeUnavailableUsageLimits({
           checkedAt,
           reason: "probeFailed",

@@ -74,6 +74,7 @@ const fixture = Effect.fn("AntigravityUsageTest.fixture")(function* (
     keyringSecret?: string;
     /** Reads the OS keyring instead of `keyringSecret`. */
     nativeKeyring?: boolean;
+    renewSignIn?: Effect.Effect<void>;
   } = {},
 ) {
   const fs = yield* FileSystem.FileSystem;
@@ -141,6 +142,7 @@ const fixture = Effect.fn("AntigravityUsageTest.fixture")(function* (
     profileDirectory,
     authMethod: options.authMethod ?? "oauth-personal",
     ...(options.nativeKeyring ? {} : { readKeyringSecret: Effect.succeed(options.keyringSecret) }),
+    ...(options.renewSignIn ? { renewSignIn: options.renewSignIn } : {}),
   }).pipe(Effect.provideService(HttpClient.HttpClient, http));
   return { ...usage, requests, writeToken, tokenPath };
 });
@@ -703,6 +705,48 @@ describe("Antigravity subscription limits", () => {
         "Sign in with Google to see Antigravity limits.",
       );
       expect(limits.unavailable?.reason).not.toBe("unsupported");
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("has agy renew an expired stored sign-in, retrying a failed renewal later", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe("2026-10-09T12:00:00Z")));
+      let renewals = 0;
+      let renews = false;
+      let cliTokenPath = "";
+      const writeCliToken = (expiry: string) =>
+        fs.writeFileString(
+          cliTokenPath,
+          JSON.stringify({ token: { access_token: "access-token", refresh_token: "r", expiry } }),
+        );
+      const { probe, tokenPath } = yield* fixture({
+        missingToken: true,
+        userId: "google-user-1",
+        renewSignIn: Effect.suspend(() => {
+          renewals += 1;
+          return renews ? writeCliToken("2026-10-09T13:30:00Z") : Effect.void;
+        }).pipe(Effect.orDie),
+      });
+      cliTokenPath = path.join(path.dirname(tokenPath), "antigravity-oauth-token");
+      yield* writeCliToken("2026-10-09T11:00:00Z");
+
+      expect((yield* probe).unavailable?.message).toMatch(/saved sign-in has expired/);
+      expect(renewals).toBe(1);
+      // A failed renewal is not retried on the next health check.
+      renews = true;
+      expect((yield* probe).unavailable?.reason).toBe("probeFailed");
+      expect(renewals).toBe(1);
+
+      yield* TestClock.adjust("15 minutes");
+      const limits = yield* probe;
+      expect(renewals).toBe(2);
+      expect(limits.unavailable).toBeUndefined();
+      expect(limits.windows).toHaveLength(4);
+      // A fresh sign-in needs no renewal.
+      yield* probe;
+      expect(renewals).toBe(2);
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 

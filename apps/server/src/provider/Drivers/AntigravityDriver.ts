@@ -650,6 +650,24 @@ export const AntigravityDriver: ProviderDriver<
     const usage = yield* makeAntigravityUsageProbe({
       profileDirectory,
       authMethod: auth.authMethod,
+      // Starting a session is what makes agy renew its stored sign-in. A sign-in the renewal finds
+      // revoked is refused rather than reported: it runs inside the usage read, which sign-out
+      // interrupts, and the next turn reports it.
+      renewSignIn: Effect.suspend(() =>
+        makeDisposableRuntime({
+          onAuthorizationUrl: () =>
+            Effect.fail(
+              new AcpErrors.AcpTransportError({
+                detail: "Renewing the Antigravity sign-in needs a new sign-in.",
+                cause: undefined,
+              }),
+            ),
+        }),
+      ).pipe(
+        Effect.flatMap((runtime) => runtime.start()),
+        Effect.scoped,
+        Effect.ignore,
+      ),
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
