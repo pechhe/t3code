@@ -251,6 +251,11 @@ describe("Pi MCP server registration", () => {
       watch: "direct",
       ...championDirect,
     },
+    leaf: {
+      ask_advice: "direct",
+      request_secret: "direct",
+      ...championDirect,
+    },
   };
 
   it.each([
@@ -288,7 +293,9 @@ describe("Pi MCP server registration", () => {
           headers: { Authorization: "Bearer fixture-token" },
           timeout: T3_TOOL_TIMEOUT_SECONDS,
           exposure,
-          ...(exposure === "direct" ? {} : { toolExposure: direct[task] }),
+          ...(exposure === "direct"
+            ? {}
+            : { toolExposure: task === "lead" ? direct.lead : direct.leaf }),
         });
         // An agent server decides its own tool visibility, so it gets no per-tool exposure.
         assert.deepEqual(registered["weave"], {
@@ -322,7 +329,12 @@ describe("Pi MCP server registration", () => {
           ...(role === undefined ? {} : { role }),
         });
         helper.hook<SessionStartHook>("session_start")({});
-        assert.deepEqual(helper.servers[0]?.config.toolExposure, direct.helper);
+        assert.deepEqual(
+          helper.servers[0]?.config.toolExposure,
+          role === "scout" || role === "advisor" || role === "browser"
+            ? direct.leaf
+            : direct.helper,
+        );
         assert.isUndefined(helper.servers[0]?.config.toolExposure?.t3_thread_update);
         assert.isUndefined(helper.servers[0]?.config.toolExposure?.delegate_task);
         assert.isUndefined(helper.servers[0]?.config.toolExposure?.agent_roles);
@@ -545,7 +557,8 @@ describe("Pi composed context", () => {
       });
       const options = {
         sections: {},
-        contextFiles: ["config", "alias"].map((name) => ({
+        cwd: root,
+        contextFiles: ["alias", "config"].map((name) => ({
           path: NodePath.join(root, name, "AGENTS.md"),
           content: "core",
         })),
@@ -558,7 +571,10 @@ describe("Pi composed context", () => {
         systemPrompt: "base",
         systemPromptOptions: options,
       });
-      assert.equal(options.contextFiles.length, 1);
+      assert.deepEqual(
+        options.contextFiles.map((file) => file.path),
+        [NodePath.join(await NodeFSP.realpath(root), "config", "AGENTS.md")],
+      );
       assert.deepEqual(
         options.skills.map((skill) => skill.name),
         ["repository"],
@@ -568,8 +584,36 @@ describe("Pi composed context", () => {
     }
   });
 
+  it("keeps a helper's project skills when the project itself sits under node_modules", async () => {
+    const extension = await loadPiT3Extension({
+      agentConfigRoot: "/config",
+      role: "implementer",
+      delegatedInstructions: "child",
+    });
+    const options = {
+      sections: {},
+      cwd: "/app/node_modules/project",
+      contextFiles: [],
+      skills: [
+        { name: "local", filePath: "/app/node_modules/project/.agents/skills/local/SKILL.md" },
+        {
+          name: "project-package",
+          filePath: "/app/node_modules/project/.pi/npm/node_modules/tool/skills/tool/SKILL.md",
+        },
+      ],
+    };
+    await extension.hook<AgentStartHook>("before_agent_start")({
+      systemPrompt: "base",
+      systemPromptOptions: options,
+    });
+    assert.deepEqual(
+      options.skills.map((skill) => skill.name),
+      ["local"],
+    );
+  });
+
   it.each(["scout", "browser", "reviewer", "advisor", "implementer", "lead", undefined])(
-    "cuts helper rules and agent-config skills for %s",
+    "cuts helper rules and non-project skills for %s",
     async (role) => {
       const extension = await loadPiT3Extension({
         agentConfigRoot: "/config",
@@ -577,6 +621,7 @@ describe("Pi composed context", () => {
       });
       const options = {
         sections: {},
+        cwd: "/repo",
         contextFiles: [
           { path: "/config/AGENTS.md", content: "core\n<!-- lead-only-below -->\nlead" },
           { path: "/repo/AGENTS.md", content: "repository" },
@@ -584,6 +629,11 @@ describe("Pi composed context", () => {
         ],
         skills: [
           { name: "global", filePath: "/config/skills/global/SKILL.md" },
+          { name: "package", filePath: "/home/pi/npm/node_modules/tool/skills/tool/SKILL.md" },
+          {
+            name: "project-package",
+            filePath: "/repo/.pi/npm/node_modules/tool/skills/tool/SKILL.md",
+          },
           { name: "local", filePath: "/repo/.agents/skills/local/SKILL.md" },
         ],
       };
@@ -607,7 +657,7 @@ describe("Pi composed context", () => {
           ? []
           : role && role !== "lead"
             ? ["local"]
-            : ["global", "local"],
+            : ["global", "package", "project-package", "local"],
       );
     },
   );

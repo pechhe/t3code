@@ -881,8 +881,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   };
 
   const helper = delegatedTask && env(ROLE_ENV) !== "lead";
+  // Scouts, advisors and browsers never own child tasks, so they have nothing to inspect or wait on.
+  const leafHelper = helper && ["scout", "advisor", "browser"].includes(env(ROLE_ENV) ?? "");
   const directTools = helper
-    ? ["ask_advice", "request_secret", "task_status", "watch"]
+    ? ["ask_advice", "request_secret", ...(leafHelper ? [] : ["task_status", "watch"])]
     : ["agent_roles", "ask_advice", "delegate_task", "request_secret", "t3_thread_update", "task_status", "watch"];
   // A Champion check prompt names its tools directly, so they are declared rather than found through
   // codemode; the server lists them only to Champion threads.
@@ -951,6 +953,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
   const realPath = async (path: string) => NodeFSP.realpath(path).catch(() => NodePath.resolve(path));
+  const within = (parent: string, child: string) => {
+    const relative = NodePath.relative(parent, child);
+    return relative === "" || (relative !== ".." && !relative.startsWith(".." + NodePath.sep) && !NodePath.isAbsolute(relative));
+  };
   pi.on("before_agent_start", async (event) => {
     register();
     const options = event.systemPromptOptions;
@@ -967,6 +973,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
         if (browser && path !== (resolvedRoot && NodePath.join(resolvedRoot, "AGENTS.md"))) continue;
         if (seen.has(path)) continue;
         seen.add(path);
+        // Links inside an instruction file resolve against its real directory, not the symlink's.
+        file.path = path;
         if (helper) {
           const marker = /^<!-- lead-only-below -->\\r?$/m.exec(file.content);
           if (marker) file.content = file.content.slice(0, marker.index);
@@ -977,11 +985,15 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
     if (helper && (role === "browser" || role === "scout" || role === "advisor")) {
       options?.skills?.splice(0);
-    } else if (helper && resolvedRoot && options?.skills) {
+    } else if (helper && options?.skills) {
+      // Other helpers keep the project's own skills, never global, user or package ones.
+      const project = await realPath(options.cwd ?? process.cwd());
       const kept = [];
       for (const skill of options.skills) {
-        const relative = NodePath.relative(resolvedRoot, await realPath(skill.filePath));
-        if (relative === "" || (!relative.startsWith(".." + NodePath.sep) && relative !== ".." && !NodePath.isAbsolute(relative))) continue;
+        const path = await realPath(skill.filePath);
+        if (resolvedRoot && within(resolvedRoot, path)) continue;
+        // Project-local Pi packages install under node_modules; their skills are not the project's.
+        if (!within(project, path) || NodePath.relative(project, path).split(NodePath.sep).includes("node_modules")) continue;
         kept.push(skill);
       }
       options.skills.splice(0, options.skills.length, ...kept);
