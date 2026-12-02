@@ -231,11 +231,13 @@ its revision and the role names, or the reason the policy is refused.
   never refused on that ground. It is still a subagent: it wakes its parent when it
   finishes, and shows only among its parent's subagents. Like
   `scout`, the role is optional in a policy.
-- An agent working inside a thread that starts a top-level thread with
-  `t3_thread_launch` or `create_threads` must say in `whyNotDelegated` why that
-  thread beats a `delegate_task` child, including a whole Spec in another project.
-  Without it the call is refused as an invalid request before any thread,
-  receipt or workspace exists. The server logs the reason on acceptance
+- Use `delegate_task` for parallel work and for whole Specs in another project
+  on this environment. Use `t3_thread_launch` when the user asks for a separate
+  top-level thread or when handing out a Spec on a linked environment. An agent
+  launching a top-level thread with `t3_thread_launch` or `create_threads` must
+  explain in `whyNotDelegated` why a child will not do.
+  Without `whyNotDelegated`, the call is refused as an invalid request before
+  any thread, receipt or workspace exists. The server logs the reason on acceptance
   (`orchestrator-mcp.thread.launched-instead-of-delegated`) rather than record
   it on the thread. A caller with no calling thread, such as an outside MCP
   client or the app's own UI, needs no reason, and a retry with the same
@@ -277,10 +279,11 @@ its revision and the role names, or the reason the policy is refused.
 - A task in another registered project's repository belongs to that project:
   its child thread, provider enablement and browser settings are that
   project's, while the caller's runtime ceiling still bounds it. T3 resolves the
-  project from the workspace path; `agentTask.projectId` names it when several
-  projects are registered in one repository, and a call without it is refused
-  as ambiguous. Without a workspace attached there, only pinned readers, isolated
-  writers and a `lead` in its item's own workspace go there, since the caller
+  project from the workspace path; `agentTask.projectId` or `target.projectId`
+  selects it explicitly, including when several projects share one repository.
+  An ambiguous path without a project ID, or two conflicting IDs, is refused.
+  Without a workspace attached there, only pinned readers, isolated writers
+  and a `lead` in its item's own workspace go there, since the caller
   holds no checkout of that project; its main checkout, too, is refused while a
   writer of any project registered in the repository runs there. An external
   session cannot name another project.

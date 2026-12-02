@@ -2159,6 +2159,97 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       ),
   );
 
+  it.effect("routes managed advisors and whole Specs to the local target project", () =>
+    Effect.gen(function* () {
+      const h = yield* harness(() => [], true, {
+        register: ["foreign"],
+        itemProject: "pechhe/foreign",
+        children: true,
+      });
+      const projectId = ProjectId.make("foreign-project");
+      const advisor = yield* h
+        .delegate({
+          task: "Assess the design in the foreign project",
+          clientRequestId: "target-project-advisor",
+          target: { projectId, model: "claude-fable-test" },
+          agentTask: unnamed({ role: "advisor", readOnly: true, sourceRevision: "source-pin" }),
+        })
+        .pipe(Effect.flip);
+      const spec = yield* h
+        .delegate({
+          task: "Run the foreign Spec",
+          clientRequestId: "target-project-spec",
+          target: { projectId, model: codexModel },
+          agentTask: unnamed({ role: "implementer", workId: "foreign-spec" }),
+          forgeItem: 9,
+        })
+        .pipe(Effect.flip);
+      expect(advisor).toMatchObject({ childThreadId: "child-1" });
+      expect(spec).toMatchObject({ childThreadId: "child-2" });
+      expect(h.dispatched).toMatchObject([
+        { agentTask: { role: "advisor", projectId, workspacePath: h.foreign } },
+        {
+          agentTask: { role: "lead", projectId, workspacePath: h.foreign },
+          workspaceStrategy: { forgeItem: 9 },
+        },
+      ]);
+    }).pipe(Effect.provide(Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}))),
+  );
+
+  it.effect("refuses a workspace in a different repository from target.projectId", () =>
+    Effect.gen(function* () {
+      const h = yield* harness(() => [], true, { register: ["foreign"] });
+      const refusal = yield* h.delegate({
+        task: "Assess the design in the foreign project",
+        clientRequestId: "target-project-foreign-workspace",
+        target: { projectId: ProjectId.make("foreign-project"), model: "claude-fable-test" },
+        agentTask: request({
+          role: "advisor",
+          workspacePath: h.lead,
+          readOnly: true,
+          sourceRevision: "source-pin",
+        }),
+      });
+      expect(refusal).toMatchObject({
+        code: "capability_denied",
+        message: expect.stringContaining("is not a checkout of the project's repository"),
+      });
+      expect(h.dispatched).toHaveLength(0);
+    }).pipe(Effect.provide(Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}))),
+  );
+
+  it.effect("validates a local target project before starting a task", () =>
+    Effect.gen(function* () {
+      const h = yield* harness(() => [], true, { register: ["foreign"] });
+      const target = { projectId: ProjectId.make("foreign-project"), model: codexModel };
+      const start = { task: "Map the foreign code", target };
+      expect(
+        yield* h.delegate({
+          ...start,
+          agentTask: unnamed({ role: "scout", projectId: ProjectId.make("twin-project") }),
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("target.projectId and agentTask.projectId"),
+      });
+      expect(yield* h.delegate(start)).toMatchObject({
+        code: "invalid_request",
+        message: expect.stringContaining("agentTask"),
+      });
+      expect(
+        yield* h.delegate({
+          ...start,
+          target: { ...target, projectId: ProjectId.make("missing-project") },
+          agentTask: unnamed({ role: "scout" }),
+        }),
+      ).toMatchObject({
+        code: "invalid_request",
+        message: "Project missing-project was not found.",
+      });
+      expect(h.dispatched).toHaveLength(0);
+    }).pipe(Effect.provide(Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}))),
+  );
+
   it.effect(
     "runs a Spec lead as a child in its Forge item's workspace of another registered project",
     () =>

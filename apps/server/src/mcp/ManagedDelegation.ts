@@ -467,7 +467,28 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
       callerScope: McpInvocationScope,
       requested: OrchestratorMcpDelegateTaskInput,
     ): Effect.fn.Return<OrchestratorMcpDelegateTaskResult, OrchestratorMcpFailure> {
-      let input = asSpecOwner(yield* withTaskWorkspace(callerScope, requested));
+      const environmentId = PeerForwarding.remoteTarget(
+        callerScope,
+        requested.target?.environmentId,
+      );
+      const projectId = requested.target?.projectId;
+      const requestedTask = requested.agentTask;
+      let workspaceRequest = requested;
+      if (
+        environmentId === undefined &&
+        requested.followup === undefined &&
+        projectId !== undefined &&
+        requestedTask !== undefined
+      ) {
+        if (requestedTask.projectId !== undefined && requestedTask.projectId !== projectId)
+          return yield* failure(
+            "invalid_request",
+            "target.projectId and agentTask.projectId name different projects. Pass only one.",
+          );
+        if (requestedTask.projectId === undefined)
+          workspaceRequest = { ...requested, agentTask: { ...requestedTask, projectId } };
+      }
+      let input = asSpecOwner(yield* withTaskWorkspace(callerScope, workspaceRequest));
       if (input.task === undefined && input.followup === undefined)
         return yield* failure(
           "invalid_request",
@@ -696,10 +717,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
           : undefined;
         if (refusal !== undefined) return yield* failure("capability_denied", refusal);
       }
-      const environmentId =
-        input.target === undefined
-          ? undefined
-          : PeerForwarding.remoteTarget(callerScope, input.target.environmentId);
       if (input.target !== undefined && environmentId !== undefined) {
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
@@ -713,12 +730,13 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
           : readTask(scope, taskId, false, true);
       }
       if (
-        input.target?.projectId !== undefined &&
-        input.target.projectId !== parent.thread.projectId
+        input.agentTask === undefined &&
+        projectId !== undefined &&
+        projectId !== parent.thread.projectId
       ) {
         return yield* failure(
           "invalid_request",
-          "A local task runs in this thread's project. Omit target.projectId, or pass target.environmentId to run it in that environment's project.",
+          "An unmanaged local task runs in this thread's project. Pass agentTask with projectId or workspacePath to run in another project here, or pass target.environmentId for a linked environment.",
         );
       }
       const parentRun =

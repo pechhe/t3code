@@ -476,13 +476,16 @@ describe("OrchestratorMcpService", () => {
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         );
         const submitted: Array<unknown> = [];
+        const foreignProjectId = ProjectId.make("project:foreign");
         const externalWorkLayer = Layer.mock(ExternalAgentWork.ExternalAgentWorkService)({
           session: () => Effect.succeed({ workspacePath: "/session/workspace" } as never),
           submit: (_scope, input) =>
-            Effect.sync(() => {
-              calls.push("delegate");
-              submitted.push(input.agentTask);
-            }).pipe(Effect.as(result as never)),
+            input.agentTask?.projectId === foreignProjectId
+              ? Effect.fail(new ExternalAgentWork.ExternalAgentWorkError({ reason: "workspace" }))
+              : Effect.sync(() => {
+                  calls.push("delegate");
+                  submitted.push(input.agentTask);
+                }).pipe(Effect.as(result as never)),
           status: () => Effect.sync(() => calls.push("status")).pipe(Effect.as(result as never)),
           cancel: () =>
             Effect.sync(() => calls.push("cancel")).pipe(
@@ -492,13 +495,20 @@ describe("OrchestratorMcpService", () => {
 
         const outcomes = yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const delegated = yield* service.delegateTask(scope, {
+          const input = {
             task: "Route this through the owned work service.",
             externalSessionKey: "a".repeat(64),
             agentTask: { role: "scout", taskClass: "non-ui", workId: "work", attemptId: "one" },
+            clientRequestId: "external-route",
             mode: "wait",
             timeoutMs: 5,
-          });
+          } as const;
+          const refused = yield* service
+            .delegateTask(scope, { ...input, target: { projectId: foreignProjectId } })
+            .pipe(Effect.flip);
+          assert.equal(refused.code, "capability_denied");
+          assert.isEmpty(submitted);
+          const delegated = yield* service.delegateTask(scope, input);
           const waited = yield* service.taskStatus(scope, taskId, 5);
           const status = yield* service.taskStatus(scope, taskId);
           const cancelled = yield* service.cancelTask(scope, { taskId } as never);

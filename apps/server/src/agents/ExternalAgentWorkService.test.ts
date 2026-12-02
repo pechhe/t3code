@@ -606,6 +606,25 @@ it.effect("attaches idempotently only to the project's exact JJ repository works
   ),
 );
 
+it.effect("refuses a managed submission naming a project outside the external session", () =>
+  withFixture((f) =>
+    Effect.gen(function* () {
+      const client = yield* f.issueSession("client-foreign-project");
+      const session = yield* f.attach(client);
+      const refusal = yield* f
+        .submit(
+          client,
+          f.submitInput(session, {
+            agentTask: request({ workspacePath: f.workspacePath, projectId: otherProjectId }),
+          }),
+        )
+        .pipe(Effect.flip);
+      expect(refusal.reason).toBe("workspace");
+      expect((yield* Ref.get(f.state)).calls).toHaveLength(0);
+    }),
+  ),
+);
+
 it.effect("isolates session, status and cancellation to the owning OAuth client", () =>
   withFixture((f) =>
     Effect.gen(function* () {
