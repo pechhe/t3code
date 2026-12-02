@@ -1,7 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import {
   type ChampionLearningContributor,
+  type ChampionLearningEntry,
   type ChampionLearningRevision,
+  type ChampionLearningSearchResult,
+  type ChampionLearningTopicsResult,
+  type OrchestratorMcpEnvironmentLink,
+  OrchestratorMcpFailure,
   EnvironmentId,
   ProjectId,
   MessageId,
@@ -11,7 +16,9 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as Champions from "../../../champions/ChampionService.ts";
@@ -172,11 +179,21 @@ const fullLinkScope: McpInvocationContext.McpInvocationScope = {
     senderThread: { environmentId: here, threadId: leadThread, title: "Spec lead" },
   },
 };
-const harness = Effect.sync(() => {
+const makeHarness = (options?: {
+  readonly localSearch?: ChampionLearningSearchResult;
+  readonly localTopics?: ChampionLearningTopicsResult;
+  readonly links?: ReadonlyArray<OrchestratorMcpEnvironmentLink> | "failed";
+  readonly peerSearch?: ReadonlyMap<
+    EnvironmentId,
+    ChampionLearningSearchResult | ChampionLearningTopicsResult | "failed" | "timeout"
+  >;
+  readonly withoutForwarding?: boolean;
+}) => {
   const contributed: Array<ChampionLearningContributor> = [];
   const recorded: Array<unknown> = [];
   const forwarded: Array<{ environmentId: string; tool: string; params: unknown }> = [];
   const searched: Array<unknown> = [];
+  const linkListings: Array<EnvironmentId> = [];
   const queried: Array<unknown> = [];
   const findingActions: Array<unknown> = [];
   const controls: Array<unknown> = [];
@@ -211,8 +228,14 @@ const harness = Effect.sync(() => {
     learningSearch: (input) =>
       Effect.sync(() => {
         searched.push(input);
-        return { learnings: [], total: 0, nextCursor: null };
+        const page = options?.localSearch;
+        return {
+          learnings: [...(page?.learnings ?? [])],
+          total: page?.total ?? 0,
+          nextCursor: page?.nextCursor ?? null,
+        };
       }),
+    learningTopics: () => Effect.succeed({ topics: [...(options?.localTopics?.topics ?? [])] }),
     learningQuery: (input) =>
       Effect.sync(() => {
         queried.push(input);
@@ -264,13 +287,33 @@ const harness = Effect.sync(() => {
     verifyApproval: () => Effect.succeed(proof),
     runtimeState: () => Effect.succeed({ attempts: [] }),
   });
+  const failed = new OrchestratorMcpFailure({
+    code: "orchestration_error",
+    message: "Unavailable",
+  });
   const forwarding = Layer.mock(PeerForwarding.PeerForwarding)({
+    links: (scope) =>
+      Effect.suspend(() => {
+        linkListings.push(scope.environmentId);
+        return options?.links === "failed"
+          ? Effect.fail(failed)
+          : Effect.succeed({
+              environmentId: scope.environmentId,
+              links: options?.links ?? [],
+              notListed: "",
+            });
+      }),
     call: (_scope, tool, environmentId, params) =>
-      Effect.sync(() => {
+      Effect.suspend(() => {
         forwarded.push({ environmentId, tool: tool.name, params });
-        return tool.name === "t3_champions_control" || tool.name === "t3_champions_finding_action"
-          ? (detail as never)
-          : ({ forwarded: true } as never);
+        const page = options?.peerSearch?.get(environmentId);
+        if (page === "timeout") return Effect.never;
+        if (page === "failed") return Effect.fail(failed);
+        const result =
+          tool.name === "t3_champions_control" || tool.name === "t3_champions_finding_action"
+            ? detail
+            : (page ?? { forwarded: true });
+        return Effect.succeed(result as never);
       }),
   });
   const layer = McpHttpServer.toolkitRegistration(ChampionsToolkit, ChampionsHandlers.layer).pipe(
@@ -281,12 +324,13 @@ const harness = Effect.sync(() => {
       }),
     ),
     Layer.provideMerge(service),
-    Layer.provideMerge(forwarding),
+    Layer.provide(options?.withoutForwarding === true ? Layer.empty : forwarding),
   );
   return {
     contributed,
     recorded,
     forwarded,
+    linkListings,
     searched,
     queried,
     findingActions,
@@ -296,7 +340,8 @@ const harness = Effect.sync(() => {
     upserted,
     layer,
   };
-});
+};
+const harness = Effect.sync(() => makeHarness());
 
 const call = (
   name: string,
@@ -312,6 +357,190 @@ const call = (
     Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
     Effect.provideService(McpSchema.McpServerClient, mcpClient),
   );
+
+const searchTool = "t3_champions_learning_search";
+const { expectedCurrentId: _expectedCurrentId, ...learningContent } = learning;
+const learn = (id: string, recordedAt: string, plainSummary: string): ChampionLearningEntry => ({
+  revision: {
+    ...learningContent,
+    id,
+    championId: detail.champion.id,
+    projectId: detail.champion.projectId,
+    recordedAt,
+    supersedes: null,
+    applicabilityState: "current",
+    isCurrent: true,
+  },
+  championName: detail.champion.name,
+  plainSummary,
+  confirmation: null,
+  due: false,
+  earlierRevisions: 0,
+});
+const localHit = learn("revision:shared", "2026-11-08T00:00:00.000Z", "Warm the cache.");
+const remoteHit = learn("revision:shared", "2026-11-07T00:00:00.000Z", "Prefetch the manifest.");
+const newestHit = learn("revision:newest", "2026-11-09T00:00:00.000Z", "Warm the cache.");
+const localPage = { learnings: [localHit], total: 3, nextCursor: "1" };
+const remotePage = { learnings: [newestHit, remoteHit, remoteHit], total: 4, nextCursor: "2" };
+const peerLink = (
+  environmentId: EnvironmentId,
+  status: OrchestratorMcpEnvironmentLink["status"] = "reachable",
+) => ({
+  environmentId,
+  label: environmentId === box ? "Peach Box" : environmentId,
+  status,
+  access: "read-only" as const,
+  expiresAt: "2027-01-01T00:00:00.000Z",
+  lastError: null,
+});
+const searchScope = threadScope(leadThread);
+
+it.effect("ranks linked search hits with local hits and tags and deduplicates them by source", () =>
+  Effect.gen(function* () {
+    const h = makeHarness({
+      localSearch: localPage,
+      links: [peerLink(box)],
+      peerSearch: new Map([[box, remotePage]]),
+    });
+    const search = yield* call(searchTool, searchScope, { query: "manifest", limit: 3 }).pipe(
+      Effect.provide(h.layer),
+    );
+    expect(search.isError).toBe(false);
+    const tags = { environmentId: box, environmentLabel: "Peach Box" };
+    expect(JSON.parse(search.text)).toEqual({
+      learnings: [{ ...remoteHit, ...tags }, { ...newestHit, ...tags }, localHit],
+      total: 7,
+      nextCursor: null,
+    });
+  }),
+);
+
+it.effect(
+  "keeps healthy and local hits when another peer fails or times out and skips unreachable links",
+  () =>
+    Effect.gen(function* () {
+      const offline = EnvironmentId.make("offline");
+      const failed = EnvironmentId.make("failed");
+      const slow = EnvironmentId.make("slow");
+      const h = makeHarness({
+        localSearch: localPage,
+        links: [peerLink(offline, "unreachable"), peerLink(failed), peerLink(slow), peerLink(box)],
+        peerSearch: new Map<EnvironmentId, ChampionLearningSearchResult | "failed" | "timeout">([
+          [failed, "failed"],
+          [slow, "timeout"],
+          [box, remotePage],
+        ]),
+      });
+      const search = yield* call(searchTool, searchScope, { limit: 2 }).pipe(
+        Effect.provide(h.layer),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("8 seconds");
+      const result = yield* Fiber.join(search);
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.text)).toEqual({
+        learnings: [{ ...newestHit, environmentId: box, environmentLabel: "Peach Box" }, localHit],
+        total: 7,
+        nextCursor: null,
+      });
+      expect(h.forwarded.map(({ environmentId }) => environmentId).sort()).toEqual(
+        [box, failed, slow].sort(),
+      );
+    }),
+);
+
+it.effect("uses only local results if link discovery fails or forwarding is not installed", () =>
+  Effect.gen(function* () {
+    for (const withoutForwarding of [false, true]) {
+      const h = makeHarness({ localSearch: localPage, links: "failed", withoutForwarding });
+      const result = yield* call(searchTool, searchScope, {}).pipe(Effect.provide(h.layer));
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.text)).toEqual(localPage);
+      expect(h.linkListings).toEqual(withoutForwarding ? [] : [here]);
+    }
+  }),
+);
+
+it.effect(
+  "does not fan out for peer clients, disabled links, a local cursor or a named local target",
+  () =>
+    Effect.gen(function* () {
+      const h = makeHarness({
+        localSearch: localPage,
+        links: [peerLink(box)],
+        peerSearch: new Map([[box, remotePage]]),
+      });
+      yield* Effect.gen(function* () {
+        const peerOnly = { ...linkScope, client: { ...linkScope.client!, linked: false } };
+        const localCalls = [
+          call(searchTool, peerOnly, {}),
+          call(searchTool, fullLinkScope, {}),
+          call(searchTool, { ...searchScope, linkedEnvironments: false }, {}),
+          call(searchTool, searchScope, { cursor: "1" }),
+          call(searchTool, searchScope, { environmentId: here }),
+        ];
+        for (const invoke of localCalls) {
+          const result = yield* invoke;
+          expect(result.isError).toBe(false);
+          expect(JSON.parse(result.text)).toEqual(localPage);
+        }
+        expect(h.linkListings).toEqual([]);
+        expect(h.forwarded).toEqual([]);
+        expect(h.searched).toContainEqual({ cursor: "1" });
+      }).pipe(Effect.provide(h.layer));
+    }),
+);
+
+it.effect("routes a named peer alone and keeps receipt queries local", () =>
+  Effect.gen(function* () {
+    const h = makeHarness({
+      localSearch: localPage,
+      links: [peerLink(box)],
+      peerSearch: new Map([[box, remotePage]]),
+    });
+    yield* Effect.gen(function* () {
+      const result = yield* call(searchTool, searchScope, { environmentId: box, cursor: "2" });
+      expect(result.isError).toBe(false);
+      expect(JSON.parse(result.text)).toEqual(remotePage);
+      const lookup = { action: "query", id: detail.champion.id, topic: "latency" };
+      const query = yield* call(searchTool, searchScope, lookup);
+      expect(JSON.parse(query.text).receiptId).toBe("receipt:1");
+      const remoteQuery = yield* call(searchTool, searchScope, { ...lookup, environmentId: box });
+      expect(remoteQuery.text).toContain("capability_denied");
+      expect(h.queried).toHaveLength(1);
+      expect(h.searched).toEqual([]);
+      expect(h.linkListings).toEqual([]);
+      expect(h.forwarded).toEqual([
+        { environmentId: box, tool: searchTool, params: { environmentId: box, cursor: "2" } },
+      ]);
+    }).pipe(Effect.provide(h.layer));
+  }),
+);
+
+it.effect("merges topics newest first, tagging only the linked rows", () =>
+  Effect.gen(function* () {
+    const local = {
+      championId: detail.champion.id,
+      championName: detail.champion.name,
+      topic: "latency",
+      learnings: 1,
+      latestAt: localHit.revision.recordedAt,
+    };
+    const remote = { ...local, learnings: 2, latestAt: newestHit.revision.recordedAt };
+    const h = makeHarness({
+      localTopics: { topics: [local] },
+      links: [peerLink(box)],
+      peerSearch: new Map([[box, { topics: [remote] }]]),
+    });
+    const result = yield* call(searchTool, searchScope, { action: "topics" }).pipe(
+      Effect.provide(h.layer),
+    );
+    expect(result.isError).toBe(false);
+    expect(JSON.parse(result.text)).toEqual({
+      topics: [{ ...remote, environmentId: box, environmentLabel: "Peach Box" }, local],
+    });
+  }),
+);
 
 it.effect("gets full Champion configuration and latest samples by id", () =>
   Effect.gen(function* () {

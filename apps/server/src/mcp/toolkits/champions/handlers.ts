@@ -1,12 +1,15 @@
 import {
   ChampionError,
   type ChampionLearningContributor,
+  type ChampionLearningSearchResult,
+  type ChampionLearningTopicsResult,
   OrchestratorMcpFailure,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as ChampionDirectory from "../../../champions/ChampionDirectory.ts";
+import { learningPage, rankLearningEntries } from "../../../champions/ChampionLearnings.ts";
 import type { ChampionRelay } from "../../../champions/ChampionService.ts";
 import type { ForwardedChampionApproval } from "../../../champions/ChampionApproval.ts";
 import * as Champions from "../../../champions/ChampionService.ts";
@@ -35,6 +38,90 @@ const peerRefused = (what: string) =>
     code: "capability_denied",
     message: `A linked environment may not ${what}.`,
   });
+const learningSearchTool = ChampionsToolkit.tools.t3_champions_learning_search;
+const linkedLearningResults = Effect.fn("champions.linkedLearningResults")(function* (
+  scope: McpInvocationContext.McpInvocationScope,
+  input: typeof learningSearchTool.parametersSchema.Type,
+) {
+  const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
+  if (Option.isNone(forwarding)) return [];
+  const { call, links } = forwarding.value;
+  const reachable = yield* links(scope).pipe(
+    Effect.map(({ links }) => links.filter((link) => link.status === "reachable")),
+    Effect.orElseSucceed(() => []),
+  );
+  return yield* Effect.forEach(
+    reachable,
+    (link) =>
+      call(scope, learningSearchTool, link.environmentId, {
+        ...input,
+        environmentId: link.environmentId,
+      }).pipe(
+        Effect.timeout("8 seconds"),
+        Effect.map((result) => ({
+          tags: { environmentId: link.environmentId, environmentLabel: link.label },
+          result,
+        })),
+        Effect.option,
+      ),
+    { concurrency: 4 },
+  ).pipe(Effect.map((results) => results.flatMap(Option.toArray)));
+});
+
+const searchLearnings = Effect.fn("champions.searchLearnings")(function* (
+  input: typeof learningSearchTool.parametersSchema.Type,
+  service: Champions.ChampionService["Service"],
+) {
+  const scope = yield* McpInvocationContext.McpInvocationContext;
+  const { environmentId, action, ...filters } = input;
+  const peers =
+    environmentId !== undefined ||
+    filters.cursor !== undefined ||
+    scope.linkedEnvironments === false ||
+    scope.client?.linked === true ||
+    scope.client?.access === "peer-threads"
+      ? Effect.succeed([])
+      : linkedLearningResults(scope, input);
+  if (action === "topics") {
+    const [local, remote] = yield* Effect.all([service.learningTopics(filters), peers], {
+      concurrency: 2,
+    });
+    if (remote.length === 0) return local;
+    return {
+      topics: [
+        ...local.topics,
+        ...remote.flatMap(({ tags, result }) =>
+          "topics" in result ? result.topics.map((row) => ({ ...row, ...tags })) : [],
+        ),
+      ]
+        .sort((a, b) => b.latestAt.localeCompare(a.latestAt))
+        .slice(0, 200),
+    } satisfies ChampionLearningTopicsResult;
+  }
+  const [local, remote] = yield* Effect.all([service.learningSearch(filters), peers], {
+    concurrency: 2,
+  });
+  const pages = remote.flatMap(({ tags, result }) =>
+    "learnings" in result ? [{ tags, result }] : [],
+  );
+  if (pages.every(({ result }) => result.total === 0)) return local;
+
+  const uniqueRevisions = (page: ChampionLearningSearchResult) =>
+    new Map(page.learnings.map((entry) => [entry.revision.id, entry])).values();
+  const learnings = [...uniqueRevisions(local)];
+  let total = local.total;
+  for (const { tags, result } of pages) {
+    total += result.total;
+    for (const entry of uniqueRevisions(result)) learnings.push({ ...entry, ...tags });
+  }
+  learnings.sort((a, b) => b.revision.recordedAt.localeCompare(a.revision.recordedAt));
+  return {
+    learnings: learningPage(rankLearningEntries(learnings, filters.query), 0, filters.limit ?? 20),
+    total,
+    nextCursor: null,
+  } satisfies ChampionLearningSearchResult;
+});
+
 /** Actions the repair pipeline took; refused for everyone, naming the case flow that does that work now. */
 const RETIRED_FINDING_ACTIONS: ReadonlySet<string> = new Set([
   "decision",
@@ -232,12 +319,11 @@ export const handlers = {
     }).pipe(Effect.mapError(failure)),
   ),
   t3_champions_learning_search: McpToolAccess.reads(
-    ({ action, environmentId: _environmentId, ...input }) =>
+    (params) =>
       Effect.gen(function* () {
         const service = yield* Champions.ChampionService;
-        if (action === undefined || action === "search")
-          return yield* service.learningSearch(input);
-        if (action === "topics") return yield* service.learningTopics(input);
+        const { action, environmentId: _environmentId, ...input } = params;
+        if (action !== "query") return yield* searchLearnings(params, service);
         const scope = yield* McpInvocationContext.McpInvocationContext;
         if (scope.client?.access === "peer-threads")
           return yield* peerRefused("retain a retrieval receipt");
@@ -263,6 +349,11 @@ export const handlers = {
           observations: input.observations ?? [],
         });
       }).pipe(Effect.mapError(failure)),
+    {
+      keepLocalTarget: true,
+      checkRemote: ({ action }) =>
+        action === "query" ? Effect.fail(peerRefused("retain a retrieval receipt")) : Effect.void,
+    },
   ),
   t3_champions_record_learning: McpToolAccess.contributes(
     ({ environmentId, forwardedFrom, ...input }, from) =>

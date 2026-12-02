@@ -82,6 +82,37 @@ const relevance = (entry: ChampionLearningEntry, terms: ReadonlyArray<string>) =
   return { matched, weight };
 };
 
+export const rankLearningEntries = (
+  entries: ReadonlyArray<ChampionLearningEntry>,
+  query: string | undefined,
+) => {
+  const terms = searchTerms(query);
+  return terms.length === 0
+    ? entries
+    : entries
+        .map((entry) => ({ entry, score: relevance(entry, terms) }))
+        .filter(({ score }) => score.matched > 0)
+        // The stable sort keeps the input's newest-first order for ties.
+        .sort((a, b) => b.score.matched - a.score.matched || b.score.weight - a.score.weight)
+        .map(({ entry }) => entry);
+};
+
+export const learningPage = (
+  ranked: ReadonlyArray<ChampionLearningEntry>,
+  offset: number,
+  limit: number,
+) => {
+  const page: ChampionLearningEntry[] = [];
+  let bytes = 0;
+  for (const candidate of ranked.slice(offset, offset + limit)) {
+    const size = new TextEncoder().encode(json(candidate)).length;
+    if (page.length > 0 && bytes + size > PAGE_BYTES) break;
+    page.push(candidate);
+    bytes += size;
+  }
+  return page;
+};
+
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const random = yield* SecureRandom.SecureRandom;
@@ -128,7 +159,6 @@ export const make = Effect.gen(function* () {
     const rows = yield* currentRows(input);
     const entries = yield* Effect.forEach(rows, (row) => entry(row, at));
     const filter = input.filter ?? "all";
-    const terms = searchTerms(input.query);
     const kept = entries.filter((candidate) =>
       filter === "due"
         ? candidate.due
@@ -139,25 +169,9 @@ export const make = Effect.gen(function* () {
               (candidate.revision.contribution !== undefined && candidate.confirmation === null)
             : true,
     );
-    const ranked =
-      terms.length === 0
-        ? kept
-        : kept
-            .map((candidate) => ({ candidate, score: relevance(candidate, terms) }))
-            .filter(({ score }) => score.matched > 0)
-            // Rows arrive newest first and the sort is stable, so ties stay by recency.
-            .sort((a, b) => b.score.matched - a.score.matched || b.score.weight - a.score.weight)
-            .map(({ candidate }) => candidate);
+    const ranked = rankLearningEntries(kept, input.query);
     const offset = Number.parseInt(input.cursor ?? "0", 10) || 0;
-    const limit = input.limit ?? 20;
-    const page: ChampionLearningEntry[] = [];
-    let bytes = 0;
-    for (const candidate of ranked.slice(offset, offset + limit)) {
-      const size = new TextEncoder().encode(json(candidate)).length;
-      if (page.length > 0 && bytes + size > PAGE_BYTES) break;
-      page.push(candidate);
-      bytes += size;
-    }
+    const page = learningPage(ranked, offset, input.limit ?? 20);
     const next = offset + page.length;
     return {
       learnings: page,

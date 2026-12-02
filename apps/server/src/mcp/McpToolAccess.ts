@@ -196,11 +196,16 @@ const requireThreadCaller = McpInvocationContext.McpInvocationContext.pipe(
   Effect.flatMap((scope) => McpInvocationContext.requireThreadScope(scope, "This tool")),
 );
 
-export const reads = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
-  declare(
-    (params: P) => handle(params),
-    () => Effect.void,
-  );
+const keepsLocalTarget = new WeakSet<Declaration<unknown>>();
+
+export const reads = <P, A, E, R>(
+  handle: (params: P) => Effect.Effect<A, E, R>,
+  options?: { readonly checkRemote?: RemoteCheck<P>; readonly keepLocalTarget?: boolean },
+) => {
+  const declaration = declare(handle, options?.checkRemote ?? (() => Effect.void));
+  if (options?.keepLocalTarget === true) keepsLocalTarget.add(declaration);
+  return declaration;
+};
 
 /**
  * A browser task uses its pinned backend; every other caller uses its credential's.
@@ -937,15 +942,16 @@ const checkedHandlers = <Handlers>(declarations: Declarations<Handlers>): Handle
 
 /**
  * A tool runs in a linked environment when its parameters take this target
- * as `environmentId`. Other tools may name an environment for their own
- * reasons, such as the one to link or to move a thread to.
+ * as `environmentId`, or when the declaration opts in to keeping a local target.
+ * Other tools may name an environment for reasons unrelated to routing.
  */
-const takesLinkedEnvironment = (tool: Tool.Any) => {
+const takesLinkedEnvironment = (tool: Tool.Any, declaration: Declaration<unknown>) => {
   const parameters: unknown = tool.parametersSchema;
   return (
     Predicate.hasProperty(parameters, "fields") &&
     Predicate.hasProperty(parameters.fields, "environmentId") &&
-    parameters.fields.environmentId === OrchestratorMcpEnvironmentTarget
+    (parameters.fields.environmentId === OrchestratorMcpEnvironmentTarget ||
+      keepsLocalTarget.has(declaration))
   );
 };
 
@@ -962,8 +968,8 @@ const THREAD_ONLY = new Set<unknown>([
 /**
  * Every tool that takes a linked environment runs there the same way: its
  * declaration checks the caller here, and the same call goes to the other
- * environment, which checks the rest. The handler here never sees
- * `environmentId`, so it cannot leak into what it writes.
+ * environment, which checks the rest. Only reads that distinguish an explicit
+ * local target from an omitted one opt in to seeing `environmentId`.
  */
 const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record<string, Tool.Any>>(
   toolkit: Toolkit.Toolkit<Tools>,
@@ -988,7 +994,7 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       return yield* Effect.die(
         `${name} acts as its calling thread, so outside clients must not be offered it.`,
       );
-    if (!takesLinkedEnvironment(tool)) continue;
+    if (!takesLinkedEnvironment(tool, declaration)) continue;
     const forwarded = forwardedOf(declaration) as
       | Forwarded<object, unknown, Tool.Failure<Tools[keyof Tools]>, never>
       | undefined;
@@ -1003,7 +1009,12 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const target = PeerForwarding.remoteTarget(scope, environmentId);
-        if (target === undefined) return yield* here(params);
+        if (target === undefined)
+          return yield* here(
+            environmentId !== undefined && keepsLocalTarget.has(declaration)
+              ? { ...params, environmentId }
+              : params,
+          );
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         yield* (remote as RemoteCheck<typeof params>)(params);
         if (Option.isNone(forwarding)) return yield* linksUnavailable;

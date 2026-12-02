@@ -15,7 +15,13 @@ export const ChampionLearningConfirmation = Schema.Struct({
 });
 export type ChampionLearningConfirmation = typeof ChampionLearningConfirmation.Type;
 
+const learningEnvironmentFields = {
+  environmentId: Schema.optional(EnvironmentId),
+  environmentLabel: Schema.optional(Schema.String),
+};
+
 export const ChampionLearningEntry = Schema.Struct({
+  ...learningEnvironmentFields,
   revision: ChampionLearningRevision,
   championName: ChampionLabel,
   /** The revision's own plain sentence, or the presentation note added to it later. */
@@ -62,6 +68,7 @@ export const ChampionLearningTopicsResult = Schema.Struct({
       topic: ChampionLabel,
       learnings: Schema.Int,
       latestAt: IsoDateTime,
+      ...learningEnvironmentFields,
     }),
   ).check(Schema.isMaxLength(200)),
 });

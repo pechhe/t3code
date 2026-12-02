@@ -139,7 +139,7 @@ const report = Tool.make("t3_champions_report", {
 const learning_search = Tool.make("t3_champions_learning_search", {
   ...shared,
   description:
-    "Search what Champions have learned before working in an area one covers: words match each learning's plain sentence, question and conclusion, ranked by relevance then recency. Omit projectId to search every Champion; environmentId names a linked environment. Filters: due (review date passed), contributed (from other agents), needs-review. action topics lists the topics Champions hold learnings on instead. action query is the Champion owner's scoped lookup by exact topic, which retains a retrieval receipt a plain search never writes; at most 20, not for a linked environment.",
+    "Search what Champions have learned before working in an area one covers: words match each learning's plain sentence, question and conclusion, ranked by relevance then recency. Omit projectId to search every Champion. Use a remote hit's environmentId with t3_champions_learning_read. Filters: due (review date passed), contributed (from other agents), needs-review. action topics lists the topics Champions hold learnings on instead. action query is the Champion owner's scoped lookup by exact topic, which retains a retrieval receipt a plain search never writes; at most 20, not for a linked environment.",
   parameters: Schema.Struct({
     action: Schema.optional(Schema.Literals(["search", "topics", "query"])),
     ...ChampionLearningSearchInput.fields,
@@ -150,7 +150,12 @@ const learning_search = Tool.make("t3_champions_learning_search", {
     due: Schema.optional(ChampionLearningQueryInput.fields.due),
     includeSuperseded: Schema.optional(ChampionLearningQueryInput.fields.includeSuperseded),
     observations: Schema.optional(ChampionLearningQueryInput.fields.observations),
-    environmentId: OrchestratorMcpEnvironmentTarget,
+    environmentId: Schema.optional(
+      EnvironmentId.annotate({
+        description:
+          "Omit to search here and reachable linked environments. Name one to search it alone. A cursor without a target pages locally.",
+      }),
+    ),
   }),
   success: Schema.Union([
     ChampionLearningSearchResult,
