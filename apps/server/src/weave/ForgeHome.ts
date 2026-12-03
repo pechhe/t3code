@@ -380,7 +380,21 @@ const sendBackMessageText = (input: { readonly specLabel: string; readonly note:
     `This is a blocking finding on ${input.specLabel}: fix what it says and land the change, then it can be judged again.`,
   ].join("\n");
 
-const claimedNoteMessageText = (row: DeliveryRow) => {
+/** This environment's Forge session reference for one of its threads, as Forge records a lead or a delivery. */
+const t3SessionRefOf = (environmentId: string, threadId: string) => ({
+  harness: "t3code",
+  sessionRef: `${environmentId}/${threadId}`,
+});
+
+/**
+ * The thread an Arc request or Revise note lands in, named as `submit_arc_review` takes it: an agent reaching Weave as
+ * its person (Executor) has no other way to tell Forge its thread, and Forge sends the owner's Revise or Decline to it
+ * once it matches the thread this delivery is reported with. A Decline asks for nothing more, so it names none.
+ */
+const arcReviewThreadText = (thread: { readonly harness: string; readonly sessionRef: string }) =>
+  `This thread, for \`submit_arc_review\`: pass \`thread: ${JSON.stringify(thread)}\` so your owner's Revise or Decline comes back here.`;
+
+const claimedNoteBody = (row: DeliveryRow) => {
   const arcTarget = row.itemTitle ? `${row.specLabel} ${row.itemTitle}` : row.specLabel;
   switch (row.noteKind) {
     case "batch_failure":
@@ -402,6 +416,16 @@ const claimedNoteMessageText = (row: DeliveryRow) => {
     case "send_back":
       return `Your owner sent ${row.specLabel} back: ${row.note}`;
   }
+};
+
+const claimedNoteMessageText = (
+  row: DeliveryRow,
+  thread: { readonly harness: string; readonly sessionRef: string },
+) => {
+  const text = claimedNoteBody(row);
+  return row.noteKind === "arc_review_request" || row.noteKind === "arc_review_revise"
+    ? `${text}\n\n${arcReviewThreadText(thread)}`
+    : text;
 };
 
 const notConnected = new ForgeHomeError({
@@ -775,7 +799,11 @@ const make = Effect.gen(function* () {
       return yield* undeliverable("The lead thread no longer exists.");
     if (row.claimed === 0 && shell?.archivedAt !== null)
       return yield* undeliverable("The lead thread is archived.");
-    const text = row.claimed === 0 ? sendBackMessageText(row) : claimedNoteMessageText(row);
+    // An Arc note names the thread it lands in, so its agent can pass it to `submit_arc_review`.
+    const textFor = (threadId: string) =>
+      row.claimed === 0
+        ? sendBackMessageText(row)
+        : claimedNoteMessageText(row, t3SessionRefOf(environmentId, threadId));
     if (
       row.claimed !== 0 &&
       (target === fallbackId ||
@@ -837,7 +865,7 @@ const make = Effect.gen(function* () {
           : {}),
         initialMessage: {
           messageId: MessageId.make(ids.send(fallbackId)),
-          text,
+          text: textFor(fallbackId),
           attachments: [],
         },
         createdBy: "user",
@@ -866,7 +894,7 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(id),
         threadId,
         messageId: MessageId.make(id),
-        text,
+        text: textFor(threadId),
         attachments: [],
         // Never interrupts a running tool; an idle thread starts a turn at once.
         mode: "queue",
@@ -956,10 +984,7 @@ const make = Effect.gen(function* () {
                   ...(destination?.threadId == null
                     ? {}
                     : {
-                        thread: {
-                          harness: "t3code",
-                          sessionRef: `${environmentId}/${destination.threadId}`,
-                        },
+                        thread: t3SessionRefOf(environmentId, destination.threadId),
                       }),
                 }),
             ...(detail === null ? {} : { detail }),

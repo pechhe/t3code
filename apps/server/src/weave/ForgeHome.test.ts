@@ -1508,6 +1508,10 @@ it.effect("stops reporting a note Weave says is now another environment's", () =
   }),
 );
 
+/** What an Arc request or Revise note adds once it lands: the thread it landed in, as \`submit_arc_review\` takes it. */
+const arcThreadLine = (threadId: string) =>
+  `\n\nThis thread, for \`submit_arc_review\`: pass \`thread: {"harness":"t3code","sessionRef":"${environmentId}/${threadId}"}\` so your owner's Revise or Decline comes back here.`;
+
 const arcNote = (
   kind: "arc_review_request" | "arc_review_revise" | "arc_review_decline",
   over: {
@@ -1677,11 +1681,13 @@ it.effect(
           ],
           [
             `build-send-back:${tag}:arc-req:${leadThread}`,
-            "Please review Arc T3-ARC-05 Get the best out of our agentic setup and submit your review with `submit_arc_review`.\n\nWrite the review.",
+            "Please review Arc T3-ARC-05 Get the best out of our agentic setup and submit your review with `submit_arc_review`.\n\nWrite the review." +
+              arcThreadLine(leadThread),
           ],
           [
             `build-send-back:${tag}:arc-rev:${leadThread}`,
-            "Your owner asked for changes to the Arc review on T3-ARC-05 Get the best out of our agentic setup: Add rollout metrics.",
+            "Your owner asked for changes to the Arc review on T3-ARC-05 Get the best out of our agentic setup: Add rollout metrics." +
+              arcThreadLine(leadThread),
           ],
           [
             `build-send-back:${tag}:arc-dec:${leadThread}`,
@@ -1746,7 +1752,8 @@ it.effect(
         });
         assert.strictEqual(
           launched.initialMessage?.text,
-          "Please review Arc T3-ARC-05 Get the best out of our agentic setup and submit your review with `submit_arc_review`.\n\nReview finished specs.",
+          "Please review Arc T3-ARC-05 Get the best out of our agentic setup and submit your review with `submit_arc_review`.\n\nReview finished specs." +
+            arcThreadLine(expectedId),
         );
         assert.deepStrictEqual(deliveries(weave)[0], {
           action: "delivery",
