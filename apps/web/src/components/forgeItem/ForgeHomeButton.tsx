@@ -19,7 +19,7 @@ import {
   MinusIcon,
   XIcon,
 } from "lucide-react";
-import { useGT } from "gt-react";
+import { msg, Plural, T, useGT, useMessages, Var } from "gt-react";
 import { type KeyboardEvent, type Ref, useImperativeHandle, useRef, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -29,6 +29,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Textarea } from "~/components/ui/textarea";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
+import { m } from "~/i18n/messages";
 import { forgeWorkItems, useForgeHome } from "~/state/forgeWorkItems";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
@@ -41,6 +42,7 @@ import {
   forgeInboxGroups,
   buildInboxKey,
   buildInboxSelection,
+  buildOtherNeedActions,
   latestForgeHomeState,
   type ForgeInboxGroup,
 } from "./ForgeHomeButton.logic";
@@ -70,7 +72,7 @@ function ForgeMark() {
 
 const failureMessage = (result: Parameters<typeof squashAtomCommandFailure>[0]) => {
   const error = squashAtomCommandFailure(result);
-  return error instanceof Error ? error.message : "Something went wrong.";
+  return error instanceof Error ? error.message : m(msg("Something went wrong."));
 };
 
 type Submittable = { submit: () => void };
@@ -175,12 +177,12 @@ function Mark({ met }: { met: boolean | null }) {
   );
 }
 
-const verdictLabels: Record<ForgeHomeRow["verdict"], string> = {
-  met: "met",
-  not_met: "not met",
-  missing: "not judged",
-  stale: "judged on an older body",
-};
+const verdictLabels = {
+  met: msg("met", { $context: "acceptance row verdict" }),
+  not_met: msg("not met", { $context: "acceptance row verdict" }),
+  missing: msg("not judged", { $context: "acceptance row verdict" }),
+  stale: msg("judged on an older body", { $context: "acceptance row verdict" }),
+} as const satisfies Record<ForgeHomeRow["verdict"], ReturnType<typeof msg>>;
 
 /** A Landed Spec's acceptance, as Weave's acceptance section shows it, with the composer. */
 function AcceptanceView({
@@ -193,11 +195,13 @@ function AcceptanceView({
   onState: (state: ForgeHomeState) => void;
 }) {
   const { need, environmentId } = props;
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const decide = useAtomCommand(forgeWorkItems.homeDecide, { reportFailure: false });
   const met = need.rows.filter((row) => row.verdict === "met").length;
 
   const submit = async (note: string): Promise<string | null> => {
-    if (need.card === null) return "There is no judged review to decide on yet.";
+    if (need.card === null) return gt("There is no judged review to decide on yet.");
     const result = await decide({
       environmentId,
       input: {
@@ -227,13 +231,17 @@ function AcceptanceView({
       ) : null}
       <section className="flex flex-col gap-1.5">
         <h3 className="m-0 flex items-baseline gap-2 text-xs font-semibold">
-          Acceptance rows
+          <T>Acceptance rows</T>
           <span className="font-normal text-muted-foreground tabular-nums">
-            {met} of {need.rows.length} met
+            <T>
+              <Var>{met}</Var> of <Var>{need.rows.length}</Var> met
+            </T>
           </span>
         </h3>
         {need.rows.length === 0 ? (
-          <p className="m-0 text-xs text-muted-foreground">This Spec has no acceptance rows.</p>
+          <p className="m-0 text-xs text-muted-foreground">
+            <T>This Spec has no acceptance rows.</T>
+          </p>
         ) : (
           <ul className="m-0 flex list-none flex-col divide-y overflow-hidden rounded-lg border p-0">
             {need.rows.map((row) => (
@@ -252,7 +260,7 @@ function AcceptanceView({
                       {row.verdict === "met" ? null : (
                         <span className="text-muted-foreground">
                           {" "}
-                          · {verdictLabels[row.verdict]}
+                          · {resolveMessage(verdictLabels[row.verdict])}
                         </span>
                       )}
                     </span>
@@ -273,7 +281,9 @@ function AcceptanceView({
       </section>
       {need.tryIt ? (
         <section className="flex flex-col gap-1.5">
-          <h3 className="m-0 text-xs font-semibold">Try it</h3>
+          <h3 className="m-0 text-xs font-semibold">
+            <T>Try it</T>
+          </h3>
           <p className="m-0 rounded-lg bg-muted px-3 py-2 font-mono text-2xs leading-relaxed whitespace-pre-line">
             {need.tryIt}
           </p>
@@ -283,9 +293,16 @@ function AcceptanceView({
         <details className="group rounded-lg border px-3 py-2 text-xs">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-muted-foreground [&::-webkit-details-marker]:hidden">
             <Mark met />
-            {need.resolvedFindings.length === 1
-              ? "1 review finding was fixed before landing"
-              : `${need.resolvedFindings.length} review findings were fixed before landing`}
+            <Plural
+              n={need.resolvedFindings.length}
+              one={<T>1 review finding was fixed before landing</T>}
+              other={
+                <T>
+                  <Var>{need.resolvedFindings.length}</Var> review findings were fixed before
+                  landing
+                </T>
+              }
+            />
             <ChevronRightIcon className="ms-auto size-3.5 transition-transform group-open:rotate-90" />
           </summary>
           <ul className="m-0 mt-1.5 ms-6 flex list-disc flex-col gap-1 text-muted-foreground">
@@ -298,17 +315,19 @@ function AcceptanceView({
       )}
       {need.card === null ? (
         <p className="m-0 text-xs text-muted-foreground">
-          There is no judged review to decide on yet. Open it in Weave to accept with readiness
-          open.
+          <T>
+            There is no judged review to decide on yet. Open it in Weave to accept with readiness
+            open.
+          </T>
         </p>
       ) : (
         <Composer
           ref={ref}
-          label={`Note for ${need.spec.title}`}
-          placeholder="Accept, or write what to change and send it back to the lead…"
-          hint="A note goes to the lead's thread"
-          emptyAction="Accept"
-          textAction="Send back to lead"
+          label={gt("Note for {title}", { title: need.spec.title })}
+          placeholder={gt("Accept, or write what to change and send it back to the lead…")}
+          hint={gt("A note goes to the lead's thread")}
+          emptyAction={gt("Accept", { $context: "button, accepts a Forge Spec" })}
+          textAction={gt("Send back to lead")}
           onSubmit={submit}
         />
       )}
@@ -316,17 +335,10 @@ function AcceptanceView({
   );
 }
 
-/** A Proposed or challenged Decision, or an Arc's review date: its actions stay on its page in Weave. */
+/** A Proposed or challenged Decision, or an Arc review: its actions stay on its page in Weave. */
 function OtherView({ need }: { need: ForgeHomeOtherNeed }) {
-  const actions =
-    need.kind === "arc_review"
-      ? [
-          { label: "Continue", act: "continue" },
-          { label: "Close", act: "close" },
-        ]
-      : need.kind === "decision_challenge"
-        ? [{ label: "Open the challenged Decision", act: null }]
-        : [{ label: "Accept or supersede", act: null }];
+  const resolveMessage = useMessages();
+  const actions = buildOtherNeedActions(need, resolveMessage);
   return (
     <div className="flex flex-wrap gap-2">
       {actions.map(({ label, act }, index) => (
@@ -370,7 +382,7 @@ function InboxPane({
             className="ms-auto shrink-0 whitespace-nowrap"
             render={<a href={need.url} target="_blank" rel="noreferrer" />}
           >
-            Open in Weave
+            <T>Open in Weave</T>
             <ExternalLinkIcon className="size-3" />
             <Kbd>O</Kbd>
           </Button>
@@ -460,6 +472,8 @@ function Inbox(props: {
   onState: (state: ForgeHomeState) => void;
 }) {
   const { home } = props;
+  const gt = useGT();
+  const resolveMessage = useMessages();
   const entries = buildInboxEntries(home);
   const [chosen, setChosen] = useState<{ key: string; index: number } | null>(null);
   const selected = buildInboxSelection(entries, chosen);
@@ -500,8 +514,8 @@ function Inbox(props: {
   };
 
   const notices = [
-    props.unavailable ? "Weave could not be reached; this is Forge as last read." : null,
-    home.capabilities.notes ? null : "Notes sent from Weave reach T3 once Weave is updated.",
+    props.unavailable ? gt("Weave could not be reached; this is Forge as last read.") : null,
+    home.capabilities.notes ? null : gt("Notes sent from Weave reach T3 once Weave is updated."),
   ].filter((notice) => notice !== null);
 
   return (
@@ -512,11 +526,13 @@ function Inbox(props: {
       tabIndex={-1}
     >
       <nav
-        aria-label="Inbox"
+        aria-label={gt("Inbox")}
         className="flex w-[clamp(15rem,46%,32rem)] min-w-0 shrink-0 flex-col border-e bg-muted/32"
       >
         <header className="flex items-baseline justify-between px-3 pt-3 pb-1.5">
-          <h2 className="m-0 text-sm font-semibold">Forge</h2>
+          <h2 className="m-0 text-sm font-semibold">
+            <T>Forge</T>
+          </h2>
           {props.buildUrl === null ? null : (
             <a
               href={props.buildUrl}
@@ -524,13 +540,15 @@ function Inbox(props: {
               rel="noreferrer"
               className="text-xs text-muted-foreground hover:text-foreground hover:underline"
             >
-              Open Inbox in Weave ↗
+              <T>Open Inbox in Weave ↗</T>
             </a>
           )}
         </header>
         <div ref={list} className="flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5 pb-2">
           {entries.length === 0 ? (
-            <p className="m-0 px-1.5 py-2 text-xs text-muted-foreground">Nothing needs you.</p>
+            <p className="m-0 px-1.5 py-2 text-xs text-muted-foreground">
+              <T>Nothing needs you.</T>
+            </p>
           ) : (
             forgeInboxGroups.map((group) => {
               const shown = entries.filter((need) => forgeInboxGroupOf(need) === group.key);
@@ -538,7 +556,7 @@ function Inbox(props: {
               return (
                 <section key={group.key} className="flex flex-col">
                   <h3 className="m-0 flex justify-between px-1.5 pt-2.5 pb-1 text-2xs font-medium text-muted-foreground uppercase tracking-wider">
-                    {group.label}
+                    {resolveMessage(group.label)}
                     <span className="tabular-nums">{shown.length}</span>
                   </h3>
                   {shown.map((need) => {
@@ -589,7 +607,7 @@ function Inbox(props: {
           {home.recentlyLanded.length === 0 ? null : (
             <section className="flex flex-col">
               <h3 className="m-0 px-1.5 pt-3 pb-1 text-2xs font-medium text-muted-foreground uppercase tracking-wider">
-                Recently landed
+                <T>Recently landed</T>
               </h3>
               {home.recentlyLanded.map((landing) => (
                 <RecentLandingRow key={landing.spec.id} landing={landing} />
@@ -605,11 +623,15 @@ function Inbox(props: {
           ))}
           <span className="flex items-center gap-2.5">
             <span>
-              <Kbd>↑</Kbd>
-              <Kbd>↓</Kbd> move
+              <T>
+                <Kbd>↑</Kbd>
+                <Kbd>↓</Kbd> move
+              </T>
             </span>
             <span>
-              <Kbd>⌘↵</Kbd> submit
+              <T>
+                <Kbd>⌘↵</Kbd> submit
+              </T>
             </span>
           </span>
         </footer>
@@ -617,9 +639,11 @@ function Inbox(props: {
       <div className="min-w-0 flex-1 overflow-y-auto">
         {selected === null ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 p-6 text-center">
-            <p className="m-0 text-sm font-medium">Nothing needs you</p>
+            <p className="m-0 text-sm font-medium">
+              <T>Nothing needs you</T>
+            </p>
             <p className="m-0 text-xs text-muted-foreground">
-              Specs to accept, challenged Decisions and Arc reviews arrive here.
+              <T>Specs to accept, challenged Decisions and Arc reviews arrive here.</T>
             </p>
           </div>
         ) : (
@@ -668,12 +692,12 @@ export function ForgeHomeButton(props: {
           <Button
             size="xs"
             variant="outline"
-            aria-label={count === 0 ? "Forge" : `Forge, ${count} need you`}
+            aria-label={count === 0 ? gt("Forge") : gt("Forge, {count} need you", { count })}
           />
         }
       >
         <ForgeMark />
-        Forge
+        <T>Forge</T>
         {count === 0 ? null : (
           <span className="rounded-full bg-warning px-1.5 text-2xs font-semibold leading-4 text-black">
             {count}
@@ -705,7 +729,7 @@ export function ForgeHomeButton(props: {
                   ? gt(
                       "Weave refused T3's delegation: it expired or was revoked. Reconnect it in Settings → Weave → Connect to Weave.",
                     )
-                  : "Weave could not be reached, and Forge has not been read yet."}
+                  : gt("Weave could not be reached, and Forge has not been read yet.")}
           </p>
         )}
       </PopoverPopup>

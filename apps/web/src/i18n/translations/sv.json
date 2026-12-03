@@ -6512,10 +6512,88 @@
   "4333d220c55ba5e4": "Frågan mot arbetsytan misslyckades.",
   "422c1671dfcfe474": "''{path}'' finns inte.",
   "20194b81e50497ad": "Det gick inte att läsa in mappen.",
+  "0e15c9288f8fb05e": "Godkänn",
+  "5690efdb63b58414": "Svara",
+  "2925e84a5cfb3c6b": "Granska",
+  "707ea58fd68e264e": "Stäng",
+  "f00d0b2a7b2e209c": "Fortsätt",
+  "ed8b81e694e6396b": "Öppna den ifrågasatta Decision",
+  "b2b714d39cb68303": "Godkänn eller ersätt",
+  "8b59d6813b52b97c": "uppfylld",
+  "085db74bff5b7ca9": "ej uppfylld",
+  "e4ddd320ba137dc3": "ej bedömd",
+  "7b785523e6c187c2": "bedömd på en äldre version",
+  "388c1eedcbb2a775": "Det finns ingen bedömd granskning att besluta om ännu.",
+  "f2a506d7fc76d3a4": "Anteckning för {title}",
+  "15373db738c40a08": "Godkänn, eller skriv vad som ska ändras och skicka tillbaka till lead…",
+  "5e37eea63a99fe4f": "En anteckning går till leadets tråd",
+  "3386c975594d1451": "Godkänn",
+  "4f6eebfddd398666": "Skicka tillbaka till lead",
+  "07809ce5d4948577": "Weave kunde inte nås; detta är Forge som det senast lästes.",
+  "30b5d7209b41c82b": "Anteckningar som skickas från Weave når T3 när Weave har uppdaterats.",
+  "96018894225bd4ff": "Inkorg",
+  "026c73c285bc0b56": "Forge",
+  "df4236d7b6e8b3ef": "Forge, {count} behöver dig",
   "5c2d6da12f531b95": "Läser Forge från Weave…",
   "8acfd32b81448e14": "Det gick inte att läsa Forge från T3.",
   "dbe6e9aa4abd7716": "T3 är inte anslutet till Weave. Anslut det under Inställningar → Weave → Anslut till Weave.",
   "fa2e3a751f588e66": "Weave avvisade T3:s delegering: den har gått ut eller återkallats. Anslut igen under Inställningar → Weave → Anslut till Weave.",
+  "e4017ca9be7dfdda": "Weave kunde inte nås, och Forge har inte lästs ännu.",
+  "c2ddc4784e467bac": "Acceptanskriterier",
+  "8a311204078e838c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " uppfyllda"
+  ],
+  "9d23ca9e08295239": "Denna Spec har inga acceptanskriterier.",
+  "e1aaa3ac82b7f697": "Prova",
+  "7116a47fc085bc54": "1 granskningsfynd åtgärdades före landning",
+  "2176c23805b704dd": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " granskningsfynd åtgärdades före landning"
+  ],
+  "40f24b519feafd78": "Det finns ingen bedömd granskning att besluta om ännu. Öppna den i Weave för att godkänna med öppen beredskap.",
+  "36ca34b062fba282": "Öppna i Weave",
+  "a2a76d4cc8125ccd": "Forge",
+  "14262f952e7d6855": "Öppna inkorgen i Weave ↗",
+  "a51df070b77d16e0": "Inget behöver dig.",
+  "0cee59bd22dfe838": "Nyligen landade",
+  "8b153162a037f50f": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "↑"
+    },
+    {
+      "t": "Kbd",
+      "i": 2,
+      "c": "↓"
+    },
+    " flytta"
+  ],
+  "9368ee8a44991cb1": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "⌘↵"
+    },
+    " skicka"
+  ],
+  "7c5a3071fb7d9f14": "Inget behöver dig",
+  "fe28217648a37867": "Specs att godkänna, ifrågasatta Decisions och Arc-granskningar hamnar här.",
   "0061fff77e36bd4f": "Kunde inte nå servern.",
   "04dfdd46e3dd4a2e": "Något gick fel. Försök igen.",
   "084bb2d8127a508d": "Skickat",

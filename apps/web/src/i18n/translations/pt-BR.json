@@ -6511,10 +6511,88 @@
   "4333d220c55ba5e4": "Falha na consulta ao workspace.",
   "422c1671dfcfe474": "''{path}'' não existe.",
   "20194b81e50497ad": "Não foi possível carregar a pasta.",
+  "0e15c9288f8fb05e": "Aceitar",
+  "5690efdb63b58414": "Responder",
+  "2925e84a5cfb3c6b": "Revisar",
+  "707ea58fd68e264e": "Fechar",
+  "f00d0b2a7b2e209c": "Continuar",
+  "ed8b81e694e6396b": "Abrir a Decision contestada",
+  "b2b714d39cb68303": "Aceitar ou substituir",
+  "8b59d6813b52b97c": "atendido",
+  "085db74bff5b7ca9": "não atendido",
+  "e4ddd320ba137dc3": "não avaliado",
+  "7b785523e6c187c2": "avaliado em um conteúdo anterior",
+  "388c1eedcbb2a775": "Ainda não há uma revisão avaliada para decidir.",
+  "f2a506d7fc76d3a4": "Nota para {title}",
+  "15373db738c40a08": "Aceite ou escreva o que mudar e envie de volta para o lead…",
+  "5e37eea63a99fe4f": "Uma nota vai para o thread do lead",
+  "3386c975594d1451": "Aceitar",
+  "4f6eebfddd398666": "Enviar de volta para o lead",
+  "07809ce5d4948577": "Não foi possível alcançar o Weave; esta é a última leitura do Forge.",
+  "30b5d7209b41c82b": "Notas enviadas do Weave chegam ao T3 quando o Weave for atualizado.",
+  "96018894225bd4ff": "Caixa de entrada",
+  "026c73c285bc0b56": "Forge",
+  "df4236d7b6e8b3ef": "Forge, {count} precisam de você",
   "5c2d6da12f531b95": "Lendo o Forge do Weave…",
   "8acfd32b81448e14": "Não foi possível ler o Forge pelo T3.",
   "dbe6e9aa4abd7716": "O T3 não está conectado ao Weave. Conecte-o em Configurações → Weave → Conectar ao Weave.",
   "fa2e3a751f588e66": "O Weave recusou a delegação do T3: ela expirou ou foi revogada. Reconecte em Configurações → Weave → Conectar ao Weave.",
+  "e4017ca9be7dfdda": "Não foi possível alcançar o Weave, e o Forge ainda não foi lido.",
+  "c2ddc4784e467bac": "Critérios de aceitação",
+  "8a311204078e838c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " atendidos"
+  ],
+  "9d23ca9e08295239": "Este Spec não tem critérios de aceitação.",
+  "e1aaa3ac82b7f697": "Experimentar",
+  "7116a47fc085bc54": "1 achado de revisão foi corrigido antes de pousar",
+  "2176c23805b704dd": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " achados de revisão foram corrigidos antes de pousar"
+  ],
+  "40f24b519feafd78": "Ainda não há uma revisão avaliada para decidir. Abra no Weave para aceitar com prontidão em aberto.",
+  "36ca34b062fba282": "Abrir no Weave",
+  "a2a76d4cc8125ccd": "Forge",
+  "14262f952e7d6855": "Abrir caixa no Weave ↗",
+  "a51df070b77d16e0": "Nada precisa de você.",
+  "0cee59bd22dfe838": "Pousados recentemente",
+  "8b153162a037f50f": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "↑"
+    },
+    {
+      "t": "Kbd",
+      "i": 2,
+      "c": "↓"
+    },
+    " mover"
+  ],
+  "9368ee8a44991cb1": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "⌘↵"
+    },
+    " enviar"
+  ],
+  "7c5a3071fb7d9f14": "Nada precisa de você",
+  "fe28217648a37867": "Specs para aceitar, Decisions contestadas e revisões de Arc chegam aqui.",
   "0061fff77e36bd4f": "Não foi possível acessar o servidor.",
   "04dfdd46e3dd4a2e": "Algo deu errado. Tente novamente.",
   "084bb2d8127a508d": "Enviada",

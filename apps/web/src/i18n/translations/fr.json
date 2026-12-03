@@ -6512,10 +6512,88 @@
   "4333d220c55ba5e4": "Échec de la requête sur l’espace de travail.",
   "422c1671dfcfe474": "''{path}'' n’existe pas.",
   "20194b81e50497ad": "Impossible de charger le dossier.",
+  "0e15c9288f8fb05e": "Accepter",
+  "5690efdb63b58414": "Répondre",
+  "2925e84a5cfb3c6b": "Examiner",
+  "707ea58fd68e264e": "Fermer",
+  "f00d0b2a7b2e209c": "Continuer",
+  "ed8b81e694e6396b": "Ouvrir la Decision contestée",
+  "b2b714d39cb68303": "Accepter ou remplacer",
+  "8b59d6813b52b97c": "satisfait",
+  "085db74bff5b7ca9": "non satisfait",
+  "e4ddd320ba137dc3": "non évalué",
+  "7b785523e6c187c2": "évalué sur une version antérieure",
+  "388c1eedcbb2a775": "Il n'y a pas encore de revue évaluée sur laquelle statuer.",
+  "f2a506d7fc76d3a4": "Note pour {title}",
+  "15373db738c40a08": "Acceptez ou indiquez quoi modifier et renvoyez au lead…",
+  "5e37eea63a99fe4f": "Une note est envoyée au fil du lead",
+  "3386c975594d1451": "Accepter",
+  "4f6eebfddd398666": "Renvoyer au lead",
+  "07809ce5d4948577": "Weave est injoignable ; voici la dernière lecture de Forge.",
+  "30b5d7209b41c82b": "Les notes envoyées depuis Weave atteindront T3 une fois Weave mis à jour.",
+  "96018894225bd4ff": "Boîte de réception",
+  "026c73c285bc0b56": "Forge",
+  "df4236d7b6e8b3ef": "Forge, {count} vous attendent",
   "5c2d6da12f531b95": "Lecture de Forge depuis Weave…",
   "8acfd32b81448e14": "Impossible de lire Forge depuis T3.",
   "dbe6e9aa4abd7716": "T3 n'est pas connecté à Weave. Connectez-le dans Réglages → Weave → Se connecter à Weave.",
   "fa2e3a751f588e66": "Weave a refusé la délégation de T3 : elle a expiré ou a été révoquée. Reconnectez-le dans Réglages → Weave → Se connecter à Weave.",
+  "e4017ca9be7dfdda": "Weave est injoignable et Forge n'a pas encore été lu.",
+  "c2ddc4784e467bac": "Critères d'acceptation",
+  "8a311204078e838c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " satisfaits"
+  ],
+  "9d23ca9e08295239": "Ce Spec n'a aucun critère d'acceptation.",
+  "e1aaa3ac82b7f697": "Essayer",
+  "7116a47fc085bc54": "1 point de revue corrigé avant intégration",
+  "2176c23805b704dd": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " points de revue corrigés avant intégration"
+  ],
+  "40f24b519feafd78": "Il n'y a pas encore de revue évaluée sur laquelle statuer. Ouvrez-le dans Weave pour accepter malgré une préparation ouverte.",
+  "36ca34b062fba282": "Ouvrir dans Weave",
+  "a2a76d4cc8125ccd": "Forge",
+  "14262f952e7d6855": "Ouvrir la boîte dans Weave ↗",
+  "a51df070b77d16e0": "Rien ne vous attend.",
+  "0cee59bd22dfe838": "Intégrés récemment",
+  "8b153162a037f50f": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "↑"
+    },
+    {
+      "t": "Kbd",
+      "i": 2,
+      "c": "↓"
+    },
+    " déplacer"
+  ],
+  "9368ee8a44991cb1": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "⌘↵"
+    },
+    " envoyer"
+  ],
+  "7c5a3071fb7d9f14": "Rien ne vous attend",
+  "fe28217648a37867": "Les Specs à accepter, Decisions contestées et revues d'Arc arrivent ici.",
   "0061fff77e36bd4f": "Impossible de joindre le serveur.",
   "04dfdd46e3dd4a2e": "Une erreur s’est produite. Réessayez.",
   "084bb2d8127a508d": "Envoyé",

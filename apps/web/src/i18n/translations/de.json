@@ -6512,10 +6512,88 @@
   "4333d220c55ba5e4": "Abfrage des Arbeitsbereichs fehlgeschlagen.",
   "422c1671dfcfe474": "''{path}'' existiert nicht.",
   "20194b81e50497ad": "Ordner kann nicht geladen werden.",
+  "0e15c9288f8fb05e": "Annehmen",
+  "5690efdb63b58414": "Beantworten",
+  "2925e84a5cfb3c6b": "Prüfen",
+  "707ea58fd68e264e": "Schließen",
+  "f00d0b2a7b2e209c": "Fortsetzen",
+  "ed8b81e694e6396b": "Angefochtene Decision öffnen",
+  "b2b714d39cb68303": "Annehmen oder ablösen",
+  "8b59d6813b52b97c": "erfüllt",
+  "085db74bff5b7ca9": "nicht erfüllt",
+  "e4ddd320ba137dc3": "nicht bewertet",
+  "7b785523e6c187c2": "auf älterem Stand bewertet",
+  "388c1eedcbb2a775": "Es gibt noch kein bewertetes Review für eine Entscheidung.",
+  "f2a506d7fc76d3a4": "Notiz für {title}",
+  "15373db738c40a08": "Annehmen oder schreiben, was geändert werden soll, und an den Lead zurücksenden…",
+  "5e37eea63a99fe4f": "Eine Notiz geht an den Thread des Leads",
+  "3386c975594d1451": "Annehmen",
+  "4f6eebfddd398666": "An Lead zurücksenden",
+  "07809ce5d4948577": "Weave war nicht erreichbar; dies ist der letzte Stand von Forge.",
+  "30b5d7209b41c82b": "Aus Weave gesendete Notizen erreichen T3, sobald Weave aktualisiert ist.",
+  "96018894225bd4ff": "Posteingang",
+  "026c73c285bc0b56": "Forge",
+  "df4236d7b6e8b3ef": "Forge, {count} erfordern dich",
   "5c2d6da12f531b95": "Forge wird aus Weave gelesen…",
   "8acfd32b81448e14": "Forge konnte nicht aus T3 gelesen werden.",
   "dbe6e9aa4abd7716": "T3 ist nicht mit Weave verbunden. Verbinde es unter Einstellungen → Weave → Mit Weave verbinden.",
   "fa2e3a751f588e66": "Weave hat die Delegierung von T3 abgelehnt: Sie ist abgelaufen oder wurde widerrufen. Verbinde es erneut unter Einstellungen → Weave → Mit Weave verbinden.",
+  "e4017ca9be7dfdda": "Weave war nicht erreichbar, und Forge wurde noch nicht gelesen.",
+  "c2ddc4784e467bac": "Akzeptanzzeilen",
+  "8a311204078e838c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " von ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " erfüllt"
+  ],
+  "9d23ca9e08295239": "Dieses Spec hat keine Akzeptanzzeilen.",
+  "e1aaa3ac82b7f697": "Ausprobieren",
+  "7116a47fc085bc54": "1 Review-Befund wurde vor dem Landen behoben",
+  "2176c23805b704dd": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " Review-Befunde wurden vor dem Landen behoben"
+  ],
+  "40f24b519feafd78": "Es gibt noch kein bewertetes Review für eine Entscheidung. Öffne es in Weave, um es mit offener Bereitschaft anzunehmen.",
+  "36ca34b062fba282": "In Weave öffnen",
+  "a2a76d4cc8125ccd": "Forge",
+  "14262f952e7d6855": "Posteingang in Weave öffnen ↗",
+  "a51df070b77d16e0": "Nichts erfordert dich.",
+  "0cee59bd22dfe838": "Kürzlich gelandet",
+  "8b153162a037f50f": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "↑"
+    },
+    {
+      "t": "Kbd",
+      "i": 2,
+      "c": "↓"
+    },
+    " navigieren"
+  ],
+  "9368ee8a44991cb1": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "⌘↵"
+    },
+    " absenden"
+  ],
+  "7c5a3071fb7d9f14": "Nichts erfordert dich",
+  "fe28217648a37867": "Anzunehmende Specs, angefochtene Decisions und Arc-Reviews erscheinen hier.",
   "0061fff77e36bd4f": "Der Server ist nicht erreichbar.",
   "04dfdd46e3dd4a2e": "Etwas ist schiefgelaufen. Versuche es erneut.",
   "084bb2d8127a508d": "Gesendet",

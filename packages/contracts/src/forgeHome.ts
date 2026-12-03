@@ -82,6 +82,7 @@ export const ForgeHomeOtherNeed = Schema.Struct({
   spec: ForgeHomeItem,
   url: Schema.String,
   detail: Schema.NullOr(Schema.String),
+  readyToClose: Schema.optionalKey(Schema.Boolean),
 });
 export type ForgeHomeOtherNeed = typeof ForgeHomeOtherNeed.Type;
 

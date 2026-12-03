@@ -3,8 +3,11 @@ import type {
   ForgeHomeInboxGroup,
   ForgeHomeLandingStage,
   ForgeHomeNeed,
+  ForgeHomeOtherNeed,
   ForgeHomeState,
 } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "~/i18n/messages";
 
 /** The amber count on the Forge button: Needs you. Nothing, rather than 0, when none. */
 export const buildButtonCount = (state: ForgeHomeState | null | undefined): number =>
@@ -22,9 +25,9 @@ export const latestForgeHomeState = (
 
 /** Weave's Forge Inbox groups, in its order. Forge files each entry in one (`need.group`) and words it. */
 export const forgeInboxGroups = [
-  { key: "accept", label: "Accept" },
-  { key: "answer", label: "Answer" },
-  { key: "review", label: "Review" },
+  { key: "accept", label: msg("Accept", { $context: "Forge inbox group" }) },
+  { key: "answer", label: msg("Answer", { $context: "Forge inbox group" }) },
+  { key: "review", label: msg("Review", { $context: "Forge inbox group" }) },
 ] as const;
 export type ForgeInboxGroup = ForgeHomeInboxGroup;
 
@@ -73,6 +76,26 @@ export const buildInboxEntries = (home: ForgeHome | null): readonly ForgeHomeNee
  * The selected entry: the one chosen, else the entry now at its place (after a decision the next
  * one, or the last when it was last), else the first.
  */
+export const buildOtherNeedActions = (
+  need: ForgeHomeOtherNeed,
+  resolve: MessageResolver = m,
+): ReadonlyArray<{ readonly label: string; readonly act: string | null }> => {
+  if (need.kind === "arc_review") {
+    return need.readyToClose
+      ? [{ label: resolve(msg("Close", { $context: "verb, closes an Arc" })), act: "close" }]
+      : [
+          {
+            label: resolve(msg("Continue", { $context: "verb, keeps an Arc open" })),
+            act: "continue",
+          },
+          { label: resolve(msg("Close", { $context: "verb, closes an Arc" })), act: "close" },
+        ];
+  }
+  return need.kind === "decision_challenge"
+    ? [{ label: resolve(msg("Open the challenged Decision")), act: null }]
+    : [{ label: resolve(msg("Accept or supersede")), act: null }];
+};
+
 export const buildInboxSelection = (
   entries: readonly ForgeHomeNeed[],
   chosen: { key: string; index: number } | null,

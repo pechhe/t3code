@@ -127,6 +127,7 @@ const WeaveArcNeed = Schema.Struct({
   kind: Schema.Literal("arc_review"),
   arc: WeaveItem,
   since: Schema.optional(Schema.NullOr(Schema.String)),
+  readyToClose: Schema.optional(Schema.Boolean),
 });
 const WeaveHome = Schema.Struct({
   needsYou: Schema.Array(Schema.Unknown),
@@ -455,7 +456,11 @@ const make = Effect.gen(function* () {
       if (Option.isSome(decision)) return decisionNeed(decision.value.decision, decision.value);
       const arc = decodeArcNeed(raw);
       if (Option.isSome(arc)) {
-        const detail = "Review date reached: continue or close";
+        const readyToClose = arc.value.readyToClose ?? false;
+        const detail = readyToClose
+          ? (arc.value.inbox?.detail ??
+            "No Specs left to build or accept: close it or add a follow-on Spec")
+          : "Review date reached: continue or close";
         return [
           {
             ...inboxOf(arc.value.inbox, "review", detail, arc.value.since ?? null),
@@ -464,6 +469,7 @@ const make = Effect.gen(function* () {
             // Each action adds its own `?act=`.
             url: forgeItemUrl(origin, arc.value.arc.number),
             detail,
+            ...(readyToClose ? { readyToClose: true } : {}),
           },
         ];
       }

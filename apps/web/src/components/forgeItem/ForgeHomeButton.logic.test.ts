@@ -10,6 +10,7 @@ import {
   buildInboxEntries,
   buildInboxKey,
   buildInboxSelection,
+  buildOtherNeedActions,
   latestForgeHomeState,
   forgeStageGlyph,
 } from "./ForgeHomeButton.logic";
@@ -147,5 +148,34 @@ describe("the Forge button", () => {
       fill: 1,
       tick: true,
     });
+  });
+
+  it("offers Close only for ready-to-close Arc reviews, keeping Continue + Close otherwise", () => {
+    const baseArc = (readyToClose?: boolean): ForgeHomeOtherNeed => ({
+      kind: "arc_review",
+      group: "review",
+      reasonLabel: readyToClose ? "Ready to close" : "Review",
+      reasonDetail: "detail",
+      since: null,
+      spec: { id: "arc-1", number: 10, title: "Arc", status: "open" },
+      url: "https://weave.example/forge/10",
+      detail: "detail",
+      ...(readyToClose !== undefined ? { readyToClose } : {}),
+    });
+    expect(buildOtherNeedActions(baseArc(true))).toEqual([{ label: "Close", act: "close" }]);
+    expect(buildOtherNeedActions(baseArc(false))).toEqual([
+      { label: "Continue", act: "continue" },
+      { label: "Close", act: "close" },
+    ]);
+    expect(buildOtherNeedActions(baseArc())).toEqual([
+      { label: "Continue", act: "continue" },
+      { label: "Close", act: "close" },
+    ]);
+    expect(
+      buildOtherNeedActions({ ...baseArc(), kind: "decision_challenge", group: "answer" }),
+    ).toEqual([{ label: "Open the challenged Decision", act: null }]);
+    expect(buildOtherNeedActions({ ...baseArc(), kind: "decision" })).toEqual([
+      { label: "Accept or supersede", act: null },
+    ]);
   });
 });

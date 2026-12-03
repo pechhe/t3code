@@ -6513,10 +6513,88 @@
   "4333d220c55ba5e4": "Workspace query failed.",
   "422c1671dfcfe474": "''{path}'' does not exist.",
   "20194b81e50497ad": "Unable to load folder.",
+  "0e15c9288f8fb05e": "Accept",
+  "5690efdb63b58414": "Answer",
+  "2925e84a5cfb3c6b": "Review",
+  "707ea58fd68e264e": "Close",
+  "f00d0b2a7b2e209c": "Continue",
+  "ed8b81e694e6396b": "Open the challenged Decision",
+  "b2b714d39cb68303": "Accept or supersede",
+  "8b59d6813b52b97c": "met",
+  "085db74bff5b7ca9": "not met",
+  "e4ddd320ba137dc3": "not judged",
+  "7b785523e6c187c2": "judged on an older body",
+  "388c1eedcbb2a775": "There is no judged review to decide on yet.",
+  "f2a506d7fc76d3a4": "Note for {title}",
+  "15373db738c40a08": "Accept, or write what to change and send it back to the lead…",
+  "5e37eea63a99fe4f": "A note goes to the lead's thread",
+  "3386c975594d1451": "Accept",
+  "4f6eebfddd398666": "Send back to lead",
+  "07809ce5d4948577": "Weave could not be reached; this is Forge as last read.",
+  "30b5d7209b41c82b": "Notes sent from Weave reach T3 once Weave is updated.",
+  "96018894225bd4ff": "Inbox",
+  "026c73c285bc0b56": "Forge",
+  "df4236d7b6e8b3ef": "Forge, {count} need you",
   "5c2d6da12f531b95": "Reading Forge from Weave…",
   "8acfd32b81448e14": "Couldn't read Forge from T3.",
   "dbe6e9aa4abd7716": "T3 is not connected to Weave. Connect it in Settings → Weave → Connect to Weave.",
   "fa2e3a751f588e66": "Weave refused T3's delegation: it expired or was revoked. Reconnect it in Settings → Weave → Connect to Weave.",
+  "e4017ca9be7dfdda": "Weave could not be reached, and Forge has not been read yet.",
+  "c2ddc4784e467bac": "Acceptance rows",
+  "8a311204078e838c": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " met"
+  ],
+  "9d23ca9e08295239": "This Spec has no acceptance rows.",
+  "e1aaa3ac82b7f697": "Try it",
+  "7116a47fc085bc54": "1 review finding was fixed before landing",
+  "2176c23805b704dd": [
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " review findings were fixed before landing"
+  ],
+  "40f24b519feafd78": "There is no judged review to decide on yet. Open it in Weave to accept with readiness open.",
+  "36ca34b062fba282": "Open in Weave",
+  "a2a76d4cc8125ccd": "Forge",
+  "14262f952e7d6855": "Open Inbox in Weave ↗",
+  "a51df070b77d16e0": "Nothing needs you.",
+  "0cee59bd22dfe838": "Recently landed",
+  "8b153162a037f50f": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "↑"
+    },
+    {
+      "t": "Kbd",
+      "i": 2,
+      "c": "↓"
+    },
+    " move"
+  ],
+  "9368ee8a44991cb1": [
+    {
+      "t": "Kbd",
+      "i": 1,
+      "c": "⌘↵"
+    },
+    " submit"
+  ],
+  "7c5a3071fb7d9f14": "Nothing needs you",
+  "fe28217648a37867": "Specs to accept, challenged Decisions and Arc reviews arrive here.",
   "0061fff77e36bd4f": "Could not reach the server.",
   "04dfdd46e3dd4a2e": "Something went wrong. Try again.",
   "084bb2d8127a508d": "Sent",

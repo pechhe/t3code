@@ -972,6 +972,86 @@ it.effect("decodes resolved findings, decisions and Arc actions", () =>
   }),
 );
 
+it.effect(
+  "decodes ready-to-close Arc reviews with Weave detail or fallback, keeping non-ready ones unchanged",
+  () =>
+    Effect.gen(function* () {
+      const { weave, service } = yield* connected;
+      const readyInbox = {
+        group: "review" as const,
+        label: "Ready to close",
+        detail:
+          "No Specs left to build or accept: close it Won with what it taught, or add a follow-on Spec",
+        since: null,
+      };
+      weave.answer = (body) => ({
+        status: 200,
+        json: {
+          status: "succeeded",
+          value:
+            body.action === "notes"
+              ? []
+              : {
+                  needsYou: [
+                    {
+                      kind: "arc_review",
+                      arc: item(41, "Done Arc"),
+                      readyToClose: true,
+                      inbox: readyInbox,
+                    },
+                    {
+                      kind: "arc_review",
+                      arc: item(42, "Done Arc without inbox"),
+                      readyToClose: true,
+                    },
+                    { kind: "arc_review", arc: item(43, "Open Arc"), readyToClose: false },
+                    { kind: "arc_review", arc: item(44, "Legacy Arc") },
+                  ],
+                },
+        },
+      });
+      const home = (yield* service.read).home!;
+      assert.strictEqual(home.count, 4);
+      assert.deepStrictEqual(
+        home.needsYou.map((need) =>
+          need.kind === "arc_review"
+            ? [
+                need.spec.number,
+                need.reasonLabel,
+                need.reasonDetail,
+                need.detail,
+                need.readyToClose ?? false,
+              ]
+            : null,
+        ),
+        [
+          [41, "Ready to close", readyInbox.detail, readyInbox.detail, true],
+          [
+            42,
+            "Review",
+            "No Specs left to build or accept: close it or add a follow-on Spec",
+            "No Specs left to build or accept: close it or add a follow-on Spec",
+            true,
+          ],
+          [
+            43,
+            "Review",
+            "Review date reached: continue or close",
+            "Review date reached: continue or close",
+            false,
+          ],
+          [
+            44,
+            "Review",
+            "Review date reached: continue or close",
+            "Review date reached: continue or close",
+            false,
+          ],
+        ],
+      );
+    }),
+);
+
 it.effect("claims only locally owned or unowned notes and respects existing claims", () =>
   Effect.gen(function* () {
     for (const [lead, present, claimedBy, expected] of [
