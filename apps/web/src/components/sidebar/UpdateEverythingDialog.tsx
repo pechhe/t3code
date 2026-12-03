@@ -19,7 +19,11 @@ import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
-import type { RestartingMachine, UpdateEverythingRow } from "./updateEverything.logic";
+import type {
+  RestartingMachine,
+  UpdateEverythingComponentGroup,
+  UpdateEverythingRow,
+} from "./updateEverything.logic";
 
 const isRunning = (status: string) =>
   status === "preparing" || status === "starting" || status === "running";
@@ -46,6 +50,8 @@ interface UpdateEverythingDialogProps {
   readonly version: string | null;
   readonly providerCount: number;
   readonly rows: ReadonlyArray<UpdateEverythingRow>;
+  /** Packages a provider's update also brings current, such as Pi's extensions. */
+  readonly componentGroups?: ReadonlyArray<UpdateEverythingComponentGroup>;
   readonly restarts: ReadonlyArray<RestartingMachine>;
   readonly onConfirm: () => void;
   /** Overrides the "Update N machines?" title, for an update-track switch. */
@@ -97,6 +103,7 @@ function UpdateEverythingDialogContent({
   version,
   providerCount,
   rows,
+  componentGroups = [],
   restarts,
   onConfirm,
   cancelRef,
@@ -221,6 +228,12 @@ function UpdateEverythingDialogContent({
               </div>
             ))}
           </div>
+          {componentGroups.length > 0 ? (
+            <ComponentUpdates
+              groups={componentGroups}
+              showMachine={new Set(componentGroups.map((group) => group.machineLabel)).size > 1}
+            />
+          ) : null}
           {skipped.length > 0 ? (
             <Collapsible>
               <CollapsibleTrigger className="flex items-center gap-1 text-muted-foreground text-xs hover:text-foreground data-panel-open:[&_svg]:rotate-90">
@@ -280,6 +293,49 @@ function UpdateEverythingDialogContent({
       </AlertDialogFooter>
     </>
   );
+}
+
+function ComponentUpdates({
+  groups,
+  showMachine,
+}: {
+  readonly groups: ReadonlyArray<UpdateEverythingComponentGroup>;
+  readonly showMachine: boolean;
+}) {
+  const gt = useGT();
+  return groups.map((group) => (
+    <section key={group.key} className="flex flex-col gap-1.5">
+      <h3 className="font-medium text-muted-foreground text-xs">
+        {showMachine
+          ? gt("{provider} on {machine}", {
+              provider: group.provider,
+              machine: group.machineLabel,
+            })
+          : gt("{provider} updates", { provider: group.provider })}
+      </h3>
+      <ul className="flex flex-col divide-y divide-border/50 rounded-lg border text-sm">
+        {group.components.map((component) => (
+          <li key={component.name} className="flex flex-col gap-1 px-3 py-2">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate font-medium">{component.name}</span>
+              <span className="shrink-0 font-mono text-muted-foreground text-xs">
+                {component.currentVersion} → {component.latestVersion}
+              </span>
+            </div>
+            {component.notes ? (
+              <p className="whitespace-pre-line wrap-anywhere text-muted-foreground text-xs">
+                {component.notes}
+              </p>
+            ) : (
+              <p className="text-muted-foreground/70 text-xs">
+                <T>No release notes published.</T>
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  ));
 }
 
 function RunningThreads({ environmentId }: { readonly environmentId: EnvironmentId }) {

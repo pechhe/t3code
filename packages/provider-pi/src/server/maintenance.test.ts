@@ -18,6 +18,7 @@ import {
 } from "@t3tools/provider-core/server/maintenanceResolver";
 
 import {
+  changelogNotes,
   isPiBoltCommandPath,
   isPiBoltInstallerPath,
   parsePiBoltVersion,
@@ -93,6 +94,33 @@ it.each([
   ["/home/me/pi/local", null],
 ])("offers updates for %j only when it is an unversioned npm source", (source, name) => {
   expect(unversionedNpmPackageName(source)).toBe(name);
+});
+
+it("summarises the changelog entries between the installed and latest versions", () => {
+  const changelog = [
+    "# Changelog",
+    "## [Unreleased]",
+    "- Not published yet",
+    "## [1.3.0] - 2026-11-20",
+    "### Added",
+    "- A [linked](https://example.com) **feature**. It has a long",
+    "  explanation that wraps.",
+    "  - a nested detail",
+    "",
+    "## 1.2.1",
+    "- Fixed a crash",
+    "## [1.2.0]",
+    "- Already installed",
+  ].join("\n");
+  expect(changelogNotes(changelog, "1.2.0", "1.3.0")).toBe(
+    "Added: A linked feature.\nFixed a crash",
+  );
+  expect(changelogNotes(changelog, "1.3.0", "1.4.0")).toBeNull();
+  const long = changelogNotes(`## 2.0.0\n- ${"word ".repeat(100)}`, "1.0.0", "2.0.0");
+  expect(long).toHaveLength(160);
+  expect(long?.endsWith("…")).toBe(true);
+  const many = Array.from({ length: 10 }, (_, index) => `- Entry ${index}`).join("\n");
+  expect(changelogNotes(`## 2.0.0\n${many}`, "1.0.0", "2.0.0")?.split("\n").at(-1)).toBe("+2 more");
 });
 
 it.each([
@@ -205,6 +233,10 @@ it.effect(
             ["pi-blackhole", "0.5.19"],
             ["pi-antigravity", "0.15.0"],
             ["pi-pinned", "2.0.0"],
+            [
+              "pi-package-notes\0pi-blackhole\x000.5.18\x000.5.19",
+              "0.5.19\nFixed\n- Recall finds older turns",
+            ],
           ]),
         ),
         Effect.provideService(
@@ -220,6 +252,15 @@ it.effect(
         canUpdate: true,
         message:
           "Updates available: pi-bolt 1.2.1 → 1.3.0, pi-blackhole 0.5.18 → 0.5.19. Sessions already running keep the old version until they restart.",
+        components: [
+          { name: "pi-bolt", currentVersion: "1.2.1", latestVersion: "1.3.0" },
+          {
+            name: "pi-blackhole",
+            currentVersion: "0.5.18",
+            latestVersion: "0.5.19",
+            notes: "0.5.19\nFixed\n- Recall finds older turns",
+          },
+        ],
       });
 
       // A package whose registry lookup fails is unchecked, not current.

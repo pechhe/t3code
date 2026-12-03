@@ -198,6 +198,16 @@ export const ServerProviderVersionAdvisoryStatus = Schema.Literals([
 ]);
 export type ServerProviderVersionAdvisoryStatus = typeof ServerProviderVersionAdvisoryStatus.Type;
 
+// A wrapper's own update or a package its update command also brings current (a Pi package).
+export const ServerProviderComponentUpdate = Schema.Struct({
+  name: TrimmedNonEmptyString,
+  currentVersion: TrimmedNonEmptyString,
+  latestVersion: TrimmedNonEmptyString,
+  // Changelog entries between the two versions, as plain text, when the package publishes them.
+  notes: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type ServerProviderComponentUpdate = typeof ServerProviderComponentUpdate.Type;
+
 export const ServerProviderVersionAdvisory = Schema.Struct({
   status: ServerProviderVersionAdvisoryStatus,
   currentVersion: Schema.NullOr(TrimmedNonEmptyString),
@@ -209,6 +219,7 @@ export const ServerProviderVersionAdvisory = Schema.Struct({
   message: Schema.NullOr(TrimmedNonEmptyString),
   // False when these versions are a wrapper's (Pi-Bolt around Pi), not the runtime's `version`.
   tracksRuntime: Schema.optionalKey(Schema.Boolean),
+  components: Schema.optionalKey(Schema.Array(ServerProviderComponentUpdate)),
 });
 export type ServerProviderVersionAdvisory = typeof ServerProviderVersionAdvisory.Type;
 

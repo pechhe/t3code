@@ -9,6 +9,8 @@ export interface ProviderComponentUpdate {
   readonly name: string;
   readonly currentVersion: string;
   readonly latestVersion: string;
+  /** What changed between the two versions, from the package's changelog. */
+  readonly notes?: string | null;
 }
 
 export interface ProviderMaintenanceCapabilities {

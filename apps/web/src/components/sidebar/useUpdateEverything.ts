@@ -23,6 +23,8 @@ import {
   collectUpdateEverythingResult,
   describeUpdateEverything,
   runUpdateEverything,
+  type UpdateEverythingComponentGroup,
+  updatePromptTokens,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
@@ -103,10 +105,44 @@ export function useUpdateEverything(
     resolve,
   );
 
+  const componentGroups: ReadonlyArray<UpdateEverythingComponentGroup> = providers.machines.flatMap(
+    (machine) =>
+      machine.candidates.flatMap((candidate) => {
+        const components = candidate.versionAdvisory.components ?? [];
+        return components.length > 0
+          ? [
+              {
+                key: `${machine.environmentId}\0${candidate.instanceId}`,
+                machineLabel: machine.label,
+                provider:
+                  candidate.displayName ??
+                  PROVIDER_DISPLAY_NAMES[candidate.driver] ??
+                  candidate.driver,
+                components,
+              },
+            ]
+          : [];
+      }),
+  );
+  const promptTokens = updatePromptTokens({
+    localVersion: localUpdateVersion,
+    servers: moving,
+    providers: providers.machines.flatMap((machine) =>
+      machine.candidates.map((candidate) => ({
+        environmentId: machine.environmentId,
+        instanceId: candidate.instanceId,
+        latestVersion: candidate.versionAdvisory.latestVersion,
+        components: candidate.versionAdvisory.components ?? [],
+      })),
+    ),
+  });
+
   return {
     hasUpdates: servers.length > 0 || providers.machines.length > 0,
     machines,
     ...view,
+    componentGroups,
+    promptTokens,
     restarts,
     run: async ({
       downloadLocal,

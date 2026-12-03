@@ -35,6 +35,7 @@ it.effect.each([
     status: "behind_latest",
     latestVersion: "1.3.0",
     message: `Updates available: pi-blackhole 0.5.18 → 0.5.19. ${RESTART_NOTE}`,
+    listed: [{ name: "pi-blackhole", currentVersion: "0.5.18", latestVersion: "0.5.19" }],
   },
   {
     case: "a component behind with the wrapper's latest unknown",
@@ -44,6 +45,7 @@ it.effect.each([
     status: "behind_latest",
     latestVersion: "1.3.0",
     message: `Updates available: pi-blackhole 0.5.18 → 0.5.19. ${RESTART_NOTE}`,
+    listed: [{ name: "pi-blackhole", currentVersion: "0.5.18", latestVersion: "0.5.19" }],
   },
   {
     case: "the wrapper and a component behind",
@@ -53,6 +55,10 @@ it.effect.each([
     status: "behind_latest",
     latestVersion: "1.3.0",
     message: `Updates available: pi-bolt 1.2.1 → 1.3.0, pi-antigravity 0.14.0 → 0.15.0. ${RESTART_NOTE}`,
+    listed: [
+      { name: "pi-bolt", currentVersion: "1.2.1", latestVersion: "1.3.0" },
+      { name: "pi-antigravity", currentVersion: "0.14.0", latestVersion: "0.15.0" },
+    ],
   },
   {
     case: "only the wrapper behind",
@@ -62,6 +68,7 @@ it.effect.each([
     status: "behind_latest",
     latestVersion: "2.0.0",
     message: `Updates available: pi-bolt 1.3.0 → 2.0.0. ${RESTART_NOTE}`,
+    listed: [{ name: "pi-bolt", currentVersion: "1.3.0", latestVersion: "2.0.0" }],
   },
   {
     case: "a component that could not be checked while the wrapper is current",
@@ -71,6 +78,7 @@ it.effect.each([
     status: "unknown",
     latestVersion: "1.3.0",
     message: null,
+    listed: [],
   },
   {
     case: "the wrapper behind and a component that could not be checked",
@@ -80,6 +88,7 @@ it.effect.each([
     status: "behind_latest",
     latestVersion: "1.3.0",
     message: `Updates available: pi-bolt 1.2.1 → 1.3.0. ${RESTART_NOTE}`,
+    listed: [{ name: "pi-bolt", currentVersion: "1.2.1", latestVersion: "1.3.0" }],
   },
   {
     case: "a current wrapper whose runtime reports another version",
@@ -89,6 +98,7 @@ it.effect.each([
     status: "current",
     latestVersion: "1.3.0",
     message: null,
+    listed: [],
   },
 ])("compares the wrapper's own version and its components: $case", (fixture) =>
   enrichProviderSnapshotWithVersionAdvisory(wrappedProvider, {
@@ -121,6 +131,7 @@ it.effect.each([
         checkedAt: expect.any(String),
         message: fixture.message,
         tracksRuntime: false,
+        ...(fixture.listed.length > 0 ? { components: fixture.listed } : {}),
       });
     }),
   ),

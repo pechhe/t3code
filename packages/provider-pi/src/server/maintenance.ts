@@ -5,6 +5,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import {
   makePackageManagedProviderMaintenanceResolver,
@@ -16,6 +19,7 @@ import {
   resolveLatestNpmVersion,
   runProbe,
 } from "@t3tools/provider-core/server/maintenanceResolver";
+import * as ProviderLatestVersions from "@t3tools/provider-core/server/ProviderLatestVersions";
 import { piAgentDirectory } from "./compaction.ts";
 
 const DRIVER_KIND = ProviderDriverKind.make("pi");
@@ -83,6 +87,115 @@ const readPiNpmPackageNames = Effect.fn("PiMaintenance.readPiNpmPackageNames")(f
   ];
 });
 
+const CHANGELOG_HEADING = /^##\s+\[?v?(\d+\.\d+\.\d+(?:-[\w.]+)?)\]?/;
+const CHANGELOG_ENTRY_MAX_CHARS = 160;
+const CHANGELOG_NOTES_MAX_ENTRIES = 8;
+const CHANGELOG_TIMEOUT_MS = 5_000;
+
+/** An entry's lead or first sentence, without Markdown links or emphasis, cut to a line. */
+function changelogEntrySummary(entry: string): string {
+  const text = entry
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*`]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const sentence = text.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? text;
+  // "Lean agent mode: it spawns…" names the change before the colon.
+  const lead = sentence.match(/^(.{12,}?): /)?.[1];
+  const summary = lead ?? sentence;
+  return summary.length > CHANGELOG_ENTRY_MAX_CHARS
+    ? `${summary.slice(0, CHANGELOG_ENTRY_MAX_CHARS - 1).trimEnd()}…`
+    : summary;
+}
+
+/**
+ * A short summary of the changelog entries after `currentVersion`, up to `latestVersion`, in
+ * Pi's changelog format (`## [1.2.0]` or `## 1.2.0 - date`, `### Added`, `- entry`): one line
+ * per entry, newest first. Null when no entry matches.
+ */
+export function changelogNotes(
+  markdown: string,
+  currentVersion: string,
+  latestVersion: string,
+): string | null {
+  const entries: Array<{ section: string | null; text: string }> = [];
+  let including = false;
+  let section: string | null = null;
+  let current: { section: string | null; text: string } | null = null;
+  for (const line of markdown.split(/\r?\n/)) {
+    const heading = line.match(CHANGELOG_HEADING);
+    if (line.startsWith("## ")) {
+      including =
+        heading?.[1] !== undefined &&
+        compareSemverVersions(currentVersion, heading[1]) < 0 &&
+        compareSemverVersions(heading[1], latestVersion) <= 0;
+      section = null;
+      current = null;
+      continue;
+    }
+    if (!including) continue;
+    if (line.startsWith("#")) {
+      section = line.replace(/^#+\s*/, "").trim() || null;
+      current = null;
+    } else if (/^[-*]\s/.test(line)) {
+      current = { section, text: line.slice(2) };
+      entries.push(current);
+    } else if (current && line.trim() !== "" && !/^\s*[-*]\s/.test(line)) {
+      current.text += ` ${line.trim()}`;
+    } else if (line.trim() === "") {
+      current = null;
+    }
+  }
+  if (entries.length === 0) return null;
+  const lines = entries
+    .slice(0, CHANGELOG_NOTES_MAX_ENTRIES)
+    .map(({ section: name, text }) =>
+      name ? `${name}: ${changelogEntrySummary(text)}` : changelogEntrySummary(text),
+    );
+  const more = entries.length - CHANGELOG_NOTES_MAX_ENTRIES;
+  return [...lines, ...(more > 0 ? [`+${more} more`] : [])].join("\n");
+}
+
+/** The published package's `CHANGELOG.md`, read from its npm tarball through jsDelivr. */
+const fetchChangelogNotes = Effect.fn("PiMaintenance.fetchChangelogNotes")(function* (
+  name: string,
+  currentVersion: string,
+  latestVersion: string,
+) {
+  const client = yield* HttpClient.HttpClient;
+  const request = HttpClientRequest.get(
+    `https://cdn.jsdelivr.net/npm/${name}@${encodeURIComponent(latestVersion)}/CHANGELOG.md`,
+  );
+  const response = yield* client.execute(request).pipe(
+    Effect.flatMap((response) =>
+      response.status === 404
+        ? Effect.succeed("")
+        : HttpClientResponse.filterStatusOk(response).pipe(Effect.flatMap((ok) => ok.text)),
+    ),
+    Effect.timeoutOption(CHANGELOG_TIMEOUT_MS),
+  );
+  // An empty answer is cached like a version: the package publishes no notes for this release.
+  return Option.match(response, {
+    onNone: () => null,
+    onSome: (markdown) => changelogNotes(markdown, currentVersion, latestVersion) ?? "",
+  });
+});
+
+const lookupChangelogNotes = Effect.fn("PiMaintenance.lookupChangelogNotes")(function* (
+  name: string,
+  currentVersion: string,
+  latestVersion: string,
+) {
+  const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
+  const notes = yield* latestVersions.cached(
+    `pi-package-notes\0${name}\0${currentVersion}\0${latestVersion}`,
+    fetchChangelogNotes(name, currentVersion, latestVersion).pipe(
+      Effect.catchCause(() => Effect.succeed(null)),
+    ),
+  );
+  return notes === null || notes === "" ? null : notes;
+});
+
 const lookupPiPackageUpdates = (agentDir: string, packageNames: ReadonlyArray<string>) =>
   Effect.forEach(
     packageNames,
@@ -102,9 +215,9 @@ const lookupPiPackageUpdates = (agentDir: string, packageNames: ReadonlyArray<st
       const currentVersion = decoded.value.version;
       const latestVersion = yield* resolveLatestNpmVersion(name);
       if (latestVersion === null) return null;
-      return compareSemverVersions(currentVersion, latestVersion) < 0
-        ? [{ name, currentVersion, latestVersion } satisfies ProviderComponentUpdate]
-        : [];
+      if (compareSemverVersions(currentVersion, latestVersion) >= 0) return [];
+      const notes = yield* lookupChangelogNotes(name, currentVersion, latestVersion);
+      return [{ name, currentVersion, latestVersion, notes } satisfies ProviderComponentUpdate];
     }),
     { concurrency: "unbounded" },
   ).pipe(

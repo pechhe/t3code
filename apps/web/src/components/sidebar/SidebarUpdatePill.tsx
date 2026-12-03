@@ -4,10 +4,12 @@ import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts"
 import { TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, useId, useRef, useState } from "react";
+import * as Schema from "effect/Schema";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
 import { m } from "../../i18n/messages";
+import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
@@ -43,7 +45,12 @@ import {
 import { SidebarUpdateReleaseNotes } from "./SidebarUpdateReleaseNotes";
 import { SidebarUpdateCapsule } from "./SidebarUpdateCapsule";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
-import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
+import {
+  hasUnseenUpdatePromptToken,
+  markUpdatePromptTokensSeen,
+  type UpdateEverythingRun,
+  type UpdateRunLocalState,
+} from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
   saveUpdateEverythingResult,
@@ -55,6 +62,9 @@ type SidebarUpdatePopoverChangeDetails = Parameters<
   NonNullable<ComponentProps<typeof Popover>["onOpenChange"]>
 >[1];
 type SidebarUpdatePopoverHandle = ReturnType<typeof PopoverCreateHandle>;
+
+const SEEN_UPDATE_PROMPTS_KEY = "t3code:update-prompt-seen";
+const SeenUpdatePrompts = Schema.Array(Schema.String);
 
 function shouldUseSidebarUpdateReleaseNotesPopover(
   showUpdateDetails: boolean,
@@ -244,6 +254,27 @@ function SidebarUpdateControl() {
   const runsEverything = everything.hasUpdates && !isDownloading;
   const run = useUpdateEverythingRun();
   const isRunningEverything = run !== null;
+  const [seenUpdatePrompts, setSeenUpdatePrompts] = useLocalStorage(
+    SEEN_UPDATE_PROMPTS_KEY,
+    [],
+    SeenUpdatePrompts,
+  );
+  // New updates open the dialog once; closing or starting it marks them shown on every tab.
+  if (
+    runsEverything &&
+    !isRunningEverything &&
+    !isConfirmingEverything &&
+    !isActionPending &&
+    hasUnseenUpdatePromptToken(everything.promptTokens, seenUpdatePrompts)
+  ) {
+    setIsConfirmingEverything(true);
+  }
+  const setConfirmingEverything = (open: boolean) => {
+    if (!open) {
+      setSeenUpdatePrompts((seen) => markUpdatePromptTokensSeen(seen, everything.promptTokens));
+    }
+    setIsConfirmingEverything(open);
+  };
   const showCheckIcon = shouldShowDesktopUpdateCheckIcon({
     isAnimationLatched: isCheckAnimationLatched,
     isChecking: state?.status === "checking" || isCheckingProviders,
@@ -373,7 +404,7 @@ function SidebarUpdateControl() {
 
   const runEverything = async () => {
     const bridge = window.desktopBridge;
-    setIsConfirmingEverything(false);
+    setConfirmingEverything(false);
     setIsActionPending(true);
     const result = await settlePromise(() =>
       everything.run({
@@ -424,10 +455,11 @@ function SidebarUpdateControl() {
   const confirmDialog = (
     <UpdateEverythingDialog
       open={isConfirmingEverything}
-      onOpenChange={setIsConfirmingEverything}
+      onOpenChange={setConfirmingEverything}
       version={everything.version}
       providerCount={everything.providerCount}
       rows={everything.rows}
+      componentGroups={everything.componentGroups}
       restarts={everything.restarts}
       checking={providerCheck === "dialog"}
       onConfirm={() => void runEverything()}

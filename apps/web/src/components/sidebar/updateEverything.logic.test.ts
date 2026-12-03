@@ -1,4 +1,8 @@
-import { EnvironmentId, type ServerSelfUpdateCapability } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProviderInstanceId,
+  type ServerSelfUpdateCapability,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -8,10 +12,13 @@ import {
   collectServerUpdateTargets,
   describeUpdateCapsule,
   describeUpdateEverything,
+  hasUnseenUpdatePromptToken,
+  markUpdatePromptTokensSeen,
   resolveRestoredRetry,
   runUpdateEverything,
   type UpdateEverythingMachine,
   type UpdateRunMachine,
+  updatePromptTokens,
 } from "./updateEverything.logic";
 
 function machine(
@@ -557,5 +564,41 @@ describe("resolveRestoredRetry", () => {
       resolveRestoredRetry(restored("remote"), [machine("remote", "0.1.12", "boot-service")]),
     ).toBe("current");
     expect(resolveRestoredRetry(restored("remote"), [])).toBeNull();
+  });
+});
+
+describe("update prompt", () => {
+  const piPlan = (bridgeVersion: string) => ({
+    localVersion: null,
+    servers: [],
+    providers: [
+      {
+        environmentId: EnvironmentId.make("vps"),
+        instanceId: ProviderInstanceId.make("pi"),
+        latestVersion: "1.4.0",
+        components: [{ name: "pi-antigravity-bridge", latestVersion: bridgeVersion }],
+      },
+    ],
+  });
+
+  it("opens again only when a release appears that it has not shown", () => {
+    const shown = updatePromptTokens({
+      ...piPlan("0.3.0"),
+      localVersion: "0.2.0",
+      servers: [{ environmentId: EnvironmentId.make("mac"), targetVersion: "0.2.0" }],
+    });
+    expect(shown).toHaveLength(3);
+    const seen = markUpdatePromptTokensSeen([], shown);
+    expect(hasUnseenUpdatePromptToken(shown, seen)).toBe(false);
+    // A machine that reconnects offers the same releases, so the prompt stays closed.
+    expect(hasUnseenUpdatePromptToken(updatePromptTokens(piPlan("0.3.0")), seen)).toBe(false);
+    expect(hasUnseenUpdatePromptToken(updatePromptTokens(piPlan("0.3.1")), seen)).toBe(true);
+  });
+
+  it("keeps a bounded list of shown releases, newest last", () => {
+    const many = Array.from({ length: 250 }, (_, index) => `token-${index}`);
+    const seen = markUpdatePromptTokensSeen(many.slice(0, 249), ["token-0", "token-249"]);
+    expect(seen).toHaveLength(200);
+    expect(seen.slice(-2)).toEqual(["token-0", "token-249"]);
   });
 });

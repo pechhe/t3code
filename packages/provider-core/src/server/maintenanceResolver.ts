@@ -1469,6 +1469,29 @@ function componentUpdatesMessage(input: {
     : `Updates available: ${items}. Sessions already running keep the old version until they restart.`;
 }
 
+/** The items `componentUpdatesMessage` names, for clients to list with their notes. */
+function componentUpdateList(input: {
+  readonly currentVersion: string | null;
+  readonly latestVersion: string | null;
+  readonly componentUpdates: ReadonlyArray<ProviderComponentUpdate> | null;
+  readonly capabilities: ProviderMaintenanceCapabilities;
+}): ReadonlyArray<ProviderComponentUpdate> {
+  const componentUpdates = input.componentUpdates ?? [];
+  const { currentVersion, latestVersion, capabilities } = input;
+  if (
+    capabilities.installedVersion === undefined ||
+    currentVersion === null ||
+    latestVersion === null ||
+    (capabilities.compareVersions ?? compareSemverVersions)(currentVersion, latestVersion) >= 0
+  ) {
+    return componentUpdates;
+  }
+  return [
+    { name: capabilities.packageName ?? capabilities.provider, currentVersion, latestVersion },
+    ...componentUpdates,
+  ];
+}
+
 function deriveVersionAdvisory(input: {
   readonly currentVersion: string | null;
   readonly latestVersion: string | null;
@@ -1533,6 +1556,15 @@ export function createProviderVersionAdvisory(input: {
     componentUpdates: input.componentUpdates === undefined ? [] : input.componentUpdates,
     capabilities,
   });
+  const components =
+    advisory.status === "behind_latest"
+      ? componentUpdateList({
+          currentVersion: input.currentVersion,
+          latestVersion,
+          componentUpdates: input.componentUpdates ?? [],
+          capabilities,
+        })
+      : [];
 
   return {
     status: advisory.status,
@@ -1549,6 +1581,16 @@ export function createProviderVersionAdvisory(input: {
     checkedAt: input.checkedAt ?? null,
     message: advisory.message,
     ...(capabilities.installedVersion === undefined ? {} : { tracksRuntime: false }),
+    ...(components.length === 0
+      ? {}
+      : {
+          components: components.map(({ name, currentVersion, latestVersion, notes }) => ({
+            name,
+            currentVersion,
+            latestVersion,
+            ...(notes ? { notes } : {}),
+          })),
+        }),
   };
 }
 

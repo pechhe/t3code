@@ -14,6 +14,11 @@ background service stays on its current release channel. A remote desktop app
 installs the latest release from its own channel. Hover the button to see what
 it will update.
 
+When a new update appears, the confirmation opens on its own, once per release;
+close it and the button still offers the update. For Pi, it lists Pi-Bolt and
+each Pi package that is behind, with a line for each change in the package's
+changelog.
+
 While it runs, the button widens to show progress. It names a machine that is
 taking longer than usual, and offers **Retry** for a server that failed. Click
 it to see every machine. The desktop app restarts once each server has started

@@ -6,7 +6,9 @@ import type { ServerUpdateState } from "@t3tools/client-runtime/state/server";
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
+  type ProviderInstanceId,
   type ServerConfig,
+  type ServerProviderComponentUpdate,
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
@@ -970,4 +972,62 @@ export function describeUpdateEverything(
     providerCount,
     rows: Array.from(rows.values()),
   };
+}
+
+/** A provider's update that also brings its packages current, listed with their notes. */
+export interface UpdateEverythingComponentGroup {
+  readonly key: string;
+  readonly machineLabel: string;
+  readonly provider: string;
+  readonly components: ReadonlyArray<ServerProviderComponentUpdate>;
+}
+
+export interface UpdatePromptPlan {
+  readonly localVersion: string | null;
+  readonly servers: ReadonlyArray<Pick<ServerUpdateTarget, "environmentId" | "targetVersion">>;
+  readonly providers: ReadonlyArray<{
+    readonly environmentId: EnvironmentId;
+    readonly instanceId: ProviderInstanceId;
+    readonly latestVersion: string;
+    readonly components: ReadonlyArray<
+      Pick<ServerProviderComponentUpdate, "name" | "latestVersion">
+    >;
+  }>;
+}
+
+/** One token per release on offer, so the prompt opens again only for a release not yet shown. */
+export function updatePromptTokens(plan: UpdatePromptPlan): ReadonlyArray<string> {
+  return [
+    ...(plan.localVersion === null ? [] : [`app\0${plan.localVersion}`]),
+    ...plan.servers.map((server) => `server\0${server.environmentId}\0${server.targetVersion}`),
+    ...plan.providers.flatMap((provider) => {
+      const prefix = `provider\0${provider.environmentId}\0${provider.instanceId}`;
+      return provider.components.length > 0
+        ? provider.components.map(
+            (component) => `${prefix}\0${component.name}\0${component.latestVersion}`,
+          )
+        : [`${prefix}\0${provider.latestVersion}`];
+    }),
+  ];
+}
+
+const SEEN_UPDATE_PROMPT_TOKENS_LIMIT = 200;
+
+export function hasUnseenUpdatePromptToken(
+  tokens: ReadonlyArray<string>,
+  seen: ReadonlyArray<string>,
+): boolean {
+  const seenTokens = new Set(seen);
+  return tokens.some((token) => !seenTokens.has(token));
+}
+
+/** Newest last, bounded so the stored list cannot grow without end. */
+export function markUpdatePromptTokensSeen(
+  seen: ReadonlyArray<string>,
+  tokens: ReadonlyArray<string>,
+): ReadonlyArray<string> {
+  const current = new Set(tokens);
+  return [...seen.filter((token) => !current.has(token)), ...tokens].slice(
+    -SEEN_UPDATE_PROMPT_TOKENS_LIMIT,
+  );
 }
