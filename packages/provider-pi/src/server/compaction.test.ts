@@ -23,7 +23,18 @@ describe("Pi compaction settings", () => {
   it("keeps Pi's defaults when the file has no compaction block", () => {
     const settings = parsePiCompactionSettings('{"lastChangelogVersion":"1.4.0"}');
     assert.equal(settings.reserveTokens, PI_DEFAULT_COMPACTION_RESERVE_TOKENS);
+    assert.equal(settings.cacheWarming, "streaming");
     assert.equal(piCompactionReserve(settings, modelKey), PI_DEFAULT_COMPACTION_RESERVE_TOKENS);
+  });
+
+  it("decodes Pi's cacheWarming mode and defaults invalid values to streaming", () => {
+    assert.equal(decodePiCompactionSettings({ cacheWarming: "idle" }).cacheWarming, "idle");
+    assert.equal(decodePiCompactionSettings({ cacheWarming: "off" }).cacheWarming, "off");
+    assert.equal(
+      decodePiCompactionSettings({ cacheWarming: "streaming" }).cacheWarming,
+      "streaming",
+    );
+    assert.equal(decodePiCompactionSettings({ cacheWarming: "bogus" }).cacheWarming, "streaming");
   });
 
   it("reads the ordinary reserve and a model override", () => {

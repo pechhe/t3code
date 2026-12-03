@@ -92,10 +92,12 @@ import {
   resolvePiLaunchArgs,
 } from "./mcpInjection.ts";
 import {
+  PI_IDLE_CACHE_WARMING_MAX_MS,
   piAgentDirectory,
   piCompactionReserve,
   piCompactionThreshold,
   syncPiCompactionPoint,
+  type PiCacheWarmingMode,
   type PiCompactionSettings,
 } from "./compaction.ts";
 import {
@@ -121,21 +123,58 @@ interface PiPromptCache {
   readonly expiresAt: DateTime.Utc;
 }
 
+interface PiModelPromptCache {
+  readonly shortMs?: number | undefined;
+  readonly longMs?: number | undefined;
+}
+
+const positiveSecondsToMs = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.round(value * 1_000)
+    : undefined;
+
+function piModelPromptCache(model: unknown): PiModelPromptCache | undefined {
+  const promptCache = recordField(model, "promptCache");
+  const shortMs = positiveSecondsToMs(recordNumber(promptCache, "short"));
+  const longMs = positiveSecondsToMs(recordNumber(promptCache, "long"));
+  if (shortMs === undefined && longMs === undefined) return undefined;
+  return {
+    ...(shortMs === undefined ? {} : { shortMs }),
+    ...(longMs === undefined ? {} : { longMs }),
+  };
+}
+
 /**
- * The prompt cache entry an assistant request wrote. Pi reports `cacheWrite1h` only for
- * Anthropic-style caches, whose entries last 5 minutes or 1 hour from the request, and stamps the
- * message when the request starts.
+ * Dates an assistant request's prompt cache from `timestamp` using Pi's `promptCache` lifetimes
+ * (extending short caches by Pi's 30m `cacheWarming: "idle"` window when enabled).
  */
-function piPromptCache(message: unknown): PiPromptCache | undefined {
+function piPromptCache(
+  message: unknown,
+  modelPromptCache: PiModelPromptCache | undefined,
+  cacheWarming: PiCacheWarmingMode = "streaming",
+): PiPromptCache | undefined {
   const usage = recordField(message, "usage");
   const longWrite = recordNumber(usage, "cacheWrite1h");
+  const shortWrite = recordNumber(usage, "cacheWrite");
+  const cacheRead = recordNumber(usage, "cacheRead");
   const requestedAtMs = recordNumber(message, "timestamp");
-  if (longWrite === undefined || requestedAtMs === undefined) return undefined;
-  // A request served fully from cache writes no entry, so its lifetime is unknown.
-  const ttlMs =
-    longWrite > 0 ? 60 * 60_000 : (recordNumber(usage, "cacheWrite") ?? 0) > 0 ? 5 * 60_000 : 0;
-  if (ttlMs === 0) return undefined;
-  return { ttlMs, expiresAt: DateTime.makeUnsafe(requestedAtMs + ttlMs) };
+  if (requestedAtMs === undefined) return undefined;
+  let ttlMs = 0;
+  if ((longWrite ?? 0) > 0) {
+    ttlMs = modelPromptCache?.longMs ?? 60 * 60_000;
+  } else if ((shortWrite ?? 0) > 0) {
+    ttlMs = modelPromptCache?.shortMs ?? (longWrite !== undefined ? 5 * 60_000 : 0);
+  } else if ((cacheRead ?? 0) > 0 && modelPromptCache !== undefined) {
+    // Fully cached turn on a model with declared lifetimes: take the longer tier so we never
+    // declare the cache cold while a 1h entry is still warm.
+    ttlMs = modelPromptCache.longMs ?? modelPromptCache.shortMs ?? 0;
+  }
+  if (ttlMs <= 0) return undefined;
+  const effectiveTtlMs =
+    cacheWarming === "idle" && ttlMs < PI_IDLE_CACHE_WARMING_MAX_MS
+      ? PI_IDLE_CACHE_WARMING_MAX_MS + ttlMs
+      : ttlMs;
+  return { ttlMs: effectiveTtlMs, expiresAt: DateTime.makeUnsafe(requestedAtMs + effectiveTtlMs) };
 }
 const PI_REQUEST_TIMEOUT_MS = 15_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
@@ -785,6 +824,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       let blackholeConfig: Record<string, unknown> | null = null;
       let autoCompactThreshold: number | null = null;
       const modelContextWindows = new Map<string, number>();
+      const modelPromptCaches = new Map<string, PiModelPromptCache>();
       let discoveredModels: ReadonlyArray<unknown> | null = null;
       let nextPromptId = 0;
       const pendingPromptResponses: Array<PiPromptSend & { readonly id: string }> = [];
@@ -1045,6 +1085,12 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
       const rememberModelContextWindow = (model: unknown): number | null => {
         const provider = recordString(model, "provider");
         const id = recordString(model, "id");
+        if (provider !== undefined && id !== undefined) {
+          const promptCache = piModelPromptCache(model);
+          if (promptCache !== undefined) {
+            modelPromptCaches.set(`${provider}/${id}`, promptCache);
+          }
+        }
         const capacity = nonNegativeInteger(model, "contextWindow");
         if (provider !== undefined && id !== undefined && capacity !== undefined && capacity > 0) {
           modelContextWindows.set(`${provider}/${id}`, capacity);
@@ -2834,7 +2880,15 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             if (reportedProvider && reportedModelId) {
               turn.reportedModel = `${reportedProvider}/${reportedModelId}`;
             }
-            const promptCache = piPromptCache(message);
+            const cacheModelKey =
+              reportedProvider && reportedModelId
+                ? `${reportedProvider}/${reportedModelId}`
+                : currentModelKey();
+            const promptCache = piPromptCache(
+              message,
+              cacheModelKey === null ? undefined : modelPromptCaches.get(cacheModelKey),
+              compactionSettings?.cacheWarming ?? "streaming",
+            );
             if (promptCache !== undefined) turn.promptCache = promptCache;
             // Some models (Codex) stream zero usage and report it only here.
             const messageUsage = recordField(message, "usage");

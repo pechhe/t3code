@@ -15,6 +15,11 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 /** Pi's `compaction.reserveTokens` default, from its built-in settings. */
 export const PI_DEFAULT_COMPACTION_RESERVE_TOKENS = 16_384;
 
+/** Pi-Bolt's documented upper bound for keeping an idle prompt cache warm between runs. */
+export const PI_IDLE_CACHE_WARMING_MAX_MS = 30 * 60_000;
+
+export type PiCacheWarmingMode = "off" | "streaming" | "idle";
+
 /** Where T3 records the model overrides it wrote, and what each replaced. */
 export const PI_COMPACTION_OWNERSHIP_FILENAME = ".t3-compaction-overrides.json";
 
@@ -30,6 +35,8 @@ export interface PiCompactionSettings {
   readonly reserveTokens: number;
   /** Per-model reserves, keyed by Pi's `provider/model` id. */
   readonly modelReserves: Readonly<Record<string, number>>;
+  /** Pi's global `cacheWarming` mode (`"idle"` keeps eligible short caches warm up to 30m). */
+  readonly cacheWarming: PiCacheWarmingMode;
 }
 
 /** The reserves T3 replaced, so clearing a point puts Pi's own value back. */
@@ -57,12 +64,18 @@ export function decodePiCompactionSettings(raw: unknown): PiCompactionSettings {
       if (reserve !== undefined) modelReserves[modelKey] = reserve;
     }
   }
+  const rawCacheWarming = isRecord(raw) ? raw["cacheWarming"] : undefined;
+  const cacheWarming: PiCacheWarmingMode =
+    rawCacheWarming === "off" || rawCacheWarming === "streaming" || rawCacheWarming === "idle"
+      ? rawCacheWarming
+      : "streaming";
   return {
     enabled: !isRecord(compaction) || compaction["enabled"] !== false,
     reserveTokens:
       (isRecord(compaction) ? nonNegativeInteger(compaction["reserveTokens"]) : undefined) ??
       PI_DEFAULT_COMPACTION_RESERVE_TOKENS,
     modelReserves,
+    cacheWarming,
   };
 }
 

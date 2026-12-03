@@ -3,6 +3,8 @@ import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompacti
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 
+import { piIdleCompactionWindow } from "./PiIdleCompaction.ts";
+
 // Claude Code's idleCompaction defaults to 200K and won't go below 100K. Below
 // that a cold re-read is cheap, so compacting mostly loses context for little
 // saving.
@@ -12,8 +14,9 @@ const MIN_CONTEXT_TOKENS = COMPACTION_SUGGESTION_MIN_TOKENS;
 const LEAD_MS = 2 * 60_000;
 
 /**
- * Providers whose `/compact` compacts the session and that report when their prompt cache
- * expires. Pi reports an expiry only for Anthropic-style caches, so only its Claude models qualify.
+ * Providers whose `/compact` compacts an idle session. Claude compacts shortly before its prompt
+ * cache expires; Pi compacts after its prompt cache expires (or after 30m idle when the model
+ * declares no cache lifetime).
  */
 export const IDLE_COMPACTION_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "pi"]);
 
@@ -106,6 +109,14 @@ export function idleCompactionWindow(
     .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
     .map((turn) => turn.tokenUsage!)
     .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+  if (providerThread.driver === "pi") {
+    return piIdleCompactionWindow({
+      runId: latestRun.id,
+      completedAtMs: DateTime.toEpochMillis(latestRun.completedAt),
+      usedTokens: usages[0]?.usedTokens ?? 0,
+      promptCacheExpiresAt: usages[0]?.promptCacheExpiresAt,
+    });
+  }
   if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
   // A request served fully from cache creates no cache entry and reports no
   // TTL, but it still refreshes the cache. Treat it as unknown and skip.

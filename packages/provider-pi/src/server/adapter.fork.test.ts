@@ -1214,6 +1214,140 @@ describe("PiAdapterV2", () => {
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 
+  it.effect.each([
+    {
+      name: "long write pulls promptCache.long from Pi",
+      promptCache: { short: 600, long: 7_200 },
+      cacheWarming: "streaming" as const,
+      usage: { cacheWrite: 50, cacheWrite1h: 50 },
+      ttlMs: 7_200_000,
+    },
+    {
+      name: "short write pulls promptCache.short from Pi",
+      promptCache: { short: 600, long: 7_200 },
+      cacheWarming: "streaming" as const,
+      usage: { cacheWrite: 50, cacheWrite1h: 0 },
+      ttlMs: 600_000,
+    },
+    {
+      name: "fully cached read on a declared model keeps the longer lifetime",
+      promptCache: { short: 300, long: 3_600 },
+      cacheWarming: "streaming" as const,
+      usage: { cacheWrite: 0, cacheWrite1h: 0 },
+      ttlMs: 3_600_000,
+    },
+    {
+      name: "cacheWarming idle extends short caches past Pi's 30m warming window",
+      promptCache: { short: 300, long: 3_600 },
+      cacheWarming: "idle" as const,
+      usage: { cacheWrite: 50, cacheWrite1h: 0 },
+      ttlMs: 35 * 60_000,
+    },
+    {
+      name: "cacheWarming idle leaves 1h caches untouched",
+      promptCache: { short: 300, long: 3_600 },
+      cacheWarming: "idle" as const,
+      usage: { cacheWrite: 50, cacheWrite1h: 50 },
+      ttlMs: 3_600_000,
+    },
+    {
+      name: "antigravity model with no promptCache reports no cache expiry",
+      promptCache: undefined,
+      cacheWarming: "idle" as const,
+      usage: { cacheWrite: 0 },
+      ttlMs: undefined,
+    },
+  ])(
+    "uses Pi model promptCache and cacheWarming: $name",
+    ({ promptCache, cacheWarming, usage, ttlMs }) =>
+      Effect.gen(function* () {
+        const fake = yield* makeFakePi;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const agentDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "pi-cache-ttl-" });
+        yield* fileSystem.writeFileString(
+          `${agentDir}/settings.json`,
+          `${JSON.stringify({ cacheWarming })}\n`,
+        );
+        const model = {
+          provider: promptCache === undefined ? "antigravity" : "claude-subscription-hfpetch",
+          id: promptCache === undefined ? "gemini-4-neon" : "claude-sonnet-5-5",
+          contextWindow: 1_000_000,
+          ...(promptCache === undefined ? {} : { promptCache }),
+        };
+        fake.queueState({ model });
+        fake.queueState({ model });
+        const adapter = yield* makePiAdapterV2({
+          instanceId: PI_INSTANCE_ID,
+          settings: {
+            enabled: true,
+            binaryPath: "pi",
+            launchArgs: "",
+            customModels: [],
+            autoCompactWindow: "",
+            memoryModel: "",
+          },
+          environment: { PI_CODING_AGENT_DIR: agentDir },
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, fake.spawner));
+        const runtime = yield* adapter.openSession({
+          threadId: THREAD_ID,
+          providerSessionId: SESSION_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        const emitted = yield* Queue.unbounded<ProviderAdapter.ProviderAdapterV2Event>();
+        yield* runtime.events.pipe(
+          Stream.runForEach((event) => Queue.offer(emitted, event)),
+          Effect.forkScoped,
+        );
+        const takeEvent = (predicate: (event: ProviderAdapter.ProviderAdapterV2Event) => boolean) =>
+          Effect.gen(function* () {
+            while (true) {
+              const event = yield* Queue.take(emitted);
+              if (predicate(event)) return event;
+            }
+          });
+        const providerThread = yield* runtime.ensureThread({
+          threadId: THREAD_ID,
+          modelSelection: modelSelection("default"),
+          runtimePolicy,
+        });
+        yield* startTurn(runtime, providerThread);
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({ type: "agent_start" });
+        const requestedAt = Date.parse("2026-11-16T10:00:00.000Z");
+        yield* fake.emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [{ type: "text", text: "done" }],
+            provider: model.provider,
+            model: model.id,
+            usage: { input: 2, output: 10, cacheRead: 100_000, ...usage },
+            stopReason: "stop",
+            timestamp: requestedAt,
+          },
+        });
+        fake.queueStats({ contextUsage: { tokens: 100_162, contextWindow: 1_000_000 } });
+        yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+        yield* fake.emit({ type: "agent_settled" });
+        const completed = yield* takeEvent(
+          (event) =>
+            event.type === "provider_turn.updated" && event.providerTurn.status === "completed",
+        );
+        assert(completed.type === "provider_turn.updated");
+        const tokenUsage = completed.providerTurn.tokenUsage;
+        assert.deepEqual(
+          {
+            ttlMs: tokenUsage?.promptCacheTtlMs,
+            expiresAt: tokenUsage?.promptCacheExpiresAt,
+          },
+          ttlMs === undefined
+            ? { ttlMs: undefined, expiresAt: undefined }
+            : { ttlMs, expiresAt: DateTime.formatIso(DateTime.makeUnsafe(requestedAt + ttlMs)) },
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
   it.effect("codes an upstream overload at retry start and on the final failure", () =>
     Effect.gen(function* () {
       const fake = yield* makeFakePi;
