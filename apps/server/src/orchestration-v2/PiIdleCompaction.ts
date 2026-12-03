@@ -1,10 +1,10 @@
 import type { RunId } from "@t3tools/contracts";
 
 /**
- * Context size below which T3 does not idle-compact a Pi thread. Sits below Henry's 190K–250K
- * Pi auto-compact thresholds so idle threads slim down once cold without compacting tiny chats.
+ * Context size below which T3 does not idle-compact a Pi thread. Clears post-compaction baselines
+ * across Claude (~61K p50 / ~72K p75), Codex and Antigravity so idle compactions save real context.
  */
-export const PI_IDLE_COMPACTION_MIN_TOKENS = 60_000;
+export const PI_IDLE_COMPACTION_MIN_TOKENS = 80_000;
 
 /** Wait briefly past the reported cache expiry so we never race the boundary or break a warm cache. */
 export const PI_AFTER_CACHE_GRACE_MS = 30_000;

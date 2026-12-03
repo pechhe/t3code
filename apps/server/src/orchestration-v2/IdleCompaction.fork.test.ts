@@ -212,7 +212,7 @@ describe("Pi idle compaction window", () => {
     });
   });
 
-  it("enforces Pi's 60K token floor and skips settled or already-compacted threads", () => {
+  it("enforces Pi's 80K token floor and skips settled or already-compacted threads", () => {
     expect(
       idleCompactionWindow(
         piRecords({
