@@ -6284,6 +6284,68 @@ it.effect("a delete during the warm-up's admission ends it again once it is held
   }),
 );
 
+it.effect("a first message sent while a warm launch prepares waits for its workspace", () =>
+  Effect.gen(function* () {
+    const allocating = yield* Deferred.make<void>();
+    const gate = yield* Deferred.make<void>();
+    const harness = makeHarness({
+      slipjay: true,
+      allocateWorkspace: () =>
+        Deferred.succeed(allocating, undefined).pipe(
+          Effect.andThen(Deferred.await(gate)),
+          Effect.as(allocated(unusedWorkspace)),
+        ),
+    });
+    yield* Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const { threadId } = yield* launches.launch(
+        launchInput({ command: "command:warm-send", thread: "thread:warm-send" }),
+      );
+      yield* Deferred.await(allocating);
+      yield* threads.sendToThread({
+        projectId,
+        commandId: CommandId.make("command:warm-send:first"),
+        threadId,
+        messageId: MessageId.make("message:warm-send:first"),
+        text: "First",
+        attachments: [],
+        mode: "auto",
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const run = (yield* threads.getThreadProjection(threadId)).runs[0]!;
+      assert.isTrue(
+        yield* launches.prepareReleasedWorkspace({
+          commandId: CommandId.make("command:warm-send:turn-start"),
+          threadId,
+          runId: run.id,
+        }),
+      );
+      assert.equal((yield* threads.getThreadProjection(threadId)).runs[0]?.status, "preparing");
+
+      yield* Deferred.succeed(gate, undefined);
+      yield* waitForThreadProjection(threads, threadId, () =>
+        threads
+          .getThreadProjection(threadId)
+          .pipe(Effect.map(({ runs }) => runs[0]?.status === "starting")),
+      );
+      assert.equal(
+        (yield* threads.getThreadProjection(threadId)).thread.worktreePath,
+        unusedWorkspace,
+      );
+      assert.isFalse(
+        yield* launches.prepareReleasedWorkspace({
+          commandId: CommandId.make("command:warm-send:turn-start-again"),
+          threadId,
+          runId: run.id,
+        }),
+      );
+      assert.equal(harness.allocateWorkspace.mock.calls.length, 1);
+    }).pipe(Effect.provide(harness.layer));
+  }),
+);
+
 it.effect("does not warm the provider for a launch that carries its first message", () => {
   const warmupCalls: Array<string> = [];
   const harness = makeHarness({ slipjay: true, warmupCalls });

@@ -39,6 +39,7 @@ import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -317,8 +318,9 @@ export class ThreadLaunchService extends Context.Service<
     readonly prepareRun: (input: ThreadLaunchPreparationInput) => Effect.Effect<void>;
     /**
      * Sends a run about to start back to workspace preparation when its thread has no SlipJay
-     * workspace to run in, so it starts in a fresh one like a first message. Reports whether it
-     * did; a failure leaves the run starting so the caller can retry.
+     * workspace to run in, so it starts in a fresh one like a first message, or while a
+     * message-less launch is still preparing that thread's workspace. Reports whether it did;
+     * a failure leaves the run starting so the caller can retry.
      */
     readonly prepareReleasedWorkspace: (
       input: ThreadLaunchPreparationInput,
@@ -412,6 +414,12 @@ const make = Effect.gen(function* () {
       : Effect.succeed(strategy.branch ?? null);
   const preparationScope = yield* Scope.make("sequential");
   const scheduledLaunches = yield* Ref.make<ReadonlySet<CommandId>>(new Set());
+  // Message-less launches still preparing, so a first message sent meanwhile waits for the
+  // workspace instead of starting in the project checkout and being stopped when it binds.
+  const warmPreparations = new Map<
+    ThreadId,
+    { readonly strategy: ThreadLaunchWorkspaceStrategy; readonly done: Deferred.Deferred<void> }
+  >();
   yield* Effect.addFinalizer(() => Scope.close(preparationScope, Exit.void));
 
   const mapError =
@@ -1756,6 +1764,11 @@ const make = Effect.gen(function* () {
         );
       yield* Effect.raceFirst(prepare, interruption);
     });
+    const warming =
+      runId === null
+        ? { strategy: input.workspaceStrategy, done: Deferred.makeUnsafe<void>() }
+        : undefined;
+    if (warming !== undefined) warmPreparations.set(threadId, warming);
     yield* preparation.pipe(
       Effect.onError((cause) =>
         failPreparedRun(
@@ -1767,6 +1780,14 @@ const make = Effect.gen(function* () {
       ),
       Effect.ignoreCause,
       Effect.ensuring(releasePreparation(input.commandId)),
+      Effect.ensuring(
+        warming === undefined
+          ? Effect.void
+          : Effect.suspend(() => {
+              if (warmPreparations.get(threadId) === warming) warmPreparations.delete(threadId);
+              return Deferred.succeed(warming.done, undefined);
+            }),
+      ),
       Effect.forkIn(preparationScope),
     );
   });
@@ -2420,6 +2441,31 @@ const make = Effect.gen(function* () {
 
   const prepareReleasedWorkspace: ThreadLaunchService["Service"]["prepareReleasedWorkspace"] =
     Effect.fn("ThreadLaunchService.prepareReleasedWorkspace")(function* (input) {
+      const warming = warmPreparations.get(input.threadId);
+      if (warming !== undefined) {
+        yield* threads.dispatch({
+          type: "prepared-run.defer",
+          commandId: input.commandId,
+          threadId: input.threadId,
+          runId: input.runId,
+          workspaceStrategy: warming.strategy,
+        });
+        // Whatever the preparation ended with, the run starts where the thread now points,
+        // as a launch carrying its first message would. A stopped run refuses the release.
+        yield* Deferred.await(warming.done).pipe(
+          Effect.andThen(
+            threads.dispatch({
+              type: "prepared-run.release",
+              commandId: CommandId.make(`${input.commandId}:release`),
+              threadId: input.threadId,
+              runId: input.runId,
+            }),
+          ),
+          Effect.ignoreCause({ log: true }),
+          Effect.forkIn(preparationScope),
+        );
+        return true;
+      }
       if (!(yield* movedWithoutWorkspace(input.threadId))) {
         const released = yield* releasedWorkspace(input.threadId);
         if (released === null) return false;
