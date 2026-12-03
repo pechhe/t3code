@@ -918,7 +918,8 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
           const projectRoot = (yield* requireProject(taskProjectId)).workspaceRoot;
           const occupants = yield* occupantsEverywhere;
           // SlipJay hands a released workspace to another thread, which may be idle between
-          // turns; only an isolated task's workspace is its own to keep.
+          // turns; only an isolated task's workspace is its own to keep. A read-only thread there,
+          // such as the lead's reviewer of this task's work, holds no work a follow-up could overwrite.
           if (followupTarget.workspaceAssignment === "isolated") {
             const finishedAt = Math.max(
               0,
@@ -931,6 +932,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                 (occupant) =>
                   occupant.workspacePath === followupTarget.workspacePath &&
                   occupant.threadId !== child.thread.id &&
+                  occupant.writes &&
                   occupant.lastRunRequestedAt !== null &&
                   occupant.lastRunRequestedAt > finishedAt,
               )

@@ -366,6 +366,29 @@ it.effect(
             completionDelivery: { state: "acknowledged", observedByRunId: null },
           })),
         };
+        // The lead's reviewer of that work reads the same workspace without taking it over.
+        heldBy = [
+          {
+            ...liveThreadShell(ThreadId.make("lead-reviewer")),
+            worktreePath: childWorkspace,
+            latestRunRequestedAt: DateTime.makeUnsafe(1_000),
+            agentTask: { ...binding, role: "reviewer" },
+          },
+        ];
+        expect(
+          (yield* service.delegateTask(scope, { ...input, clientRequestId: "after-review" }))
+            .childThreadId,
+        ).toBe(childId);
+        child = { ...child, runs: child.runs.map((run) => ({ ...run, status: "completed" })) };
+        parent = {
+          ...parent,
+          subagents: parent.subagents.map((task) => ({
+            ...task,
+            status: "completed",
+            result: "Done",
+            completionDelivery: { state: "acknowledged", observedByRunId: null },
+          })),
+        };
         heldBy = [{ ...holder, latestRunRequestedAt: DateTime.makeUnsafe(1_000) }];
         const reassigned = yield* service
           .delegateTask(scope, { ...input, clientRequestId: "after-release" })
