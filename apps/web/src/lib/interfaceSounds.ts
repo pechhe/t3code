@@ -82,9 +82,47 @@ export function installInterfaceSounds(): void {
   window.addEventListener("pointerover", onPointerOver, { passive: true });
 }
 
+/** When the longest sound still playing ends, so suspending never cuts a long alert short. */
+let holdUntil = 0;
+
 function scheduleSuspend(): void {
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => void context?.suspend().catch(() => undefined), IDLE_SUSPEND_MS);
+  const wait = Math.max(IDLE_SUSPEND_MS, holdUntil - performance.now());
+  idleTimer = setTimeout(() => void context?.suspend().catch(() => undefined), wait);
+}
+
+/**
+ * Plays rendered samples whatever the Interface sounds switch says: thread alerts have their own
+ * setting. The desktop app may play before any gesture, so it starts audio itself there.
+ */
+export function playSamples(
+  samples: Float32Array<ArrayBuffer>,
+  sampleRate: number,
+  volume: number,
+  shouldPlay: () => boolean,
+): void {
+  if (!context && window.desktopBridge) wake();
+  const audio = context;
+  if (!audio) return;
+  const start = () => {
+    if (!shouldPlay()) return;
+    const buffer = audio.createBuffer(1, samples.length, sampleRate);
+    buffer.copyToChannel(samples, 0);
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    const gain = audio.createGain();
+    gain.gain.value = volume;
+    source.connect(gain).connect(audio.destination);
+    source.addEventListener("ended", () => {
+      source.disconnect();
+      gain.disconnect();
+    });
+    source.start();
+  };
+  holdUntil = Math.max(holdUntil, performance.now() + (samples.length / sampleRate) * 1000 + 500);
+  if (audio.state === "running") start();
+  else void audio.resume().then(start, () => undefined);
+  scheduleSuspend();
 }
 
 /** Runs `build` against a running context, scheduled from its current time. */

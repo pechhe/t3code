@@ -1,6 +1,13 @@
-import { QueueSound, SendSound, SettleSound } from "@t3tools/contracts/settings";
+import {
+  DoneSound,
+  NeedsYouSound,
+  QueueSound,
+  SendSound,
+  SettleSound,
+} from "@t3tools/contracts/settings";
 import { COMPOSER_FINISHES, resolveComposerFinish } from "~/lib/composerFinish";
 import { previewQueueSound, previewSendSound, previewSettleSound } from "~/lib/interfaceSounds";
+import { previewThreadAlertSound } from "~/lib/threadAlertSounds";
 import type { ReactNode } from "react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
@@ -549,6 +556,123 @@ function SettleSoundRow() {
   );
 }
 
+const DONE_SOUND_LABELS = {
+  chime: "Chime",
+  confirm: "Confirm",
+  kalimba: "Kalimba",
+  classic: "Classic",
+} as const satisfies Record<DoneSound, string>;
+
+const NEEDS_YOU_SOUND_LABELS = {
+  knock: "Knock",
+  nudge: "Nudge",
+  pop: "Pop",
+  classic: "Classic",
+} as const satisfies Record<NeedsYouSound, string>;
+
+function DoneSoundRow() {
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <ThreadAlertSoundRow
+      searchId="done-sound"
+      label={gt("Done sound")}
+      description={gt(
+        "What plays when a thread finishes, if Thread notifications in General include sound.",
+      )}
+      resetLabel={gt("Reset done sound to default")}
+      value={settings.doneSound}
+      defaultValue={DEFAULT_UNIFIED_SETTINGS.doneSound}
+      sounds={DoneSound.literals}
+      labels={DONE_SOUND_LABELS}
+      onChange={(doneSound) => {
+        updateSettings({ doneSound });
+        previewThreadAlertSound("completion", doneSound);
+      }}
+    />
+  );
+}
+
+function NeedsYouSoundRow() {
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  return (
+    <ThreadAlertSoundRow
+      searchId="needs-you-sound"
+      label={gt("Needs-you sound")}
+      description={gt(
+        "What plays when a thread needs approval or input, fails or stalls, if Thread notifications include sound.",
+      )}
+      resetLabel={gt("Reset needs-you sound to default")}
+      value={settings.needsYouSound}
+      defaultValue={DEFAULT_UNIFIED_SETTINGS.needsYouSound}
+      sounds={NeedsYouSound.literals}
+      labels={NEEDS_YOU_SOUND_LABELS}
+      onChange={(needsYouSound) => {
+        updateSettings({ needsYouSound });
+        previewThreadAlertSound("input", needsYouSound);
+      }}
+    />
+  );
+}
+
+function ThreadAlertSoundRow<Sound extends string>({
+  searchId,
+  label,
+  description,
+  resetLabel,
+  value,
+  defaultValue,
+  sounds,
+  labels,
+  onChange,
+}: {
+  searchId: "done-sound" | "needs-you-sound";
+  label: string;
+  description: string;
+  resetLabel: string;
+  value: Sound;
+  defaultValue: Sound;
+  sounds: ReadonlyArray<Sound>;
+  labels: Record<Sound, string>;
+  onChange: (sound: Sound) => void;
+}) {
+  const searchableSetting = useSearchableSetting();
+  return (
+    <SettingsRow
+      {...searchableSetting(searchId)}
+      description={description}
+      resetAction={
+        value !== defaultValue ? (
+          <SettingResetButton ariaLabel={resetLabel} onClick={() => onChange(defaultValue)} />
+        ) : null
+      }
+      control={
+        <Select
+          value={value}
+          onValueChange={(next) => {
+            const sound = sounds.find((candidate) => candidate === next);
+            if (sound) onChange(sound);
+          }}
+        >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={label}>
+            <SelectValue>{labels[value]}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {sounds.map((sound) => (
+              <SelectItem key={sound} hideIndicator value={sound}>
+                {labels[sound]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 const SEND_MOTION_LABELS = {
   slide: "Slide",
   lift: "Lift",
@@ -748,6 +872,8 @@ export function TypographySection() {
       <SendSoundRow />
       <QueueSoundRow />
       <SettleSoundRow />
+      <DoneSoundRow />
+      <NeedsYouSoundRow />
       <SendMotionRow />
       <ComposerFinishRow />
     </SettingsSection>

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 
 import { getClientSettings, subscribeClientSettings } from "../hooks/useSettings";
+import { playThreadAlertSound } from "../lib/threadAlertSounds";
 import { isWindowsPlatform } from "../lib/utils";
 import { environmentSummaries } from "../state/presentation";
 import { environmentShell } from "../state/shell";
@@ -28,7 +29,6 @@ import { environmentThreadShells } from "../state/threads";
 import {
   hasDesktopNotifications,
   hasNotificationSound,
-  playNotificationSound,
   setNotificationBadge,
   threadNotificationTag,
   unlockNotificationAudio,
@@ -172,9 +172,7 @@ export function startThreadNotifications(
                         ? m(msg("Needs you"))
                         : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
-      void playNotificationSound(kind, () =>
-        hasNotificationSound(getClientSettings().notificationMode),
-      );
+      playThreadAlertSound(kind, () => hasNotificationSound(getClientSettings().notificationMode));
     }
     if (
       inAppNotificationsEnabled &&

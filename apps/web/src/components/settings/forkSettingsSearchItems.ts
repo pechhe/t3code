@@ -106,6 +106,22 @@ export const APPEARANCE_FEEL_SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "done-sound",
+    title: msg("Done sound"),
+    to: "/settings/appearance",
+    searchTerms: [
+      "sound audio notification alert thread done finished complete chime confirm kalimba classic",
+    ],
+  },
+  {
+    id: "needs-you-sound",
+    title: msg("Needs-you sound"),
+    to: "/settings/appearance",
+    searchTerms: [
+      "sound audio notification alert thread needs input approval failed stalled knock nudge pop classic",
+    ],
+  },
+  {
     id: "send-motion",
     title: msg("Send motion"),
     to: "/settings/appearance",

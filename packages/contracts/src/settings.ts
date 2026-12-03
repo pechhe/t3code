@@ -5,6 +5,7 @@ import {
 } from "./claudeCompactionSettings.ts";
 import { DEFAULT_SNAP_SHOT_OVERLAY_SHORTCUT } from "./snapShotOverlay.ts";
 import { SettleSound } from "./settleSound.ts";
+import { DoneSound, NeedsYouSound } from "./threadAlertSound.ts";
 import { DelegationRuntimeSettings, DelegationRuntimeSettingsPatch } from "./delegationSettings.ts";
 import {
   resolveProjectProviderInstanceOverride,
@@ -423,6 +424,7 @@ export const QueueSound = Schema.Literals(["latch", "drop"]);
 export type QueueSound = typeof QueueSound.Type;
 
 export { SettleSound } from "./settleSound.ts";
+export { DoneSound, NeedsYouSound } from "./threadAlertSound.ts";
 
 export const VoiceShortcutMode = Schema.Literals(["auto", "hold", "toggle"]);
 export type VoiceShortcutMode = typeof VoiceShortcutMode.Type;
@@ -674,6 +676,8 @@ export const ClientSettingsSchema = Schema.Struct({
   sendSound: SendSound.pipe(Schema.withDecodingDefault(Effect.succeed("press" as const))),
   queueSound: QueueSound.pipe(Schema.withDecodingDefault(Effect.succeed("latch" as const))),
   settleSound: SettleSound.pipe(Schema.withDecodingDefault(Effect.succeed("seat" as const))),
+  doneSound: DoneSound.pipe(Schema.withDecodingDefault(Effect.succeed("chime" as const))),
+  needsYouSound: NeedsYouSound.pipe(Schema.withDecodingDefault(Effect.succeed("knock" as const))),
   /** The device composer's metal and screen; ids are defined by the web client. */
   composerFinish: TrimmedNonEmptyString.pipe(Schema.withDecodingDefault(Effect.succeed("auto"))),
   /** Names the composer's model slider shows for favourites, keyed by `instanceId:model`. */
@@ -2563,6 +2567,8 @@ export const ClientSettingsPatch = Schema.Struct({
   sendSound: Schema.optionalKey(SendSound),
   queueSound: Schema.optionalKey(QueueSound),
   settleSound: Schema.optionalKey(SettleSound),
+  doneSound: Schema.optionalKey(DoneSound),
+  needsYouSound: Schema.optionalKey(NeedsYouSound),
   composerFinish: Schema.optionalKey(TrimmedNonEmptyString),
   modelSlotLabels: Schema.optionalKey(Schema.Record(Schema.String, TrimmedNonEmptyString)),
   mathRenderingEnabled: Schema.optionalKey(Schema.Boolean),
