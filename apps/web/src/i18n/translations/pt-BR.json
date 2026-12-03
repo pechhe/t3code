@@ -6514,6 +6514,10 @@
   "0e15c9288f8fb05e": "Aceitar",
   "5690efdb63b58414": "Responder",
   "2925e84a5cfb3c6b": "Revisar",
+  "590c6528dadd88d2": "Ganho",
+  "a06404af5d0ad40e": "Descartado",
+  "a52e7d4f1cf63443": "Decidir no Weave",
+  "2f005ce70bd0c34a": "Abrir Arc no Weave",
   "707ea58fd68e264e": "Fechar",
   "f00d0b2a7b2e209c": "Continuar",
   "ed8b81e694e6396b": "Abrir a Decision contestada",
@@ -6565,6 +6569,15 @@
     " achados de revisão foram corrigidos antes de pousar"
   ],
   "40f24b519feafd78": "Ainda não há uma revisão avaliada para decidir. Abra no Weave para aceitar com prontidão em aberto.",
+  "fa930bb650ae069f": "Resultado proposto",
+  "2e3c5817314f1672": [
+    "Rev. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "36ca34b062fba282": "Abrir no Weave",
   "a2a76d4cc8125ccd": "Forge",
   "14262f952e7d6855": "Abrir caixa no Weave ↗",

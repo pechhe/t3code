@@ -3,6 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -10,6 +11,7 @@ import {
   type Project as T3Project,
   type ForgeHomeNoteKind,
 } from "@t3tools/contracts";
+import { DEFAULT_WEAVE_ORIGIN } from "@t3tools/shared/weaveOrigins";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
@@ -18,6 +20,9 @@ import * as Schema from "effect/Schema";
 import * as Context from "effect/Context";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http";
 import * as NodeUtil from "node:util";
@@ -35,6 +40,8 @@ import { weaveHomeWithOwnerCard, weaveHomeWithStuckLine } from "./ForgeHome.weav
 import * as WeaveAgentConnections from "./WeaveAgentConnections.ts";
 
 const origin = "https://weave.example.test";
+/** Tags the thread-side ids of notes this Weave records. */
+const tag = ForgeHome.weaveNoteTag(origin);
 const delegation = `yshqd_${"d".repeat(43)}`;
 const environmentId = EnvironmentId.make("environment-t3");
 const leadThread = ThreadId.make("mcp:thread-lead");
@@ -94,6 +101,8 @@ const makeHarness = Effect.gen(function* () {
     calls: [] as Array<{ url: string; auth: string; body: Record<string, unknown> }>,
     unreachable: false,
     status: 200,
+    /** Runs before each answer; a test holds a call here to interleave passes. */
+    hold: (_body: Record<string, unknown>): Effect.Effect<void> => Effect.void,
     /** Answers one call; tests replace it. */
     answer: (body: Record<string, unknown>): { status: number; json: unknown } =>
       body.action === "notes"
@@ -134,6 +143,7 @@ const makeHarness = Effect.gen(function* () {
           }),
         );
       weave.calls.push({ url: request.url, auth: request.headers.authorization ?? "", body });
+      yield* weave.hold(body);
       const answer =
         weave.status === 200 ? weave.answer(body) : { status: weave.status, json: { error: "x" } };
       return HttpClientResponse.fromWeb(
@@ -147,7 +157,12 @@ const makeHarness = Effect.gen(function* () {
     launches: [] as ThreadLaunch.ThreadLaunchInput[],
     launchAttempts: [] as ThreadLaunch.ThreadLaunchInput[],
     sendAttempts: [] as string[],
+    /** Every message id written, with its thread, by sends and launches alike. */
+    messages: [] as Array<{ threadId: string; messageId: string }>,
     failAfterSend: false,
+    failBeforeSend: false,
+    /** Runs inside a send before it commits, so a test can hold one mid-flight. */
+    holdBeforeSend: Effect.void as Effect.Effect<void>,
     failAfterLaunch: false,
     refuseLaunch: false,
     sent: [] as Array<{ threadId: string; commandId: string; text: string }>,
@@ -191,9 +206,22 @@ const makeHarness = Effect.gen(function* () {
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadShell: (id) =>
         Effect.succeed((id.startsWith("build-note:") ? null : world.shell) as never),
+      getReceipt: (commandId) =>
+        Effect.succeed(
+          Option.map(
+            Option.fromNullishOr(world.sent.find((sent) => sent.commandId === commandId)),
+            (sent) => ({ commandId, threadId: sent.threadId, status: "accepted" }) as never,
+          ),
+        ),
       sendToThread: (input) =>
         Effect.gen(function* () {
           world.sendAttempts.push(input.commandId);
+          if (world.failBeforeSend) {
+            world.failBeforeSend = false;
+            return yield* Effect.die("process stopped before the send committed");
+          }
+          yield* world.holdBeforeSend;
+          world.messages.push({ threadId: input.threadId, messageId: input.messageId });
           if (!world.sent.some((sent) => sent.commandId === input.commandId))
             world.sent.push({
               threadId: input.threadId,
@@ -214,6 +242,11 @@ const makeHarness = Effect.gen(function* () {
       launch: (input) =>
         Effect.gen(function* () {
           world.launchAttempts.push(input);
+          if (input.threadId !== undefined && input.initialMessage?.messageId !== undefined)
+            world.messages.push({
+              threadId: input.threadId,
+              messageId: input.initialMessage.messageId,
+            });
           if (!world.launches.some((launch) => launch.commandId === input.commandId))
             world.launches.push(input);
           if (world.refuseLaunch)
@@ -259,7 +292,28 @@ const makeHarness = Effect.gen(function* () {
       stop: Scope.close(scope, Exit.void),
     };
   });
-  return { weave, world, logs, stored, boot };
+  /** The outbox as the database holds it. */
+  const outbox = Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return yield* sql<{
+      findingId: string;
+      weaveOrigin: string;
+      state: string;
+      lead: string | null;
+      destination: string | null;
+    }>`
+      SELECT finding_id AS "findingId", weave_origin AS "weaveOrigin", state,
+        lead_session_ref AS "lead", delivered_thread_id AS "destination"
+      FROM build_send_back_deliveries ORDER BY finding_id, rowid`;
+  }).pipe(Effect.provideContext(database), Effect.orDie);
+  /** Writes the outbox as a server version or Weave address before this one left it. */
+  const rewrite = (write: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, unknown>) =>
+    SqlClient.SqlClient.pipe(Effect.flatMap(write), Effect.provideContext(database), Effect.orDie);
+  /** Marks every outbox row as one an installed server queued before notes were keyed by Weave. */
+  const queuedBeforeUpgrade = rewrite(
+    (sql) => sql`UPDATE build_send_back_deliveries SET legacy_ids = 1`,
+  );
+  return { weave, world, logs, stored, boot, outbox, rewrite, queuedBeforeUpgrade };
 });
 
 const connected = Effect.gen(function* () {
@@ -571,7 +625,7 @@ it.effect("a Send back reaches the lead thread once and is reported delivered", 
     yield* service.decide(sendBack);
     assert.strictEqual(world.sent.length, 1);
     assert.strictEqual(world.sent[0]?.threadId, leadThread);
-    assert.strictEqual(world.sent[0]?.commandId, "build-send-back:finding-1");
+    assert.strictEqual(world.sent[0]?.commandId, `build-send-back:${tag}:finding-1:${leadThread}`);
     assert.include(world.sent[0]?.text, "Routes are in the wrong order");
     assert.include(world.sent[0]?.text, "#4071");
     assert.deepStrictEqual(deliveries(weave), [
@@ -1058,7 +1112,7 @@ it.effect("claims only locally owned or unowned notes and respects existing clai
       [{ harness: "t3code", sessionRef: `${environmentId}/${leadThread}` }, false, null, true],
       [{ harness: "t3code", sessionRef: `elsewhere/${leadThread}` }, true, null, false],
       [{ harness: "t3code", sessionRef: leadThread }, true, null, true],
-      [{ harness: "t3code", sessionRef: leadThread }, false, null, false],
+      [{ harness: "t3code", sessionRef: leadThread }, false, null, true],
       [null, false, null, true],
       [{ harness: "codex", sessionRef: "outside" }, false, null, true],
       [null, false, "elsewhere", false],
@@ -1098,7 +1152,7 @@ it.effect("queues a claimed note with a deterministic message and reports its de
     assert.deepStrictEqual(world.sent, [
       {
         threadId: leadThread,
-        commandId: "build-send-back:note-1",
+        commandId: `build-send-back:${tag}:note-1:${leadThread}`,
         text: "Your owner sent YS-260 back: Use the current route",
       },
     ]);
@@ -1126,8 +1180,8 @@ it.effect("replays the same message receipt after a crash between send and outbo
     const restarted = yield* h.boot;
     yield* restarted.service.settleDeliveries;
     assert.deepStrictEqual(h.world.sendAttempts, [
-      "build-send-back:note-1",
-      "build-send-back:note-1",
+      `build-send-back:${tag}:note-1:${leadThread}`,
+      `build-send-back:${tag}:note-1:${leadThread}`,
     ]);
     assert.strictEqual(h.world.sent.length, 1);
     assert.strictEqual(deliveries(h.weave).at(-1)?.state, "delivered");
@@ -1147,7 +1201,7 @@ it.effect(
         yield* service.settleDeliveries;
         assert.strictEqual(world.launches.length, 1);
         const launched = world.launches[0]!;
-        assert.strictEqual(launched.threadId, "build-note:note-1");
+        assert.strictEqual(launched.threadId, `build-note:${tag}:note-1`);
         assert.strictEqual(launched.projectId, project.id);
         assert.strictEqual(launched.runtimeMode, "full-access");
         assert.deepStrictEqual(launched.modelSelection, project.defaultModelSelection);
@@ -1163,7 +1217,7 @@ it.effect(
         assert.strictEqual(world.sent.length, 0);
         assert.deepStrictEqual(deliveries(weave)[0]?.thread, {
           harness: "t3code",
-          sessionRef: `${environmentId}/build-note:note-1`,
+          sessionRef: `${environmentId}/build-note:${tag}:note-1`,
         });
       }
     }),
@@ -1205,8 +1259,16 @@ it.effect("replays the same launch receipt after a crash without creating a seco
         String(a.initialMessage?.messageId),
       ]),
       [
-        ["build-note:note-1", "build-note:note-1", "build-send-back:note-1"],
-        ["build-note:note-1", "build-note:note-1", "build-send-back:note-1"],
+        [
+          `build-note:${tag}:note-1`,
+          `build-note:${tag}:note-1`,
+          `build-send-back:${tag}:note-1:build-note:${tag}:note-1`,
+        ],
+        [
+          `build-note:${tag}:note-1`,
+          `build-note:${tag}:note-1`,
+          `build-send-back:${tag}:note-1:build-note:${tag}:note-1`,
+        ],
       ],
     );
     assert.strictEqual(deliveries(h.weave).at(-1)?.state, "delivered");
@@ -1324,7 +1386,7 @@ it.effect("delivers a batch-failure note to the lead with the full promotion fai
     assert.deepStrictEqual(world.sent, [
       {
         threadId: leadThread,
-        commandId: "build-send-back:batch-failure",
+        commandId: `build-send-back:${tag}:batch-failure:${leadThread}`,
         text: `A promotion batch check failed on YS-260's landing: ${n.note}`,
       },
     ]);
@@ -1354,10 +1416,10 @@ it.effect("batch-failure notes follow gate-removal fallback delivery for unavail
         yield* service.settleDeliveries;
         assert.strictEqual(world.sent.length, 0);
         assert.strictEqual(world.launches.length, 1);
-        assert.strictEqual(world.launches[0]?.threadId, "build-note:note-1");
+        assert.strictEqual(world.launches[0]?.threadId, `build-note:${tag}:note-1`);
         assert.deepStrictEqual(deliveries(weave)[0]?.thread, {
           harness: "t3code",
-          sessionRef: `${environmentId}/build-note:note-1`,
+          sessionRef: `${environmentId}/build-note:${tag}:note-1`,
         });
         assert.strictEqual(deliveries(weave)[0]?.state, "delivered");
       }
@@ -1422,7 +1484,7 @@ it.effect("a note sent to a new thread before its delivery leaves its old lead",
     assert.strictEqual(world.launches.length, 1);
     assert.deepStrictEqual(deliveries(weave).at(-1)?.thread, {
       harness: "t3code",
-      sessionRef: `${environmentId}/build-note:note-1`,
+      sessionRef: `${environmentId}/build-note:${tag}:note-1`,
     });
   }),
 );
@@ -1444,4 +1506,901 @@ it.effect("stops reporting a note Weave says is now another environment's", () =
     assert.deepStrictEqual(yield* service.settleDeliveries, { failed: 0 });
     assert.strictEqual(deliveries(weave).length, reports);
   }),
+);
+
+const arcNote = (
+  kind: "arc_review_request" | "arc_review_revise" | "arc_review_decline",
+  over: {
+    readonly id?: string;
+    readonly note?: string;
+    readonly leadThread?: { harness: string; sessionRef: string } | null;
+    readonly project?: string | null;
+    readonly reviewRevision?: number | null;
+  } = {},
+) => ({
+  id: over.id ?? `arc-${kind}-1`,
+  note: over.note ?? "Check whether all bet signals held.",
+  kind,
+  spec: null,
+  arc: {
+    id: "arc-7601",
+    number: 7601,
+    ref: "T3-ARC-05",
+    title: "Get the best out of our agentic setup",
+    project: over.project === undefined ? "pechhe/yardsmith" : over.project,
+    cycle: 2,
+    reviewRevision:
+      over.reviewRevision === undefined
+        ? kind === "arc_review_request"
+          ? null
+          : 3
+        : over.reviewRevision,
+  },
+  decision: null,
+  leadThread:
+    over.leadThread === undefined
+      ? { harness: "t3code", sessionRef: `${environmentId}/${leadThread}` }
+      : over.leadThread,
+  claim: null,
+});
+
+it.effect(
+  "decodes arc_review Inbox entries with review_ready, no_reviewer, and legacy date-due states",
+  () =>
+    Effect.gen(function* () {
+      const { weave, service } = yield* connected;
+      const readyReview = {
+        state: "review_ready" as const,
+        cycle: 2,
+        revision: 3,
+        outcome: "won" as const,
+        verdict: "All specs landed and hold up in daily use.",
+      };
+      const noReviewer = {
+        state: "no_reviewer" as const,
+        cycle: 1,
+        revision: null,
+        outcome: null,
+        verdict: null,
+      };
+      weave.answer = (body) => ({
+        status: 200,
+        json: {
+          status: "succeeded",
+          value:
+            body.action === "notes"
+              ? []
+              : {
+                  needsYou: [
+                    {
+                      kind: "arc_review",
+                      arc: item(7601, "Agentic setup"),
+                      readyToClose: true,
+                      review: readyReview,
+                      inbox: {
+                        group: "review",
+                        label: "Review ready",
+                        detail: "Proposed Won · Rev 3",
+                        since: "2026-12-03T10:00:00Z",
+                      },
+                    },
+                    {
+                      kind: "arc_review",
+                      arc: item(7602, "Stranded Arc"),
+                      readyToClose: true,
+                      review: noReviewer,
+                    },
+                    {
+                      kind: "arc_review",
+                      arc: item(7603, "Check-in Arc"),
+                      readyToClose: false,
+                      review: null,
+                    },
+                  ],
+                },
+        },
+      });
+      const home = (yield* service.read).home!;
+      assert.strictEqual(home.count, 3);
+      assert.deepStrictEqual(
+        home.needsYou.map((need) =>
+          need.kind === "arc_review"
+            ? {
+                number: need.spec.number,
+                label: need.reasonLabel,
+                detail: need.reasonDetail,
+                readyToClose: need.readyToClose ?? false,
+                review: need.review ?? null,
+              }
+            : null,
+        ),
+        [
+          {
+            number: 7601,
+            label: "Review ready",
+            detail: "Proposed Won · Rev 3",
+            readyToClose: true,
+            review: readyReview,
+          },
+          {
+            number: 7602,
+            label: "No reviewer reached",
+            detail: "No reviewer reached: open in Weave to close manually",
+            readyToClose: true,
+            review: noReviewer,
+          },
+          {
+            number: 7603,
+            label: "Review",
+            detail: "Review date reached: continue or close",
+            readyToClose: false,
+            review: null,
+          },
+        ],
+      );
+    }),
+);
+
+it.effect(
+  "decodes mixed Spec and Arc notes per note so malformed entries never drop valid notes",
+  () =>
+    Effect.gen(function* () {
+      const { weave, world, service } = yield* connected;
+      const malformedArc = { ...arcNote("arc_review_request", { id: "bad-arc" }), arc: null };
+      const malformedSpec = { ...note("bad-spec"), spec: null };
+      const unknown = { ...arcNote("arc_review_request", { id: "unknown-kind" }), kind: "future" };
+      weave.answer = (body) => ({
+        status: 200,
+        json: {
+          status: "succeeded",
+          value:
+            body.action === "notes"
+              ? [
+                  malformedArc,
+                  malformedSpec,
+                  unknown,
+                  note("spec-ok"),
+                  arcNote("arc_review_request", { id: "arc-req", note: "Write the review." }),
+                  arcNote("arc_review_revise", { id: "arc-rev", note: "Add rollout metrics." }),
+                  arcNote("arc_review_decline", { id: "arc-dec", note: "Need one more spec." }),
+                ]
+              : homeValue,
+        },
+      });
+      yield* service.settleDeliveries;
+      assert.deepStrictEqual(
+        world.sent.map((sent) => [sent.commandId, sent.text]),
+        [
+          [
+            `build-send-back:${tag}:spec-ok:${leadThread}`,
+            "Your owner sent YS-260 back: Use the current route",
+          ],
+          [
+            `build-send-back:${tag}:arc-req:${leadThread}`,
+            "Please review Arc T3-ARC-05 Get the best out of our agentic setup and submit your review with `submit_arc_review`.\n\nWrite the review.",
+          ],
+          [
+            `build-send-back:${tag}:arc-rev:${leadThread}`,
+            "Your owner asked for changes to the Arc review on T3-ARC-05 Get the best out of our agentic setup: Add rollout metrics.",
+          ],
+          [
+            `build-send-back:${tag}:arc-dec:${leadThread}`,
+            "Your owner declined the Arc review on T3-ARC-05 Get the best out of our agentic setup and kept the Arc open: Need one more spec.",
+          ],
+        ],
+      );
+      assert.deepStrictEqual(
+        deliveries(weave).map((entry) => [entry.findingId, entry.state]),
+        [
+          ["spec-ok", "delivered"],
+          ["arc-req", "delivered"],
+          ["arc-rev", "delivered"],
+          ["arc-dec", "delivered"],
+        ],
+      );
+    }),
+);
+
+it.effect(
+  "launches a normal Arc-linked thread without a forgeItem worktree when the lead is missing or archived",
+  () =>
+    Effect.gen(function* () {
+      for (const archived of [false, true]) {
+        const { weave, world, service } = yield* connected;
+        world.projects = [project];
+        world.shell = archived ? { archivedAt: "2026-12-01", deletedAt: null } : null;
+        weave.answer = (body) => ({
+          status: 200,
+          json: {
+            status: "succeeded",
+            value:
+              body.action === "notes"
+                ? [
+                    arcNote("arc_review_request", {
+                      id: `arc-fallback-${archived ? "archived" : "missing"}`,
+                      note: "Review finished specs.",
+                      leadThread: archived
+                        ? { harness: "t3code", sessionRef: `${environmentId}/${leadThread}` }
+                        : null,
+                    }),
+                  ]
+                : homeValue,
+          },
+        });
+        yield* service.settleDeliveries;
+        assert.strictEqual(world.sent.length, 0);
+        assert.strictEqual(world.launches.length, 1);
+        const launched = world.launches[0]!;
+        const expectedId = `build-note:${tag}:arc-fallback-${archived ? "archived" : "missing"}`;
+        assert.strictEqual(launched.threadId, expectedId);
+        assert.strictEqual(launched.projectId, project.id);
+        assert.strictEqual(launched.title, "T3-ARC-05: Get the best out of our agentic setup");
+        assert.strictEqual(launched.runtimeMode, "full-access");
+        assert.deepStrictEqual(launched.modelSelection, project.defaultModelSelection);
+        assert.deepStrictEqual(launched.workspaceStrategy, { type: "root" });
+        assert.strictEqual(launched.rootIsDefault, true);
+        assert.deepStrictEqual(launched.workItem, {
+          itemId: "arc-7601",
+          number: 7601,
+          origin,
+        });
+        assert.strictEqual(
+          launched.initialMessage?.text,
+          "Please review Arc T3-ARC-05 Get the best out of our agentic setup and submit your review with `submit_arc_review`.\n\nReview finished specs.",
+        );
+        assert.deepStrictEqual(deliveries(weave)[0], {
+          action: "delivery",
+          findingId: `arc-fallback-${archived ? "archived" : "missing"}`,
+          state: "delivered",
+          environmentId,
+          thread: { harness: "t3code", sessionRef: `${environmentId}/${expectedId}` },
+        });
+      }
+    }),
+);
+
+it.effect("replays an Arc fallback launch idempotently across a restart and second poll", () =>
+  Effect.gen(function* () {
+    const h = yield* connected;
+    h.world.projects = [project];
+    h.world.shell = null;
+    h.world.failAfterLaunch = true;
+    const req = arcNote("arc_review_request", { id: "arc-idempotent", leadThread: null });
+    h.weave.answer = (body) => ({
+      status: 200,
+      json: {
+        status: "succeeded",
+        value: body.action === "notes" ? [req] : homeValue,
+      },
+    });
+    yield* h.service.settleDeliveries;
+    assert.strictEqual(h.world.launches.length, 1);
+    assert.deepStrictEqual(deliveries(h.weave), []);
+    yield* h.stop;
+    const restarted = yield* h.boot;
+    yield* restarted.service.settleDeliveries;
+    // A second poll listing the same pending note still never launches a second thread.
+    yield* restarted.service.settleDeliveries;
+    assert.strictEqual(h.world.launches.length, 1);
+    assert.deepStrictEqual(
+      h.world.launchAttempts.map((a) => [
+        String(a.threadId),
+        String(a.commandId),
+        String(a.initialMessage?.messageId),
+        a.workItem,
+      ]),
+      [
+        [
+          `build-note:${tag}:arc-idempotent`,
+          `build-note:${tag}:arc-idempotent`,
+          `build-send-back:${tag}:arc-idempotent:build-note:${tag}:arc-idempotent`,
+          { itemId: "arc-7601", number: 7601, origin },
+        ],
+        [
+          `build-note:${tag}:arc-idempotent`,
+          `build-note:${tag}:arc-idempotent`,
+          `build-send-back:${tag}:arc-idempotent:build-note:${tag}:arc-idempotent`,
+          { itemId: "arc-7601", number: 7601, origin },
+        ],
+      ],
+    );
+    assert.strictEqual(deliveries(h.weave).at(-1)?.state, "delivered");
+    yield* restarted.stop;
+  }),
+);
+
+it.effect(
+  "reports an Arc review request undeliverable when no project matches its repository",
+  () =>
+    Effect.gen(function* () {
+      const { weave, world, service } = yield* connected;
+      world.projects = [];
+      weave.answer = (body) => ({
+        status: 200,
+        json: {
+          status: "succeeded",
+          value:
+            body.action === "notes"
+              ? [
+                  arcNote("arc_review_request", {
+                    id: "arc-no-project",
+                    leadThread: null,
+                    project: "pechhe/missing-repo",
+                  }),
+                ]
+              : homeValue,
+        },
+      });
+      yield* service.settleDeliveries;
+      assert.strictEqual(world.launches.length, 0);
+      assert.deepStrictEqual(deliveries(weave), [
+        {
+          action: "delivery",
+          findingId: "arc-no-project",
+          state: "undeliverable",
+          environmentId,
+          detail: "No registered T3 project matches pechhe/missing-repo.",
+        },
+      ]);
+    }),
+);
+
+it.effect(
+  "an Arc review request whose bare-ref lead thread is deleted or missing reaches a new Arc-linked thread once",
+  () =>
+    Effect.gen(function* () {
+      for (const shell of [{ archivedAt: null, deletedAt: "2026-12-02" }, null]) {
+        const h = yield* connected;
+        h.world.projects = [project];
+        h.world.shell = shell;
+        const req = arcNote("arc_review_request", {
+          id: "arc-deleted-lead",
+          // As a T3 lead reports itself: a bare thread id, meaning this environment.
+          leadThread: { harness: "t3code", sessionRef: leadThread },
+        });
+        // Weave keeps listing it until a report lands; the first report is lost.
+        let deliveryStatus = 503;
+        h.weave.answer = (body) => ({
+          status: body.action === "delivery" ? deliveryStatus : 200,
+          json: { status: "succeeded", value: body.action === "notes" ? [req] : homeValue },
+        });
+        yield* h.service.settleDeliveries;
+        yield* h.stop;
+        deliveryStatus = 200;
+        const restarted = yield* h.boot;
+        yield* restarted.service.settleDeliveries;
+        yield* restarted.service.settleDeliveries;
+        assert.strictEqual(h.world.sent.length, 0);
+        assert.deepStrictEqual(
+          h.world.launches.map((launch) => ({
+            threadId: launch.threadId,
+            workItem: launch.workItem,
+          })),
+          [
+            {
+              threadId: ThreadId.make(`build-note:${tag}:arc-deleted-lead`),
+              workItem: { itemId: "arc-7601", number: 7601, origin },
+            },
+          ],
+        );
+        assert.deepStrictEqual(deliveries(h.weave).at(-1), {
+          action: "delivery",
+          findingId: "arc-deleted-lead",
+          state: "delivered",
+          environmentId,
+          thread: {
+            harness: "t3code",
+            sessionRef: `${environmentId}/build-note:${tag}:arc-deleted-lead`,
+          },
+        });
+        yield* restarted.stop;
+      }
+    }),
+);
+
+it.effect("a note retargeted after its send committed never reuses another thread's message", () =>
+  Effect.gen(function* () {
+    for (const retargeted of [
+      { harness: "t3code", sessionRef: `${environmentId}/mcp:thread-new-lead` },
+      null,
+    ]) {
+      const { weave, world, service } = yield* connected;
+      world.projects = [project];
+      // The send commits, but its report never reaches Weave.
+      weave.answer = noteAnswer([note()], 503);
+      yield* service.settleDeliveries;
+      weave.answer = noteAnswer([note("note-1", retargeted)]);
+      yield* service.settleDeliveries;
+      const target = retargeted === null ? `build-note:${tag}:note-1` : "mcp:thread-new-lead";
+      assert.deepStrictEqual(
+        world.messages.map((m) => m.threadId),
+        [leadThread, target],
+      );
+      const [first, second] = world.messages;
+      assert.notStrictEqual(first?.messageId, second?.messageId);
+      assert.deepStrictEqual(deliveries(weave).at(-1)?.thread, {
+        harness: "t3code",
+        sessionRef: `${environmentId}/${target}`,
+      });
+    }
+  }),
+);
+
+it.effect("a claim another environment took over is never sent from a recovered outbox row", () =>
+  Effect.gen(function* () {
+    for (const afterRestart of [
+      "claimed_elsewhere",
+      "delivered_elsewhere",
+      "unreadable",
+    ] as const) {
+      const h = yield* connected;
+      h.weave.answer = noteAnswer([note()]);
+      // Claimed and queued here, then the process stops before the send commits.
+      h.world.failBeforeSend = true;
+      yield* h.service.settleDeliveries;
+      assert.strictEqual(h.world.sent.length, 0);
+      yield* h.stop;
+      // Meanwhile it was sent to a new thread and another environment claimed it.
+      const elsewhere = { ...note(), claim: { environmentId: "environment-other" } };
+      h.weave.answer = (body) =>
+        body.action === "notes" && afterRestart === "unreadable"
+          ? { status: 503, json: { error: "unavailable" } }
+          : noteAnswer(afterRestart === "claimed_elsewhere" ? [elsewhere] : [])(body);
+      const restarted = yield* h.boot;
+      yield* restarted.service.settleDeliveries;
+      // Weave no longer lists it once the other environment has delivered it.
+      h.weave.answer = noteAnswer([]);
+      yield* restarted.service.settleDeliveries;
+      assert.strictEqual(h.world.sent.length, 0, afterRestart);
+      assert.deepStrictEqual(deliveries(h.weave), [], afterRestart);
+      yield* restarted.stop;
+    }
+  }),
+);
+
+it.effect("reports a note undeliverable when its matching project has no default model", () =>
+  Effect.gen(function* () {
+    for (const pending of [
+      note("spec-no-model", null),
+      arcNote("arc_review_request", { id: "arc-no-model", leadThread: null }),
+    ]) {
+      const { weave, world, service } = yield* connected;
+      world.projects = [{ ...project, defaultModelSelection: null }];
+      weave.answer = (body) => ({
+        status: 200,
+        json: { status: "succeeded", value: body.action === "notes" ? [pending] : homeValue },
+      });
+      yield* service.settleDeliveries;
+      assert.strictEqual(world.launches.length, 0);
+      assert.deepStrictEqual(deliveries(weave), [
+        {
+          action: "delivery",
+          findingId: pending.id,
+          state: "undeliverable",
+          environmentId,
+          detail: "The matching T3 project YardSmith has no default model to start a thread with.",
+        },
+      ]);
+    }
+  }),
+);
+
+it.effect(
+  "a note the installed server sent under its old id is not sent again after upgrading",
+  () =>
+    Effect.gen(function* () {
+      for (const committedTo of [leadThread, "mcp:thread-earlier-lead"]) {
+        const h = yield* connected;
+        h.weave.answer = noteAnswer([note()]);
+        // The installed server claims the note, aims it at the lead and stops before marking it delivered.
+        h.world.failBeforeSend = true;
+        yield* h.service.settleDeliveries;
+        yield* h.stop;
+        yield* h.queuedBeforeUpgrade;
+        // Its send had committed under the id it used before ids named their thread.
+        h.world.sent.push({
+          threadId: committedTo,
+          commandId: "build-send-back:note-1",
+          text: "sent",
+        });
+        const upgraded = yield* h.boot;
+        yield* upgraded.service.settleDeliveries;
+        // Only a send to this same thread counts: one to an earlier lead is not this delivery.
+        assert.deepStrictEqual(
+          h.world.sent.map((sent) => sent.commandId),
+          committedTo === leadThread
+            ? ["build-send-back:note-1"]
+            : ["build-send-back:note-1", `build-send-back:note-1:${leadThread}`],
+        );
+        assert.deepStrictEqual(deliveries(h.weave).at(-1)?.thread, {
+          harness: "t3code",
+          sessionRef: `${environmentId}/${leadThread}`,
+        });
+        yield* upgraded.stop;
+      }
+    }),
+);
+
+it.effect("a Weave never withdraws a note another Weave recorded under the same id", () =>
+  Effect.gen(function* () {
+    for (const [why, answer] of [
+      [
+        "claimed elsewhere",
+        noteAnswer([{ ...note(), claim: { environmentId: "environment-other" } }]),
+      ],
+      [
+        "led elsewhere",
+        noteAnswer([
+          note("note-1", { harness: "t3code", sessionRef: `environment-other/${leadThread}` }),
+        ]),
+      ],
+      ["claim refused", noteAnswer([note()], 200, "refused")],
+    ] as const) {
+      const h = yield* connected;
+      h.weave.answer = noteAnswer([note()]);
+      h.world.failBeforeSend = true;
+      yield* h.service.settleDeliveries;
+      // Another Weave lists a note of its own with the same id.
+      yield* h.connections.connect({ origin: "https://other-weave.example.test", delegation });
+      h.weave.answer = answer;
+      yield* h.service.settleDeliveries;
+      assert.deepStrictEqual(
+        (yield* h.outbox).map((row) => [row.findingId, row.weaveOrigin, row.state]),
+        [["note-1", origin, "pending"]],
+        why,
+      );
+      // Back on the Weave that recorded it, the note is still delivered.
+      yield* h.connections.connect({ origin, delegation });
+      h.weave.answer = noteAnswer([note()]);
+      yield* h.service.settleDeliveries;
+      assert.deepStrictEqual(
+        h.world.sent.map((sent) => sent.threadId),
+        [leadThread],
+        why,
+      );
+    }
+  }),
+);
+
+it.effect("a pass never sends a note an overlapping pass cancelled after it listed the note", () =>
+  Effect.gen(function* () {
+    const h = yield* connected;
+    const reporting = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const withdrawn = yield* Deferred.make<void>();
+    let pass: "first" | "second" = "first";
+    // Whichever note the first pass settles first; the other is still to send.
+    let held: string | undefined;
+    h.weave.answer = (body) =>
+      noteAnswer(pass === "first" ? [note("note-1"), note("note-2")] : [note(held)])(body);
+    h.weave.hold = (body) => {
+      // The first pass is held reporting one note, having listed the other to send next.
+      if (pass === "first" && body.action === "delivery" && held === undefined) {
+        held = String(body.findingId);
+        return Deferred.succeed(reporting, undefined).pipe(Effect.andThen(Deferred.await(release)));
+      }
+      // The second pass claims what Weave still lists only after withdrawing what it no longer does.
+      if (pass === "second" && body.action === "claim")
+        return Deferred.succeed(withdrawn, undefined).pipe(Effect.asVoid);
+      return Effect.void;
+    };
+    const first = yield* Effect.forkChild(h.service.settleDeliveries);
+    yield* Deferred.await(reporting);
+    pass = "second";
+    const second = yield* Effect.forkChild(h.service.settleDeliveries);
+    yield* Deferred.await(withdrawn);
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(first);
+    yield* Fiber.join(second);
+    assert.deepStrictEqual(
+      h.world.sent.map((sent) => sent.commandId),
+      [`build-send-back:${tag}:${held}:${leadThread}`],
+    );
+    assert.deepStrictEqual(
+      (yield* h.outbox).map((row) => row.findingId),
+      [held],
+    );
+  }),
+);
+
+it.effect(
+  "a note retargeted while its earlier send is in flight still reaches its new thread",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* connected;
+      h.world.projects = [project];
+      const sending = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const claimed = yield* Deferred.make<void>();
+      h.world.holdBeforeSend = Deferred.succeed(sending, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+      );
+      h.weave.answer = noteAnswer([note()]);
+      const first = yield* Effect.forkChild(h.service.settleDeliveries);
+      yield* Deferred.await(sending);
+      // "Start a new thread instead": Weave now lists the note with no lead, so it goes to a new thread.
+      h.weave.answer = (body) =>
+        body.action === "delivery"
+          ? { status: 409, json: { status: "refused", code: "note_claimed_elsewhere" } }
+          : noteAnswer([note("note-1", null)])(body);
+      h.weave.hold = (body) =>
+        body.action === "claim"
+          ? Deferred.succeed(claimed, undefined).pipe(Effect.asVoid)
+          : Effect.void;
+      const second = yield* Effect.forkChild(h.service.settleDeliveries);
+      yield* Deferred.await(claimed);
+      // One scheduler turn lets the second pass write the new route if nothing holds it back.
+      yield* TestClock.adjust(0);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(first);
+      yield* Fiber.join(second);
+      assert.deepStrictEqual(
+        (yield* h.outbox).map((row) => [row.lead, row.state, row.destination]),
+        [[null, "delivered", `build-note:${tag}:note-1`]],
+      );
+      assert.deepStrictEqual(
+        h.world.launches.map((launch) => launch.threadId),
+        [ThreadId.make(`build-note:${tag}:note-1`)],
+      );
+    }),
+);
+
+it.effect("only the Weave that recorded a note can confirm the claim that sends it", () =>
+  Effect.gen(function* () {
+    const h = yield* connected;
+    h.weave.answer = noteAnswer([note()]);
+    h.world.failBeforeSend = true;
+    yield* h.service.settleDeliveries;
+    assert.isEmpty(h.world.sent);
+    // Another Weave lists a note with the same id; this environment reconnects to the first mid-claim.
+    yield* h.connections.connect({ origin: "https://other-weave.example.test", delegation });
+    const claiming = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    h.weave.hold = (body) =>
+      body.action === "claim"
+        ? Deferred.succeed(claiming, undefined).pipe(Effect.andThen(Deferred.await(release)))
+        : Effect.void;
+    // Only the other Weave's claim succeeds: the first one cannot confirm its own yet.
+    let claims = 0;
+    h.weave.answer = (body) =>
+      body.action === "claim" && ++claims > 1
+        ? { status: 503, json: { status: "failed" } }
+        : noteAnswer([note()])(body);
+    const pass = yield* Effect.forkChild(h.service.settleDeliveries);
+    yield* Deferred.await(claiming);
+    assert.include(h.weave.calls.at(-1)?.url, "other-weave.example.test");
+    yield* h.connections.connect({ origin, delegation });
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(pass);
+    assert.strictEqual((yield* h.outbox)[0]?.weaveOrigin, origin);
+    assert.isEmpty(h.world.sent, "the Weave that recorded the note did not confirm its claim");
+    // Its own Weave's confirmation sends it.
+    h.weave.answer = noteAnswer([note()]);
+    yield* h.service.settleDeliveries;
+    assert.deepStrictEqual(
+      h.world.sent.map((sent) => sent.threadId),
+      [leadThread],
+    );
+  }),
+);
+
+const cloneOrigin = "https://other-weave.example.test";
+/** The same note id, as Weave and a clone of its database each list it, with each one's own text. */
+const notePair = (
+  id: string,
+  leads: { readonly first: string | null; readonly clone: string | null },
+) => {
+  const leadOf = (thread: string | null) =>
+    thread === null ? null : { harness: "t3code", sessionRef: `${environmentId}/${thread}` };
+  return {
+    first: { ...note(id, leadOf(leads.first)), note: "Text written only on the first Weave" },
+    clone: { ...note(id, leadOf(leads.clone)), note: "Text written only on the clone" },
+  };
+};
+
+it.effect(
+  "a clone listing a pending note's id gets only its own text, and the first keeps its row",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* connected;
+      const cloneThread = "mcp:clone-thread";
+      const { first, clone } = notePair("shared-note", { first: leadThread, clone: cloneThread });
+      h.weave.answer = noteAnswer([first]);
+      h.world.failBeforeSend = true;
+      yield* h.service.settleDeliveries;
+      assert.isEmpty(h.world.sent);
+      yield* h.connections.connect({ origin: cloneOrigin, delegation });
+      h.weave.answer = noteAnswer([clone]);
+      yield* h.service.settleDeliveries;
+      assert.deepStrictEqual(
+        (yield* h.outbox).map((row) => [row.weaveOrigin, row.state]),
+        [
+          [origin, "pending"],
+          [cloneOrigin, "delivered"],
+        ],
+      );
+      assert.deepStrictEqual(
+        h.world.sent.map((sent) => sent.threadId),
+        [cloneThread],
+      );
+      assert.include(h.world.sent[0]?.text, clone.note);
+      assert.notInclude(h.world.sent[0]?.text, first.note);
+      const reported = h.weave.calls.filter((call) => call.body.action === "delivery");
+      assert.deepStrictEqual(
+        reported.map((call) => [new URL(call.url).origin, call.body.thread]),
+        [[cloneOrigin, { harness: "t3code", sessionRef: `${environmentId}/${cloneThread}` }]],
+      );
+      // Back on the first Weave, its own note still reaches its own lead.
+      yield* h.connections.connect({ origin, delegation });
+      h.weave.answer = noteAnswer([first]);
+      yield* h.service.settleDeliveries;
+      assert.deepStrictEqual(
+        h.world.sent.map((sent) => [sent.threadId, sent.text.includes(first.note)]),
+        [
+          [cloneThread, false],
+          [leadThread, true],
+        ],
+      );
+      assert.deepStrictEqual(
+        (yield* h.outbox).map((row) => [row.weaveOrigin, row.state]),
+        [
+          [origin, "delivered"],
+          [cloneOrigin, "delivered"],
+        ],
+      );
+    }),
+);
+
+/** Each of two Weaves lists a note with the same id, sharing a lead or each launching its own thread. */
+const twoWeavesKeepTheirNotesApart = (firstOrigin: string, secondOrigin: string) =>
+  Effect.gen(function* () {
+    const firstTag = ForgeHome.weaveNoteTag(firstOrigin);
+    const secondTag = ForgeHome.weaveNoteTag(secondOrigin);
+    for (const shared of ["fallback", "lead"] as const) {
+      const h = yield* makeHarness;
+      const server = yield* h.boot;
+      yield* server.connections.connect({ origin: firstOrigin, delegation });
+      h.world.projects = [project];
+      const lead = shared === "lead" ? leadThread : null;
+      const { first, clone } = notePair("shared-note", { first: lead, clone: lead });
+      h.weave.answer = noteAnswer([first]);
+      yield* server.service.settleDeliveries;
+      yield* server.connections.connect({ origin: secondOrigin, delegation });
+      h.weave.answer = noteAnswer([clone]);
+      yield* server.service.settleDeliveries;
+      const written =
+        shared === "fallback"
+          ? h.world.launches.map((launch) => ({
+              threadId: String(launch.threadId),
+              text: launch.initialMessage?.text ?? "",
+            }))
+          : h.world.sent;
+      assert.deepStrictEqual(
+        written.map((each) => [
+          each.threadId,
+          each.text.includes(first.note),
+          each.text.includes(clone.note),
+        ]),
+        shared === "fallback"
+          ? [
+              [`build-note:${firstTag}:shared-note`, true, false],
+              [`build-note:${secondTag}:shared-note`, false, true],
+            ]
+          : [
+              [leadThread, true, false],
+              [leadThread, false, true],
+            ],
+        shared,
+      );
+      assert.deepStrictEqual(
+        deliveries(h.weave).map((report) => report.thread),
+        (shared === "fallback"
+          ? [`build-note:${firstTag}:shared-note`, `build-note:${secondTag}:shared-note`]
+          : [leadThread, leadThread]
+        ).map((thread) => ({ harness: "t3code", sessionRef: `${environmentId}/${thread}` })),
+        shared,
+      );
+      yield* server.stop;
+    }
+  });
+
+it.effect("two Weaves' notes with the same id reach their own threads, never each other's", () =>
+  twoWeavesKeepTheirNotesApart(origin, cloneOrigin),
+);
+
+it.effect("local http and https Weaves on one host and port keep their notes apart", () =>
+  twoWeavesKeepTheirNotesApart("http://localhost:3219", "https://localhost:3219"),
+);
+
+it("tags a note's ids with its Weave's whole origin, safe to split on `:` and `/`", () => {
+  assert.deepStrictEqual(
+    ["http://localhost:3219", "https://localhost:3219", "http://[::1]:3219", origin].map(
+      ForgeHome.weaveNoteTag,
+    ),
+    [
+      "http_3a_2f_2flocalhost_3a3219",
+      "https_3a_2f_2flocalhost_3a3219",
+      "http_3a_2f_2f_5b_3a_3a1_5d_3a3219",
+      "https_3a_2f_2fweave.example.test",
+    ],
+  );
+  // The address Weave moved from is the same Weave.
+  assert.strictEqual(
+    ForgeHome.weaveNoteTag("https://hq.yardsmith.co.uk"),
+    ForgeHome.weaveNoteTag(DEFAULT_WEAVE_ORIGIN),
+  );
+  // An escape is never mistaken for the byte it stands in for.
+  assert.notStrictEqual(
+    ForgeHome.weaveNoteTag("https://a_3a.test"),
+    ForgeHome.weaveNoteTag("https://a:.test"),
+  );
+});
+
+it.effect("a note recorded at the address its Weave moved from keeps its one row", () =>
+  Effect.gen(function* () {
+    const movedFrom = "https://hq.yardsmith.co.uk";
+    for (const lead of [leadThread, "mcp:thread-new-lead"]) {
+      const h = yield* makeHarness;
+      const server = yield* h.boot;
+      yield* server.connections.connect({ origin: DEFAULT_WEAVE_ORIGIN, delegation });
+      h.weave.answer = noteAnswer([note()]);
+      h.world.failBeforeSend = true;
+      yield* server.service.settleDeliveries;
+      // The row was queued while Weave still answered at its old address.
+      yield* h.rewrite(
+        (sql) => sql`UPDATE build_send_back_deliveries SET weave_origin = ${movedFrom}`,
+      );
+      h.weave.answer = noteAnswer([
+        note("note-1", { harness: "t3code", sessionRef: `${environmentId}/${lead}` }),
+      ]);
+      yield* server.service.settleDeliveries;
+      assert.deepStrictEqual(
+        (yield* h.outbox).map((row) => [row.weaveOrigin, row.state, row.destination]),
+        // Retargeting rewrites the row at the address Weave answers on now.
+        [[lead === leadThread ? movedFrom : DEFAULT_WEAVE_ORIGIN, "delivered", lead]],
+        lead,
+      );
+      assert.deepStrictEqual(
+        h.world.sent.map((sent) => sent.commandId),
+        [`build-send-back:${ForgeHome.weaveNoteTag(DEFAULT_WEAVE_ORIGIN)}:note-1:${lead}`],
+        lead,
+      );
+      assert.strictEqual(
+        ForgeHome.weaveNoteTag(movedFrom),
+        ForgeHome.weaveNoteTag(DEFAULT_WEAVE_ORIGIN),
+      );
+      yield* server.stop;
+    }
+  }),
+);
+
+it.effect(
+  "a fallback thread an installed server launched before the upgrade is not launched again",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness;
+      h.world.projects = [project];
+      // The installed server queued and aimed the note at its fallback thread, and its launch committed.
+      yield* h.rewrite(
+        (sql) => sql`INSERT INTO build_send_back_deliveries
+        (finding_id, spec_label, note, state, created_at, weave_origin, note_kind, spec_project,
+          spec_number, claimed, delivered_thread_id, legacy_ids)
+        VALUES ('note-1', 'YS-260', 'Use the current route', 'pending', '2026-01-01T00:00:00.000Z',
+          ${origin}, 'send_back', 'pechhe/yardsmith', 4530, 1, 'build-note:note-1', 1)`,
+      );
+      h.world.launches.push({ commandId: CommandId.make("build-note:note-1") } as never);
+      const server = yield* h.boot;
+      yield* server.connections.connect({ origin, delegation });
+      h.weave.answer = noteAnswer([note("note-1", null)]);
+      yield* server.service.settleDeliveries;
+      assert.deepStrictEqual(
+        h.world.launchAttempts.map((launch) => [String(launch.commandId), String(launch.threadId)]),
+        [["build-note:note-1", "build-note:note-1"]],
+      );
+      assert.strictEqual(h.world.launches.length, 1);
+      assert.deepStrictEqual(deliveries(h.weave).at(-1)?.thread, {
+        harness: "t3code",
+        sessionRef: `${environmentId}/build-note:note-1`,
+      });
+    }),
 );

@@ -22,6 +22,7 @@ import {
   type OrchestrationV2ReplacedWorkspaceOutcome,
   type OrchestrationV2WorkspaceReplacement,
   type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadWorkItem,
   type ProviderDriverKind,
   type ProviderInteractionMode,
   ProjectId,
@@ -159,6 +160,7 @@ export interface ThreadLaunchInput {
   readonly delegatedFrom?: OrchestrationV2DelegatedFrom;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
+  readonly workItem?: OrchestrationV2ThreadWorkItem;
   /** A subagent role already placed the model on an account, so routing keeps it there. */
   readonly placedByRole?: boolean;
 }
@@ -2011,6 +2013,7 @@ const make = Effect.gen(function* () {
                     : { importedNativeThread: input.importedNativeThread }),
                   ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
                   ...(input.workflowRun === undefined ? {} : { workflowRun: input.workflowRun }),
+                  ...(input.workItem === undefined ? {} : { workItem: input.workItem }),
                   ...(input.delegatedFrom === undefined
                     ? {}
                     : { delegatedFrom: input.delegatedFrom }),

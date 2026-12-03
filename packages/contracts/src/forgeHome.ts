@@ -12,6 +12,9 @@ export const ForgeHomeNoteKind = Schema.Literals([
   "decision",
   "gate_removal",
   "batch_failure",
+  "arc_review_request",
+  "arc_review_revise",
+  "arc_review_decline",
 ]);
 export type ForgeHomeNoteKind = typeof ForgeHomeNoteKind.Type;
 
@@ -76,6 +79,15 @@ export const ForgeHomeAcceptanceNeed = Schema.Struct({
 });
 export type ForgeHomeAcceptanceNeed = typeof ForgeHomeAcceptanceNeed.Type;
 
+export const ForgeHomeArcReview = Schema.Struct({
+  state: Schema.Literals(["review_ready", "no_reviewer"]),
+  cycle: Schema.Int,
+  revision: Schema.NullOr(Schema.Int),
+  outcome: Schema.NullOr(Schema.Literals(["won", "folded"])),
+  verdict: Schema.NullOr(Schema.String),
+});
+export type ForgeHomeArcReview = typeof ForgeHomeArcReview.Type;
+
 export const ForgeHomeOtherNeed = Schema.Struct({
   ...inboxFields,
   kind: Schema.Literals(["decision", "decision_challenge", "arc_review"]),
@@ -83,6 +95,7 @@ export const ForgeHomeOtherNeed = Schema.Struct({
   url: Schema.String,
   detail: Schema.NullOr(Schema.String),
   readyToClose: Schema.optionalKey(Schema.Boolean),
+  review: Schema.optionalKey(Schema.NullOr(ForgeHomeArcReview)),
 });
 export type ForgeHomeOtherNeed = typeof ForgeHomeOtherNeed.Type;
 

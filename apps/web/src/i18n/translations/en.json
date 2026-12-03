@@ -6516,6 +6516,10 @@
   "0e15c9288f8fb05e": "Accept",
   "5690efdb63b58414": "Answer",
   "2925e84a5cfb3c6b": "Review",
+  "590c6528dadd88d2": "Won",
+  "a06404af5d0ad40e": "Folded",
+  "a52e7d4f1cf63443": "Decide in Weave",
+  "2f005ce70bd0c34a": "Open Arc in Weave",
   "707ea58fd68e264e": "Close",
   "f00d0b2a7b2e209c": "Continue",
   "ed8b81e694e6396b": "Open the challenged Decision",
@@ -6567,6 +6571,15 @@
     " review findings were fixed before landing"
   ],
   "40f24b519feafd78": "There is no judged review to decide on yet. Open it in Weave to accept with readiness open.",
+  "fa930bb650ae069f": "Proposed outcome",
+  "2e3c5817314f1672": [
+    "Rev ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "36ca34b062fba282": "Open in Weave",
   "a2a76d4cc8125ccd": "Forge",
   "14262f952e7d6855": "Open Inbox in Weave ↗",

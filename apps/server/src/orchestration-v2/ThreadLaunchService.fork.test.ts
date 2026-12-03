@@ -422,6 +422,7 @@ function launchInput(input: {
   readonly message?: string;
   readonly workspace?: ThreadLaunch.ThreadLaunchWorkspaceStrategy;
   readonly agentTask?: AgentTaskBinding;
+  readonly workItem?: ThreadLaunch.ThreadLaunchInput["workItem"];
 }) {
   return {
     commandId: CommandId.make(input.command),
@@ -446,6 +447,7 @@ function launchInput(input: {
     createdBy: "user" as const,
     creationSource: "web" as const,
     ...(input.agentTask === undefined ? {} : { agentTask: input.agentTask }),
+    ...(input.workItem === undefined ? {} : { workItem: input.workItem }),
   };
 }
 
@@ -964,5 +966,41 @@ it.effect.each([
         ? ["ack:preparation", "ack:admission", "settle"]
         : ["recover:workspace-preparation-stop-proof-unavailable"],
     );
+  }).pipe(Effect.provide(harness.layer));
+});
+
+it.effect("links a workItem on thread creation without provisioning a forgeItem workspace", () => {
+  const harness = makeHarness({
+    slipjay: true,
+    allocateWorkspace: allocateInTurn("/slipjay/workspaces/arc-normal"),
+  });
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const arcWorkItem = {
+      itemId: "arc-7601",
+      number: 7601,
+      origin: "https://weave.example",
+    };
+    const launched = yield* launches.launch(
+      launchInput({
+        command: "command:launch:work-item-normal",
+        thread: "thread:launch:work-item-normal",
+        message: "Review Arc #7601",
+        workItem: arcWorkItem,
+      }),
+    );
+    yield* waitForThreadProjection(threads, launched.threadId, () =>
+      threads
+        .getThreadProjection(launched.threadId)
+        .pipe(Effect.map(({ thread }) => thread.worktreePath !== null)),
+    );
+    assert.deepEqual(
+      harness.allocateWorkspace.mock.calls.map(([input]) => input.issue),
+      [{ number: 7601, mode: "attach" }],
+    );
+    const { thread } = yield* threads.getThreadProjection(launched.threadId);
+    assert.deepEqual(thread.workItem, arcWorkItem);
+    assert.equal(thread.workspaceIssue, 7601);
   }).pipe(Effect.provide(harness.layer));
 });

@@ -6515,6 +6515,10 @@
   "0e15c9288f8fb05e": "Godkänn",
   "5690efdb63b58414": "Svara",
   "2925e84a5cfb3c6b": "Granska",
+  "590c6528dadd88d2": "Vunnen",
+  "a06404af5d0ad40e": "Nedlagd",
+  "a52e7d4f1cf63443": "Besluta i Weave",
+  "2f005ce70bd0c34a": "Öppna Arc i Weave",
   "707ea58fd68e264e": "Stäng",
   "f00d0b2a7b2e209c": "Fortsätt",
   "ed8b81e694e6396b": "Öppna den ifrågasatta Decision",
@@ -6566,6 +6570,15 @@
     " granskningsfynd åtgärdades före landning"
   ],
   "40f24b519feafd78": "Det finns ingen bedömd granskning att besluta om ännu. Öppna den i Weave för att godkänna med öppen beredskap.",
+  "fa930bb650ae069f": "Föreslaget utfall",
+  "2e3c5817314f1672": [
+    "Rev ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "36ca34b062fba282": "Öppna i Weave",
   "a2a76d4cc8125ccd": "Forge",
   "14262f952e7d6855": "Öppna inkorgen i Weave ↗",

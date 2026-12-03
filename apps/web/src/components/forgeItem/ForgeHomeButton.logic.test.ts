@@ -6,6 +6,7 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  buildArcReviewSummary,
   buildButtonCount,
   buildInboxEntries,
   buildInboxKey,
@@ -150,20 +151,73 @@ describe("the Forge button", () => {
     });
   });
 
-  it("offers Close only for ready-to-close Arc reviews, keeping Continue + Close otherwise", () => {
-    const baseArc = (readyToClose?: boolean): ForgeHomeOtherNeed => ({
+  it("builds actions and review summaries for review-ready, no-reviewer, ready-to-close, and date-due Arc entries", () => {
+    const baseArc = (over: Partial<ForgeHomeOtherNeed> = {}): ForgeHomeOtherNeed => ({
       kind: "arc_review",
       group: "review",
-      reasonLabel: readyToClose ? "Ready to close" : "Review",
+      reasonLabel: over.readyToClose ? "Ready to close" : "Review",
       reasonDetail: "detail",
       since: null,
       spec: { id: "arc-1", number: 10, title: "Arc", status: "open" },
       url: "https://weave.example/forge/10",
       detail: "detail",
-      ...(readyToClose !== undefined ? { readyToClose } : {}),
+      ...over,
     });
-    expect(buildOtherNeedActions(baseArc(true))).toEqual([{ label: "Close", act: "close" }]);
-    expect(buildOtherNeedActions(baseArc(false))).toEqual([
+    const reviewReadyWon = baseArc({
+      reasonLabel: "Review ready",
+      readyToClose: true,
+      review: {
+        state: "review_ready",
+        cycle: 1,
+        revision: 2,
+        outcome: "won",
+        verdict: "All specs landed cleanly.",
+      },
+    });
+    const reviewReadyFolded = baseArc({
+      reasonLabel: "Review ready",
+      readyToClose: true,
+      review: {
+        state: "review_ready",
+        cycle: 2,
+        revision: 1,
+        outcome: "folded",
+        verdict: "Superseded before final spec.",
+      },
+    });
+    const noReviewer = baseArc({
+      reasonLabel: "No reviewer reached",
+      readyToClose: true,
+      review: {
+        state: "no_reviewer",
+        cycle: 1,
+        revision: null,
+        outcome: null,
+        verdict: null,
+      },
+    });
+
+    expect(buildOtherNeedActions(reviewReadyWon)).toEqual([
+      { label: "Decide in Weave", act: null },
+    ]);
+    expect(buildArcReviewSummary(reviewReadyWon)).toEqual({
+      outcome: "won",
+      outcomeLabel: "Won",
+      verdict: "All specs landed cleanly.",
+      revision: 2,
+    });
+    expect(buildArcReviewSummary(reviewReadyFolded)).toEqual({
+      outcome: "folded",
+      outcomeLabel: "Folded",
+      verdict: "Superseded before final spec.",
+      revision: 1,
+    });
+    expect(buildOtherNeedActions(noReviewer)).toEqual([{ label: "Open Arc in Weave", act: null }]);
+    expect(buildArcReviewSummary(noReviewer)).toBeNull();
+    expect(buildOtherNeedActions(baseArc({ readyToClose: true }))).toEqual([
+      { label: "Close", act: "close" },
+    ]);
+    expect(buildOtherNeedActions(baseArc({ readyToClose: false, review: null }))).toEqual([
       { label: "Continue", act: "continue" },
       { label: "Close", act: "close" },
     ]);

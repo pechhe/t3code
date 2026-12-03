@@ -36,6 +36,7 @@ import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { ForgeItemLabel } from "./ForgeItemLabel";
 import { ForgeStageGlyph } from "./ForgeStageGlyph";
 import {
+  buildArcReviewSummary,
   buildButtonCount,
   buildInboxEntries,
   forgeInboxGroupOf,
@@ -339,21 +340,52 @@ function AcceptanceView({
 function OtherView({ need }: { need: ForgeHomeOtherNeed }) {
   const resolveMessage = useMessages();
   const actions = buildOtherNeedActions(need, resolveMessage);
+  const reviewSummary = buildArcReviewSummary(need, resolveMessage);
   return (
-    <div className="flex flex-wrap gap-2">
-      {actions.map(({ label, act }, index) => (
-        <Button
-          key={label}
-          size="xs"
-          variant={index === 0 ? "default" : "outline"}
-          render={
-            <a href={act ? `${need.url}?act=${act}` : need.url} target="_blank" rel="noreferrer" />
-          }
-        >
-          {label}
-          <ExternalLinkIcon className="size-3" />
-        </Button>
-      ))}
+    <div className="flex flex-col gap-4">
+      {reviewSummary === null ? null : (
+        <div className="flex flex-col gap-2 rounded-lg border bg-muted/32 px-3 py-2.5">
+          <div className="flex items-center gap-2 text-xs">
+            <span className="text-muted-foreground">
+              <T>Proposed outcome</T>
+            </span>
+            {reviewSummary.outcomeLabel === null ? null : (
+              <Badge size="sm" variant={reviewSummary.outcome === "won" ? "success" : "warning"}>
+                {reviewSummary.outcomeLabel}
+              </Badge>
+            )}
+            {reviewSummary.revision === null ? null : (
+              <span className="ms-auto text-2xs text-muted-foreground tabular-nums">
+                <T>
+                  Rev <Var>{reviewSummary.revision}</Var>
+                </T>
+              </span>
+            )}
+          </div>
+          {reviewSummary.verdict ? (
+            <p className="m-0 text-sm leading-relaxed text-foreground">{reviewSummary.verdict}</p>
+          ) : null}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {actions.map(({ label, act }, index) => (
+          <Button
+            key={label}
+            size="xs"
+            variant={index === 0 ? "default" : "outline"}
+            render={
+              <a
+                href={act ? `${need.url}?act=${act}` : need.url}
+                target="_blank"
+                rel="noreferrer"
+              />
+            }
+          >
+            {label}
+            <ExternalLinkIcon className="size-3" />
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -393,7 +425,11 @@ function InboxPane({
             <TooltipPopup side="top">{need.spec.title}</TooltipPopup>
           </Tooltip>
         </h2>
-        <p className="m-0 text-xs text-muted-foreground">{need.reasonDetail}</p>
+        {need.kind === "arc_review" &&
+        need.review?.state === "review_ready" &&
+        need.reasonDetail === need.review.verdict ? null : (
+          <p className="m-0 text-xs text-muted-foreground">{need.reasonDetail}</p>
+        )}
       </header>
       {need.kind === "acceptance" ? (
         <AcceptanceView

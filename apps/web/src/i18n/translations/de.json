@@ -6515,6 +6515,10 @@
   "0e15c9288f8fb05e": "Annehmen",
   "5690efdb63b58414": "Beantworten",
   "2925e84a5cfb3c6b": "Prüfen",
+  "590c6528dadd88d2": "Gewonnen",
+  "a06404af5d0ad40e": "Verworfen",
+  "a52e7d4f1cf63443": "In Weave entscheiden",
+  "2f005ce70bd0c34a": "Arc in Weave öffnen",
   "707ea58fd68e264e": "Schließen",
   "f00d0b2a7b2e209c": "Fortsetzen",
   "ed8b81e694e6396b": "Angefochtene Decision öffnen",
@@ -6566,6 +6570,15 @@
     " Review-Befunde wurden vor dem Landen behoben"
   ],
   "40f24b519feafd78": "Es gibt noch kein bewertetes Review für eine Entscheidung. Öffne es in Weave, um es mit offener Bereitschaft anzunehmen.",
+  "fa930bb650ae069f": "Vorgeschlagenes Ergebnis",
+  "2e3c5817314f1672": [
+    "Rev. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
   "36ca34b062fba282": "In Weave öffnen",
   "a2a76d4cc8125ccd": "Forge",
   "14262f952e7d6855": "Posteingang in Weave öffnen ↗",

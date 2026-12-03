@@ -76,11 +76,42 @@ export const buildInboxEntries = (home: ForgeHome | null): readonly ForgeHomeNee
  * The selected entry: the one chosen, else the entry now at its place (after a decision the next
  * one, or the last when it was last), else the first.
  */
+export interface ForgeArcReviewSummary {
+  readonly outcome: "won" | "folded" | null;
+  readonly outcomeLabel: string | null;
+  readonly verdict: string | null;
+  readonly revision: number | null;
+}
+
+export const buildArcReviewSummary = (
+  need: ForgeHomeOtherNeed,
+  resolve: MessageResolver = m,
+): ForgeArcReviewSummary | null => {
+  if (need.kind !== "arc_review" || need.review?.state !== "review_ready") return null;
+  return {
+    outcome: need.review.outcome,
+    outcomeLabel:
+      need.review.outcome === "won"
+        ? resolve(msg("Won", { $context: "Arc review outcome" }))
+        : need.review.outcome === "folded"
+          ? resolve(msg("Folded", { $context: "Arc review outcome" }))
+          : null,
+    verdict: need.review.verdict,
+    revision: need.review.revision,
+  };
+};
+
 export const buildOtherNeedActions = (
   need: ForgeHomeOtherNeed,
   resolve: MessageResolver = m,
 ): ReadonlyArray<{ readonly label: string; readonly act: string | null }> => {
   if (need.kind === "arc_review") {
+    if (need.review?.state === "review_ready") {
+      return [{ label: resolve(msg("Decide in Weave")), act: null }];
+    }
+    if (need.review?.state === "no_reviewer") {
+      return [{ label: resolve(msg("Open Arc in Weave")), act: null }];
+    }
     return need.readyToClose
       ? [{ label: resolve(msg("Close", { $context: "verb, closes an Arc" })), act: "close" }]
       : [

@@ -5,6 +5,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
  * ids let retries recover a send or launch whose delivery report did not reach Weave.
  */
 import {
+  ForgeHomeArcReview,
   ForgeHomeError,
   ForgeHomeInboxGroup,
   ForgeHomeLandingStage,
@@ -22,7 +23,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { forgeItemUrl } from "@t3tools/shared/forgeLinks";
 import { weaveRepositoryKeyOf } from "@t3tools/shared/projectIdentity";
-import { sameWeaveAddress } from "@t3tools/shared/weaveOrigins";
+import { currentWeaveOrigin, sameWeaveAddress } from "@t3tools/shared/weaveOrigins";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -128,6 +129,7 @@ const WeaveArcNeed = Schema.Struct({
   arc: WeaveItem,
   since: Schema.optional(Schema.NullOr(Schema.String)),
   readyToClose: Schema.optional(Schema.Boolean),
+  review: Schema.optional(Schema.NullOr(ForgeHomeArcReview)),
 });
 const WeaveHome = Schema.Struct({
   needsYou: Schema.Array(Schema.Unknown),
@@ -179,9 +181,13 @@ const inboxOf = (
   group: ForgeHomeNeed["group"],
   detail: string | null = null,
   since: string | null = null,
+  fallbackLabel?: string,
 ) => ({
   group: inbox?.group ?? group,
-  reasonLabel: inbox?.label ?? { accept: "Accept", answer: "Answer", review: "Review" }[group],
+  reasonLabel:
+    inbox?.label ??
+    fallbackLabel ??
+    { accept: "Accept", answer: "Answer", review: "Review" }[group],
   reasonDetail: inbox?.detail ?? detail ?? "",
   since: inbox === undefined ? since : inbox.since,
 });
@@ -225,6 +231,8 @@ interface CachedHome extends Cadence {
 interface DeliveryRow {
   readonly findingId: string;
   readonly specLabel: string;
+  readonly itemId: string | null;
+  readonly itemTitle: string | null;
   readonly note: string;
   readonly leadHarness: string | null;
   readonly leadSessionRef: string | null;
@@ -240,7 +248,40 @@ interface DeliveryRow {
   readonly specNumber: number | null;
   readonly claimed: number;
   readonly deliveredThreadId: string | null;
+  /** Which version of the row a pass read; every write it makes is conditional on it. */
+  readonly revision: number;
+  /** Queued before notes were keyed by Weave: it keeps the thread and message ids it used then. */
+  readonly legacyIds: number;
 }
+
+/** A note is one Weave's: another Weave, say a clone, can list the same id with its own lead and text. */
+interface NoteKey {
+  readonly weaveOrigin: string;
+  readonly findingId: string;
+}
+
+/** The notes one Weave confirmed this environment holds, by that Weave's address. */
+interface ConfirmedClaims {
+  readonly origin: string;
+  readonly ids: ReadonlySet<string>;
+}
+
+const isArcNoteKind = (kind: ForgeHomeNoteKind) =>
+  kind === "arc_review_request" || kind === "arc_review_revise" || kind === "arc_review_decline";
+
+const WeaveNoteItem = Schema.Struct({
+  id: Schema.String,
+  number: Schema.Int,
+  ref: Schema.optional(Schema.NullOr(Schema.String)),
+  title: Schema.String,
+  project: Schema.NullOr(Schema.String),
+});
+
+const WeaveNoteArc = Schema.Struct({
+  ...WeaveNoteItem.fields,
+  cycle: Schema.Int,
+  reviewRevision: Schema.NullOr(Schema.Int),
+});
 
 const WeaveNote = Schema.Struct({
   id: Schema.String,
@@ -255,13 +296,8 @@ const WeaveNote = Schema.Struct({
       }),
     ),
   ),
-  spec: Schema.Struct({
-    id: Schema.String,
-    number: Schema.Int,
-    ref: Schema.optional(Schema.NullOr(Schema.String)),
-    title: Schema.String,
-    project: Schema.NullOr(Schema.String),
-  }),
+  spec: Schema.NullOr(WeaveNoteItem),
+  arc: Schema.optional(Schema.NullOr(WeaveNoteArc)),
   leadThread: Schema.NullOr(Schema.Struct({ harness: Schema.String, sessionRef: Schema.String })),
   claim: Schema.NullOr(Schema.Struct({ environmentId: Schema.String })),
 });
@@ -272,16 +308,53 @@ const decodeNoteList = Schema.decodeUnknownOption(
   ]),
 );
 const decodeNote = Schema.decodeUnknownOption(WeaveNote);
-/** Each note decodes on its own, so one of a kind this build does not know is skipped, never the rest. */
+const decodeNoteId = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }));
+/**
+ * Each note decodes on its own, so one of a kind this build does not know is skipped, never the rest.
+ * `listed` holds every listed id, read or not: a note missing from it is no longer pending in Weave.
+ */
 const decodeNotes = (value: unknown) =>
   decodeNoteList(value).pipe(
-    Option.map((list) =>
-      ("notes" in list ? list.notes : list).flatMap((raw) => {
+    Option.map((list) => {
+      const raws = "notes" in list ? list.notes : list;
+      const notes = raws.flatMap((raw) => {
         const note = decodeNote(raw);
-        return Option.isSome(note) ? [note.value] : [];
-      }),
-    ),
+        if (Option.isNone(note)) return [];
+        const hasSubject = isArcNoteKind(note.value.kind)
+          ? note.value.arc != null && note.value.spec === null
+          : note.value.spec !== null && note.value.arc == null;
+        return hasSubject ? [note.value] : [];
+      });
+      const listed = new Set(
+        raws.flatMap((raw) => Option.toArray(Option.map(decodeNoteId(raw), (found) => found.id))),
+      );
+      return { notes, listed };
+    }),
   );
+
+/**
+ * Tags a note's thread-side ids with its Weave's whole origin, so http and https on one host stay
+ * apart and an address that Weave moved from tags the same. Bytes other than letters, digits, `.`
+ * and `-` become `_` and two hex digits: the tag never holds the `:` or `/` that ids are split on.
+ */
+export const weaveNoteTag = (origin: string) =>
+  Array.from(new TextEncoder().encode(currentWeaveOrigin(origin)), (byte) => {
+    const char = String.fromCharCode(byte);
+    return /[A-Za-z0-9.-]/.test(char) ? char : `_${byte.toString(16).padStart(2, "0")}`;
+  }).join("");
+
+/**
+ * The note's own fallback thread, and one send id per target thread: a send to a new target never
+ * replays, or moves, another's, and two Weaves' notes with the same id never replay each other's.
+ */
+const noteIdsOf = (row: Pick<DeliveryRow, "findingId" | "weaveOrigin" | "legacyIds">) => {
+  const key =
+    row.legacyIds !== 0 ? row.findingId : `${weaveNoteTag(row.weaveOrigin)}:${row.findingId}`;
+  return {
+    fallbackThread: `build-note:${key}`,
+    send: (threadId: string) => `build-send-back:${key}:${threadId}`,
+  };
+};
 
 /**
  * The T3 thread a Forge lead session names: harness `t3code` or `t3`, with a bare thread
@@ -306,6 +379,30 @@ const sendBackMessageText = (input: { readonly specLabel: string; readonly note:
     "",
     `This is a blocking finding on ${input.specLabel}: fix what it says and land the change, then it can be judged again.`,
   ].join("\n");
+
+const claimedNoteMessageText = (row: DeliveryRow) => {
+  const arcTarget = row.itemTitle ? `${row.specLabel} ${row.itemTitle}` : row.specLabel;
+  switch (row.noteKind) {
+    case "batch_failure":
+      return `A promotion batch check failed on ${row.specLabel}'s landing: ${row.note}`;
+    case "answer":
+      return `Your owner answered your hold on ${row.specLabel}: ${row.note}`;
+    case "gate_removal":
+      return `${row.specLabel} was accepted. ${row.note}`;
+    case "decision":
+      return `Your owner sent back ${row.decisionLabel ? `Decision ${row.decisionLabel}, which` : "a Decision that"} ${row.specLabel} proposed, to revise or drop: ${row.note}`;
+    case "arc_review_request":
+      return row.note
+        ? `Please review Arc ${arcTarget} and submit your review with \`submit_arc_review\`.\n\n${row.note}`
+        : `Please review Arc ${arcTarget} and submit your review with \`submit_arc_review\`.`;
+    case "arc_review_revise":
+      return `Your owner asked for changes to the Arc review on ${arcTarget}: ${row.note}`;
+    case "arc_review_decline":
+      return `Your owner declined the Arc review on ${arcTarget} and kept the Arc open: ${row.note}`;
+    case "send_back":
+      return `Your owner sent ${row.specLabel} back: ${row.note}`;
+  }
+};
 
 const notConnected = new ForgeHomeError({
   reason: "not_connected",
@@ -456,20 +553,35 @@ const make = Effect.gen(function* () {
       if (Option.isSome(decision)) return decisionNeed(decision.value.decision, decision.value);
       const arc = decodeArcNeed(raw);
       if (Option.isSome(arc)) {
-        const readyToClose = arc.value.readyToClose ?? false;
-        const detail = readyToClose
-          ? (arc.value.inbox?.detail ??
-            "No Specs left to build or accept: close it or add a follow-on Spec")
-          : "Review date reached: continue or close";
+        const review = arc.value.review ?? null;
+        const readyToClose = (arc.value.readyToClose ?? false) || review !== null;
+        const detail =
+          review?.state === "review_ready"
+            ? (arc.value.inbox?.detail ??
+              review.verdict ??
+              "No Specs left to build or accept: close it or add a follow-on Spec")
+            : review?.state === "no_reviewer"
+              ? (arc.value.inbox?.detail ?? "No reviewer reached: open in Weave to close manually")
+              : readyToClose
+                ? (arc.value.inbox?.detail ??
+                  "No Specs left to build or accept: close it or add a follow-on Spec")
+                : "Review date reached: continue or close";
+        const fallbackLabel =
+          review?.state === "review_ready"
+            ? "Review ready"
+            : review?.state === "no_reviewer"
+              ? "No reviewer reached"
+              : undefined;
         return [
           {
-            ...inboxOf(arc.value.inbox, "review", detail, arc.value.since ?? null),
+            ...inboxOf(arc.value.inbox, "review", detail, arc.value.since ?? null, fallbackLabel),
             kind: arc.value.kind,
             spec: itemOf(arc.value.arc),
             // Each action adds its own `?act=`.
             url: forgeItemUrl(origin, arc.value.arc.number),
             detail,
             ...(readyToClose ? { readyToClose: true } : {}),
+            ...(review === null ? {} : { review }),
           },
         ];
       }
@@ -598,19 +710,49 @@ const make = Effect.gen(function* () {
     cached = undefined;
   });
 
-  const unreportedDeliveries = sql<DeliveryRow>`
-      SELECT finding_id AS "findingId", spec_label AS "specLabel", note,
+  // Notes queued in one pass can share a time: they go in the order Weave listed them.
+  const unreportedDeliveries = sql<NoteKey>`
+      SELECT weave_origin AS "weaveOrigin", finding_id AS "findingId" FROM build_send_back_deliveries
+      WHERE reported_at IS NULL
+      ORDER BY created_at, rowid
+    `;
+
+  /** The row this Weave holds for the note, recorded at any of its addresses. */
+  const deliveryRow = (key: NoteKey) =>
+    sql<DeliveryRow>`
+      SELECT finding_id AS "findingId", spec_label AS "specLabel",
+        item_id AS "itemId", item_title AS "itemTitle", note,
         lead_harness AS "leadHarness", lead_session_ref AS "leadSessionRef", state, detail,
         reported_at AS "reportedAt", weave_origin AS "weaveOrigin", note_kind AS "noteKind",
         decision_label AS "decisionLabel",
         spec_project AS "specProject", spec_number AS "specNumber", claimed,
-        delivered_thread_id AS "deliveredThreadId"
+        delivered_thread_id AS "deliveredThreadId", revision, legacy_ids AS "legacyIds"
       FROM build_send_back_deliveries
-      WHERE reported_at IS NULL
-      ORDER BY created_at
-    `;
+      WHERE finding_id = ${key.findingId}
+    `.pipe(
+      Effect.map((rows) => rows.find((row) => sameWeaveAddress(row.weaveOrigin, key.weaveOrigin))),
+    );
 
-  /** The thread a lead's session names, or why there is none this environment can write to. */
+  /**
+   * Every read-then-write of a note's outbox row (enqueue or retarget, send, report, cancel) runs
+   * under its lock, so a retarget never lands between a pass reading a row and stamping it.
+   */
+  const withNote = <A, E, R>(key: NoteKey, effect: Effect.Effect<A, E, R>) =>
+    lock.withLock(`delivery:${currentWeaveOrigin(key.weaveOrigin)}:${key.findingId}`, effect);
+
+  /** Points the row at the thread it is sent to; false when it is no longer the version read. */
+  const aim = (row: DeliveryRow, threadId: string) =>
+    sql<{
+      findingId: string;
+    }>`UPDATE build_send_back_deliveries SET delivered_thread_id = ${threadId}
+      WHERE weave_origin = ${row.weaveOrigin} AND finding_id = ${row.findingId}
+        AND revision = ${row.revision}
+      RETURNING finding_id AS "findingId"`.pipe(Effect.map((rows) => rows.length > 0));
+
+  /**
+   * The thread a lead's session names, or why there is none this environment can write to; null,
+   * sending nothing, when the row is no longer the revision read.
+   */
   const deliver = Effect.fn("ForgeHome.deliver")(function* (row: DeliveryRow) {
     const undeliverable = (detail: string) =>
       Effect.succeed({ state: "undeliverable" as const, detail });
@@ -624,7 +766,8 @@ const make = Effect.gen(function* () {
       return yield* undeliverable("The lead is not a T3 thread.");
     if (lead !== null && lead.environmentId !== null && lead.environmentId !== environmentId)
       return yield* undeliverable("The lead thread is in another T3 environment.");
-    const fallbackId = `build-note:${row.findingId}`;
+    const ids = noteIdsOf(row);
+    const fallbackId = ids.fallbackThread;
     const target = row.deliveredThreadId ?? lead?.threadId;
     const shell =
       target === undefined ? null : yield* threads.getThreadShell(ThreadId.make(target));
@@ -632,18 +775,7 @@ const make = Effect.gen(function* () {
       return yield* undeliverable("The lead thread no longer exists.");
     if (row.claimed === 0 && shell?.archivedAt !== null)
       return yield* undeliverable("The lead thread is archived.");
-    const text =
-      row.claimed === 0
-        ? sendBackMessageText(row)
-        : row.noteKind === "batch_failure"
-          ? `A promotion batch check failed on ${row.specLabel}'s landing: ${row.note}`
-          : row.noteKind === "answer"
-            ? `Your owner answered your hold on ${row.specLabel}: ${row.note}`
-            : row.noteKind === "gate_removal"
-              ? `${row.specLabel} was accepted. ${row.note}`
-              : row.noteKind === "decision"
-                ? `Your owner sent back ${row.decisionLabel ? `Decision ${row.decisionLabel}, which` : "a Decision that"} ${row.specLabel} proposed, to revise or drop: ${row.note}`
-                : `Your owner sent ${row.specLabel} back: ${row.note}`;
+    const text = row.claimed === 0 ? sendBackMessageText(row) : claimedNoteMessageText(row);
     if (
       row.claimed !== 0 &&
       (target === fallbackId ||
@@ -651,6 +783,7 @@ const make = Effect.gen(function* () {
         shell.deletedAt !== null ||
         shell.archivedAt !== null)
     ) {
+      const isArc = isArcNoteKind(row.noteKind);
       const snapshot = yield* projects.snapshot;
       const project = snapshot.projects.find(
         (p) =>
@@ -660,32 +793,50 @@ const make = Effect.gen(function* () {
       );
       if (project === undefined)
         return yield* undeliverable(
-          `No registered T3 project matches ${row.specProject ?? "this Spec's repository"}.`,
+          `No registered T3 project matches ${row.specProject ?? (isArc ? "this Arc's repository" : "this Spec's repository")}.`,
         );
+      // Retrying cannot change these, so each reports undeliverable: Forge shows the item stranded.
       if (row.specNumber === null)
-        return yield* new ForgeHomeError({
-          reason: "launch_failed",
-          message: "The note has no Forge item number.",
-        });
-      if (project.defaultModelSelection === null)
-        return yield* new ForgeHomeError({
-          reason: "launch_failed",
-          message: "The matching project has no default model.",
-        });
-      yield* sql`UPDATE build_send_back_deliveries SET delivered_thread_id = ${fallbackId} WHERE finding_id = ${row.findingId}`;
+        return yield* undeliverable("The note has no Forge item number.");
+      const resolvedSettings = resolveProjectSettings(
+        yield* settings.getSettings,
+        project.id,
+        project,
+      ).settings;
+      const modelSelection = isArc
+        ? (resolvedSettings.defaultModelSelection ?? project.defaultModelSelection)
+        : project.defaultModelSelection;
+      if (modelSelection === null)
+        return yield* undeliverable(
+          `The matching T3 project ${project.title} has no default model to start a thread with.`,
+        );
+      if (isArc && row.itemId === null)
+        return yield* undeliverable("The Arc note has no Forge item id.");
+      if (!(yield* aim(row, fallbackId))) return null;
       yield* ThreadMessageIntake.launchThread({
         commandId: CommandId.make(fallbackId),
         threadId: ThreadId.make(fallbackId),
         projectId: project.id,
-        title: row.specLabel,
-        modelSelection: project.defaultModelSelection,
+        title: isArc && row.itemTitle ? `${row.specLabel}: ${row.itemTitle}` : row.specLabel,
+        modelSelection,
         // The project's own default, as any new thread there gets: Forge never asks to babysit it.
-        runtimeMode: resolveProjectSettings(yield* settings.getSettings, project.id, project)
-          .settings.defaultRuntimeMode,
+        runtimeMode: resolvedSettings.defaultRuntimeMode,
         interactionMode: "default",
-        workspaceStrategy: { type: "worktree", baseRef: "HEAD", forgeItem: row.specNumber },
+        workspaceStrategy: isArc
+          ? { type: "root" }
+          : { type: "worktree", baseRef: "HEAD", forgeItem: row.specNumber },
+        ...(isArc ? { rootIsDefault: true } : {}),
+        ...(isArc && row.itemId !== null
+          ? {
+              workItem: {
+                itemId: row.itemId,
+                number: row.specNumber,
+                origin: row.weaveOrigin,
+              },
+            }
+          : {}),
         initialMessage: {
-          messageId: MessageId.make(`build-send-back:${row.findingId}`),
+          messageId: MessageId.make(ids.send(fallbackId)),
           text,
           attachments: [],
         },
@@ -700,9 +851,15 @@ const make = Effect.gen(function* () {
     if (shell === null || target === undefined)
       return yield* undeliverable("The lead thread no longer exists.");
     const threadId = ThreadId.make(target);
-    yield* sql`UPDATE build_send_back_deliveries SET delivered_thread_id = ${threadId} WHERE finding_id = ${row.findingId}`;
-    const id = `build-send-back:${row.findingId}`;
-    // The command id is the finding's, so sending again after a crash replays the first send.
+    if (!(yield* aim(row, threadId))) return null;
+    // Before per-target ids, a send used the note's id alone: its receipt on this thread means sent.
+    if (row.legacyIds !== 0) {
+      const legacy = yield* threads.getReceipt(CommandId.make(`build-send-back:${row.findingId}`));
+      if (Option.exists(legacy, (r) => r.threadId === threadId && r.status === "accepted"))
+        return { state: "delivered" as const, detail: null };
+    }
+    const id = ids.send(threadId);
+    // Sending to the same thread again after a crash replays the first send.
     yield* threads
       .sendToThread({
         projectId: shell.projectId,
@@ -720,11 +877,26 @@ const make = Effect.gen(function* () {
     return { state: "delivered" as const, detail: null };
   });
 
-  /** Takes a row as far as it goes; true when Weave has accepted its report. */
-  const settle = (row: DeliveryRow) =>
-    lock.withLock(
-      `delivery:${row.findingId}`,
+  /**
+   * Takes a row as far as it goes; true when Weave has accepted its report or it is gone. Read under
+   * its lock, as an overlapping pass may have delivered, retargeted or cancelled it since this pass
+   * listed it. Each write is conditional on the revision read: a row that moved on waits for the next pass.
+   */
+  const settle = (key: NoteKey, confirmed: ConfirmedClaims | null) =>
+    withNote(
+      key,
       Effect.gen(function* () {
+        const row = yield* deliveryRow(key);
+        if (row === undefined || row.reportedAt !== null) return true;
+        // A claimed note is sent only while the Weave that recorded it confirms this environment holds it.
+        if (
+          row.claimed !== 0 &&
+          row.state === "pending" &&
+          (confirmed === null ||
+            !sameWeaveAddress(confirmed.origin, row.weaveOrigin) ||
+            !confirmed.ids.has(row.findingId))
+        )
+          return false;
         const connected = yield* weave.read.pipe(Effect.orElseSucceed(() => null));
         // A finding recorded at an address Weave has moved on from is this Weave's to settle.
         if (connected === null || !sameWeaveAddress(row.weaveOrigin, connected.origin))
@@ -740,14 +912,14 @@ const make = Effect.gen(function* () {
                       state: "undeliverable" as const,
                       detail: "The lead thread is archived or gone.",
                     })
-                  : deliver({ ...row, deliveredThreadId: `build-note:${row.findingId}` }),
+                  : deliver({ ...row, deliveredThreadId: noteIdsOf(row).fallbackThread }),
               ThreadManagementThreadNotFoundError: () =>
                 row.claimed === 0
                   ? Effect.succeed({
                       state: "undeliverable" as const,
                       detail: "The lead thread is archived or gone.",
                     })
-                  : deliver({ ...row, deliveredThreadId: `build-note:${row.findingId}` }),
+                  : deliver({ ...row, deliveredThreadId: noteIdsOf(row).fallbackThread }),
               // Retrying cannot give the project a slipjay.json.
               ThreadLaunchForgeItemError: (error) =>
                 Effect.succeed({ state: "undeliverable" as const, detail: error.message }),
@@ -755,17 +927,23 @@ const make = Effect.gen(function* () {
             Effect.option,
           );
           // A failure to write the thread stays pending: the next pass sends under the same id.
-          if (Option.isNone(outcome)) return false;
+          if (Option.isNone(outcome) || outcome.value === null) return false;
           state = outcome.value.state;
           detail = outcome.value.detail;
-          yield* sql`UPDATE build_send_back_deliveries SET state = ${state}, detail = ${detail}
-            WHERE finding_id = ${row.findingId}`;
+          const stamped = yield* sql<{ findingId: string }>`UPDATE build_send_back_deliveries
+            SET state = ${state}, detail = ${detail}
+            WHERE weave_origin = ${row.weaveOrigin} AND finding_id = ${row.findingId}
+            AND revision = ${row.revision}
+            RETURNING finding_id AS "findingId"`;
+          if (stamped.length === 0) return false;
         }
-        if (row.reportedAt !== null) return true;
         // Reported only to the Weave that recorded it; after reconnecting elsewhere it waits for that one.
         const [destination] = yield* sql<{
           threadId: string | null;
-        }>`SELECT delivered_thread_id AS "threadId" FROM build_send_back_deliveries WHERE finding_id = ${row.findingId}`;
+        }>`SELECT delivered_thread_id AS "threadId" FROM build_send_back_deliveries
+          WHERE weave_origin = ${row.weaveOrigin} AND finding_id = ${row.findingId}
+            AND revision = ${row.revision}`;
+        if (destination === undefined) return false;
         const response = yield* post(
           {
             action: "delivery",
@@ -803,18 +981,39 @@ const make = Effect.gen(function* () {
             ));
         if (!accepted) return false;
         const at = yield* isoNow;
-        yield* sql`UPDATE build_send_back_deliveries SET reported_at = ${at}
-          WHERE finding_id = ${row.findingId}`;
-        return true;
+        const reported = yield* sql<{ findingId: string }>`UPDATE build_send_back_deliveries
+          SET reported_at = ${at}
+          WHERE weave_origin = ${row.weaveOrigin} AND finding_id = ${row.findingId}
+            AND revision = ${row.revision}
+          RETURNING finding_id AS "findingId"`;
+        return reported.length > 0;
       }),
     );
 
+  /** A claimed note this environment no longer holds is never sent from here, even after a restart. */
+  const cancelClaimed = (findingId: string, origin: string) =>
+    withNote(
+      { weaveOrigin: origin, findingId },
+      Effect.gen(function* () {
+        const rows = yield* sql<{ weaveOrigin: string }>`
+          SELECT weave_origin AS "weaveOrigin" FROM build_send_back_deliveries
+          WHERE finding_id = ${findingId} AND claimed = 1 AND state = 'pending' AND reported_at IS NULL`;
+        // Only the Weave that recorded the note can withdraw it.
+        const row = rows.find((found) => sameWeaveAddress(found.weaveOrigin, origin));
+        if (row === undefined) return;
+        yield* sql`DELETE FROM build_send_back_deliveries
+          WHERE finding_id = ${findingId} AND weave_origin = ${row.weaveOrigin}
+            AND claimed = 1 AND state = 'pending' AND reported_at IS NULL`;
+      }),
+    );
+
+  /** Claims what is this environment's; the claims the connected Weave confirmed this pass, or null unread. */
   const collectNotes = Effect.fn("ForgeHome.collectNotes")(
     function* () {
       const connected = yield* weave.read.pipe(Effect.orElseSucceed(() => null));
-      if (connected === null) return;
+      if (connected === null) return null;
       const supported = yield* probe();
-      if (!supported.notes) return;
+      if (!supported.notes) return null;
       const response = yield* post({ action: "notes", undelivered: true }, connected.origin);
       const decoded = response.outcome.pipe(
         Option.filter((o) => response.status === 200 && o.status === "succeeded"),
@@ -825,25 +1024,47 @@ const make = Effect.gen(function* () {
           reason: "launch_failed",
           message: "Weave could not read undelivered notes.",
         });
-      for (const note of decoded.value) {
-        if (note.claim !== null && note.claim.environmentId !== environmentId) continue;
+      const ids = new Set<string>();
+      const { notes, listed } = decoded.value;
+      // Delivered elsewhere or withdrawn since this environment claimed it.
+      const unlisted = yield* sql<NoteKey>`
+        SELECT weave_origin AS "weaveOrigin", finding_id AS "findingId" FROM build_send_back_deliveries
+        WHERE claimed = 1 AND state = 'pending' AND reported_at IS NULL`;
+      for (const row of unlisted)
+        if (sameWeaveAddress(row.weaveOrigin, response.origin) && !listed.has(row.findingId))
+          yield* cancelClaimed(row.findingId, response.origin);
+      for (const note of notes) {
+        if (note.claim !== null && note.claim.environmentId !== environmentId) {
+          yield* cancelClaimed(note.id, response.origin);
+          continue;
+        }
+        // A bare thread id is this environment's: a missing or deleted lead falls back like no lead.
         const lead = note.leadThread === null ? null : leadThreadOf(note.leadThread);
-        if (lead !== null) {
-          if (lead.environmentId !== null && lead.environmentId !== environmentId) continue;
-          if (lead.environmentId === null) {
-            const shell = yield* threads.getThreadShell(ThreadId.make(lead.threadId));
-            if (shell === null || shell.deletedAt !== null) continue;
-          }
+        if (lead !== null && lead.environmentId !== null && lead.environmentId !== environmentId) {
+          yield* cancelClaimed(note.id, response.origin);
+          continue;
         }
         const claim = yield* post(
           { action: "claim", noteId: note.id, environmentId },
           response.origin,
         );
+        if (
+          Option.exists(
+            claim.outcome,
+            (o) => o.code === "note_claimed_elsewhere" || o.code === "note_delivered",
+          )
+        )
+          yield* cancelClaimed(note.id, response.origin);
         if (!Option.exists(claim.outcome, (o) => claim.status === 200 && o.status === "succeeded"))
           continue;
+        ids.add(note.id);
+        const subject = isArcNoteKind(note.kind) ? note.arc : note.spec;
+        if (subject == null) continue;
         yield* enqueue({
           findingId: note.id,
-          specLabel: note.spec.ref || `#${note.spec.number}`,
+          specLabel: subject.ref || `#${subject.number}`,
+          itemId: subject.id,
+          itemTitle: subject.title,
           note: note.note,
           lead: note.leadThread,
           weaveOrigin: response.origin,
@@ -851,29 +1072,31 @@ const make = Effect.gen(function* () {
           decisionLabel: note.decision
             ? `${note.decision.ref || `#${note.decision.number}`} “${note.decision.title}”`
             : null,
-          specProject: note.spec.project,
-          specNumber: note.spec.number,
+          specProject: subject.project,
+          specNumber: subject.number,
           claimed: true,
         });
       }
+      return { origin: response.origin, ids } satisfies ConfirmedClaims;
     },
     (effect) => lock.withLock("notes", effect),
   );
 
   const settleDeliveries: ForgeHome["Service"]["settleDeliveries"] = Effect.gen(function* () {
     let failed = 0;
-    yield* collectNotes().pipe(
+    const confirmed = yield* collectNotes().pipe(
       Effect.catchCause((cause) => {
         failed += 1;
-        return Effect.logWarning("Could not collect Forge notes", cause);
+        return Effect.logWarning("Could not collect Forge notes", cause).pipe(Effect.as(null));
       }),
     );
     const rows = yield* unreportedDeliveries;
     for (const row of rows) {
-      const done = yield* settle(row).pipe(
+      const done = yield* settle(row, confirmed).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not deliver a Send back", {
             findingId: row.findingId,
+            weaveOrigin: row.weaveOrigin,
             cause,
           }).pipe(Effect.as(false)),
         ),
@@ -892,6 +1115,8 @@ const make = Effect.gen(function* () {
   const enqueue = Effect.fn("ForgeHome.enqueue")(function* (input: {
     readonly findingId: string;
     readonly specLabel: string;
+    readonly itemId?: string | null;
+    readonly itemTitle?: string | null;
     readonly note: string;
     readonly lead: { readonly harness: string; readonly sessionRef: string } | null;
     readonly weaveOrigin: string;
@@ -902,24 +1127,36 @@ const make = Effect.gen(function* () {
     readonly claimed?: boolean;
   }) {
     const at = yield* isoNow;
-    // Keyed by finding, so Weave answering the same Send back twice still means one delivery. A claimed
-    // note Weave still lists as pending after this environment reported it undeliverable, or with another lead, was
-    // sent to a new thread ("Start a new thread instead"): it starts over.
-    yield* sql`INSERT INTO build_send_back_deliveries
-      (finding_id, spec_label, note, lead_harness, lead_session_ref, state, created_at, weave_origin,
-        note_kind, decision_label, spec_project, spec_number, claimed)
-      VALUES (${input.findingId}, ${input.specLabel}, ${input.note},
-        ${input.lead?.harness ?? null}, ${input.lead?.sessionRef ?? null}, 'pending', ${at},
-        ${input.weaveOrigin}, ${input.noteKind ?? "send_back"}, ${input.decisionLabel ?? null}, ${input.specProject ?? null},
-        ${input.specNumber ?? null}, ${input.claimed ? 1 : 0})
-      ON CONFLICT (finding_id) DO UPDATE SET
-        lead_harness = excluded.lead_harness, lead_session_ref = excluded.lead_session_ref,
-        state = 'pending', detail = NULL, reported_at = NULL, delivered_thread_id = NULL,
-        weave_origin = excluded.weave_origin
-      WHERE excluded.claimed = 1 AND build_send_back_deliveries.claimed = 1 AND (
-        (build_send_back_deliveries.state = 'undeliverable'
-          AND build_send_back_deliveries.reported_at IS NOT NULL)
-        OR build_send_back_deliveries.lead_session_ref IS NOT excluded.lead_session_ref)`;
+    const key = { weaveOrigin: input.weaveOrigin, findingId: input.findingId };
+    // Keyed by Weave and finding, so Weave answering the same Send back twice still means one delivery,
+    // and another Weave's note with the same id is its own. A claimed note Weave still lists as pending
+    // after this environment reported it undeliverable, or with another lead, was sent to a new thread
+    // ("Start a new thread instead"): it starts over, as a new revision.
+    yield* withNote(
+      key,
+      Effect.gen(function* () {
+        // A row recorded at an address this Weave moved from is still its row.
+        const stored = yield* deliveryRow(key);
+        yield* sql`INSERT INTO build_send_back_deliveries
+          (finding_id, spec_label, item_id, item_title, note, lead_harness, lead_session_ref, state, created_at, weave_origin,
+            note_kind, decision_label, spec_project, spec_number, claimed)
+          VALUES (${input.findingId}, ${input.specLabel}, ${input.itemId ?? null}, ${input.itemTitle ?? null}, ${input.note},
+            ${input.lead?.harness ?? null}, ${input.lead?.sessionRef ?? null}, 'pending', ${at},
+            ${stored?.weaveOrigin ?? input.weaveOrigin}, ${input.noteKind ?? "send_back"}, ${input.decisionLabel ?? null},
+            ${input.specProject ?? null}, ${input.specNumber ?? null}, ${input.claimed ? 1 : 0})
+          ON CONFLICT (weave_origin, finding_id) DO UPDATE SET
+            spec_label = excluded.spec_label, item_id = excluded.item_id, item_title = excluded.item_title,
+            note = excluded.note, note_kind = excluded.note_kind, decision_label = excluded.decision_label,
+            spec_project = excluded.spec_project, spec_number = excluded.spec_number,
+            lead_harness = excluded.lead_harness, lead_session_ref = excluded.lead_session_ref,
+            state = 'pending', detail = NULL, reported_at = NULL, delivered_thread_id = NULL,
+            weave_origin = ${input.weaveOrigin}, revision = build_send_back_deliveries.revision + 1
+          WHERE excluded.claimed = 1 AND build_send_back_deliveries.claimed = 1 AND (
+            (build_send_back_deliveries.state = 'undeliverable'
+              AND build_send_back_deliveries.reported_at IS NOT NULL)
+            OR build_send_back_deliveries.lead_session_ref IS NOT excluded.lead_session_ref)`;
+      }),
+    );
   });
 
   const decide: ForgeHome["Service"]["decide"] = Effect.fn("ForgeHome.decide")(function* (input) {
