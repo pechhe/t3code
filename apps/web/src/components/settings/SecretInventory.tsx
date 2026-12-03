@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Fork-only saved and temporary secrets UI predates the rule and has no translations yet. */
 import { SecretValueInput } from "../secrets/SecretValueInput";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { runAtomCommand, selectEnvironmentQueryData } from "@t3tools/client-runtime/state/runtime";
@@ -10,6 +11,7 @@ import type {
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { randomUUID } from "../../lib/utils";
+import { useDebouncedValue } from "../../state/queries";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
@@ -17,13 +19,15 @@ import { Input } from "../ui/input";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const quiet = { reportFailure: false, reportDefect: false } as const;
+const SEARCH_DEBOUNCE_MS = 300;
 
 export function SavedSecretInventory({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const registry = useContext(RegistryContext);
   const canList = useAtomValue(serverEnvironment.secretsList.permissionAtom(environmentId));
   const canSave = useAtomValue(serverEnvironment.secretsSave.permissionAtom(environmentId));
   const [query, setQuery] = useState("");
-  const [activeQuery, setActiveQuery] = useState("");
+  // Each search reads the whole Bitwarden inventory, so wait for a typing pause.
+  const activeQuery = useDebouncedValue(query.trim(), SEARCH_DEBOUNCE_MS);
   const [selected, setSelected] = useState<SavedSecretMetadata | "new" | null>(null);
   const inventoryAtom = serverEnvironment.secretsInventory({
     environmentId,
@@ -110,22 +114,19 @@ export function SavedSecretInventory({ environmentId }: { readonly environmentId
             className="flex gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              setSelected(null);
-              setPagination(null);
-              setMoreError(null);
-              if (query === activeQuery) registry.refresh(inventoryAtom);
-              else setActiveQuery(query);
+              if (query.trim() === activeQuery) registry.refresh(inventoryAtom);
             }}
           >
             <Input
               aria-label="Search saved secrets"
               placeholder="Search by key name"
               value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
+              onChange={(event) => {
+                setQuery(event.currentTarget.value);
+                setSelected(null);
+                setMoreError(null);
+              }}
             />
-            <Button type="submit" variant="outline">
-              Search
-            </Button>
           </form>
           {error ? (
             <p role="alert" className="text-sm text-destructive">
