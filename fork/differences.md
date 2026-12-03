@@ -2062,3 +2062,13 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Proof:** `PiReplayFixtures.integration.test.ts`.
 - **Upstream:** upstream's fixtures use DeepSeek via OpenRouter. On a merge conflict in these files, take upstream's change, then re-run the recorder for each Pi scenario (`vp exec node scripts/record-pi-rpc-replay-fixture.ts --scenario <name>`) and re-apply the Luna model and assertion tolerances if the merge reverted them.
 - **Retire when:** upstream records its Pi fixtures with a model that streams thinking and usage the way these assertions expect, or the fork has an OpenRouter key.
+
+### pi-stderr-tail-logging
+
+- **Kind:** fork diagnostic extension
+- **Why:** Upstream Pi RPC discards stderr text (logging only `stderrLength` at debug level), so an unexpected `pi` / `pi-bolt` exit surfaces only as `pi process closed stdout` / `Pi process exited unexpectedly.` with no crash detail in `boot-service.log`.
+- **Requirements:** Keep a bounded 4 KB trailing stderr buffer per Pi RPC process, drain stderr briefly on stdout closure, sanitize home paths and credentials (env secret assignments, Bearer/Basic/API-key headers, pairing/sign-in URLs, query tokens, common token prefixes), and log a warning (`Pi process stdout closed with stderr.`) with `exitCode` and `stderrTail` when non-empty. Keep `PiRpcError.detail` unchanged so secrets never cross into error messages or wire payloads.
+- **Integration points:** Fork-owned `packages/provider-pi/src/server/stderrTail.ts`; thin hook in `packages/provider-pi/src/server/rpc.ts` (`makePiRpcConnection`).
+- **Proof:** `packages/provider-pi/src/server/rpc.fork.test.ts`, `packages/provider-pi/src/server/rpc.test.ts`, `packages/provider-pi/src/server/adapter.test.ts`.
+- **Upstream:** no equivalent.
+- **Retire when:** upstream logs a bounded, redacted Pi stderr tail on unexpected stdout closure.

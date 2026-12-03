@@ -22,6 +22,8 @@ import {
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import * as ProcessGroupLedger from "@t3tools/provider-core/server/ProcessGroupLedger";
 
+import { appendPiStderrTail, sanitizePiStderrTail } from "./stderrTail.ts";
+
 export class PiRpcError extends Schema.TaggedError<PiRpcError>()("PiRpcError", {
   operation: Schema.String,
   detail: Schema.optional(Schema.String),
@@ -304,6 +306,8 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
   const outgoing = yield* Queue.unbounded<Uint8Array, PiRpcError>();
   const transportDown = yield* Deferred.make<never, PiRpcError>();
   const exitDeferred = yield* Deferred.make<number, PiRpcError>();
+  const stderrDrained = yield* Deferred.make<void>();
+  let stderrTail = "";
   let nextRequestId = 0;
 
   const failTransport = Effect.fn("PiRpc.failTransport")(function* (error: PiRpcError) {
@@ -402,12 +406,23 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
               Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
               Effect.orElseSucceed(() => Option.none<number>()),
             );
+        yield* Deferred.await(stderrDrained).pipe(
+          Effect.timeoutOption(Duration.millis(100)),
+          Effect.provideService(Clock.Clock, Clock.Clock.defaultValue()),
+          Effect.ignore,
+        );
+        const sanitizedStderr = sanitizePiStderrTail(stderrTail, options.env);
+        const exitCode = Option.isSome(maybeExitCode) ? maybeExitCode.value : undefined;
+        if (sanitizedStderr.length > 0) {
+          yield* Effect.logWarning("Pi process stdout closed with stderr.", {
+            ...(exitCode === undefined ? {} : { exitCode }),
+            stderrTail: sanitizedStderr,
+          });
+        }
         return yield* failTransport(
           new PiRpcError({
             operation: "read",
-            detail: describePiStdoutClosure(
-              Option.isSome(maybeExitCode) ? maybeExitCode.value : undefined,
-            ),
+            detail: describePiStdoutClosure(exitCode),
           }),
         );
       }),
@@ -417,13 +432,15 @@ export const makePiRpcConnection = Effect.fnUntraced(function* (options: PiRpcSp
 
   yield* child.stderr.pipe(
     Stream.decodeText(),
-    Stream.runForEach((chunk) =>
-      chunk.trim().length === 0
+    Stream.runForEach((chunk) => {
+      stderrTail = appendPiStderrTail(stderrTail, chunk);
+      return chunk.trim().length === 0
         ? Effect.void
         : // Log stderr length only; unbounded text may contain credentials or prompts.
-          Effect.logDebug("pi stderr", { stderrLength: chunk.length }),
-    ),
+          Effect.logDebug("pi stderr", { stderrLength: chunk.length });
+    }),
     Effect.ignore,
+    Effect.ensuring(Deferred.succeed(stderrDrained, undefined).pipe(Effect.asVoid)),
     Effect.forkIn(scope),
   );
 
