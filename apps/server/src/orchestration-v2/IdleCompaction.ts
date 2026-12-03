@@ -15,7 +15,7 @@ const LEAD_MS = 2 * 60_000;
 
 /**
  * Providers whose `/compact` compacts an idle session. Claude compacts shortly before its prompt
- * cache expires; Pi compacts after its prompt cache expires (or after 30m idle when the model
+ * cache expires; Pi compacts after its prompt cache expires (or after an idle delay when the model
  * declares no cache lifetime).
  */
 export const IDLE_COMPACTION_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "pi"]);
@@ -115,6 +115,7 @@ export function idleCompactionWindow(
       completedAtMs: DateTime.toEpochMillis(latestRun.completedAt),
       usedTokens: usages[0]?.usedTokens ?? 0,
       promptCacheExpiresAt: usages[0]?.promptCacheExpiresAt,
+      model: latestRun.modelSelection.model,
     });
   }
   if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;

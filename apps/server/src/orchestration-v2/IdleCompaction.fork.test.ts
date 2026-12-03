@@ -30,6 +30,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import { idleCompactionWindow, type IdleCompactionRecords } from "./IdleCompaction.ts";
 import {
   PI_AFTER_CACHE_GRACE_MS,
+  PI_ANTIGRAVITY_IDLE_MS,
   PI_IDLE_COMPACTION_MIN_TOKENS,
   PI_NO_CACHE_IDLE_MS,
 } from "./PiIdleCompaction.ts";
@@ -190,9 +191,21 @@ describe("Pi idle compaction window", () => {
     expect(afterExpiry?.runId).toBe(runId);
   });
 
-  it("falls back to 30m idle for Pi models without promptCache (antigravity, codex)", () => {
-    const window = idleCompactionWindow(piRecords({ model: "antigravity/gemini-4-neon" }), NOW_MS);
-    expect(window).toEqual({
+  it("falls back to 15m idle for Pi Antigravity models and 30m for other no-cache models (codex)", () => {
+    const agyWindow = idleCompactionWindow(
+      piRecords({ model: "antigravity/gemini-4-neon" }),
+      NOW_MS,
+    );
+    expect(agyWindow).toEqual({
+      runId,
+      startMs: NOW_MS + PI_ANTIGRAVITY_IDLE_MS,
+      endMs: Number.POSITIVE_INFINITY,
+    });
+    const codexWindow = idleCompactionWindow(
+      piRecords({ model: "openai-codex/gpt-6.2-sol" }),
+      NOW_MS,
+    );
+    expect(codexWindow).toEqual({
       runId,
       startMs: NOW_MS + PI_NO_CACHE_IDLE_MS,
       endMs: Number.POSITIVE_INFINITY,
@@ -294,7 +307,7 @@ describe("IdleCompactionService for Pi", () => {
   );
 
   it.effect(
-    "compacts an idle Pi Antigravity thread after 30 minutes when no cache lifetime is reported",
+    "compacts an idle Pi Antigravity thread after 15 minutes when no cache lifetime is reported",
     () =>
       Effect.gen(function* () {
         yield* TestClock.setTime(NOW_MS);
@@ -350,7 +363,7 @@ describe("IdleCompactionService for Pi", () => {
         yield* Effect.gen(function* () {
           const service = yield* IdleCompactionService.make;
           yield* service.start();
-          yield* TestClock.adjust(Duration.minutes(29));
+          yield* TestClock.adjust(Duration.minutes(14));
           expect(dispatches).toBe(0);
           yield* TestClock.adjust(Duration.minutes(1));
           yield* Deferred.await(done);
