@@ -146,6 +146,17 @@ it.layer(Resolver.layer)("AgentRoleResolver", (it) => {
             },
           }),
         ).toMatchObject({ model: "acct-a/claude-opus-5-5", pinned: true });
+        // Preview, which ManagedAgentService.startable reads, chooses it as a listed account too,
+        // though its diagnostic still says reserved.
+        const named = yield* resolver.preview({
+          ...both,
+          selection: {
+            instanceId: ProviderInstanceId.make("pi-test"),
+            model: "acct-a/claude-opus-5-5",
+          },
+        });
+        expect(named.selection?.model).toBe("acct-a/claude-opus-5-5");
+        expect(named.candidates.some((c) => c.alias.startsWith("off-policy:"))).toBe(false);
         // A task already running is checked for authority only.
         expect((yield* resolve({ ...both, ignoreAvailability: true })).model).toBe(
           "acct-a/claude-opus-5-5",

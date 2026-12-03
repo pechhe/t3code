@@ -648,7 +648,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                   .pipe(Effect.mapError(threadManagementFailure));
           request = child?.agentTask;
         }
-        const championSelection = yield* champions.value
+        const championChoice = yield* champions.value
           .guardDelegation({
             ownerThreadId: parent.thread.id,
             request,
@@ -660,7 +660,8 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
               PeerForwarding.remoteTarget(callerScope, input.target.environmentId) !== undefined,
           })
           .pipe(Effect.mapError((error) => failure("capability_denied", error.message)));
-        if (championSelection !== undefined) {
+        if (championChoice !== undefined) {
+          const championSelection = championChoice.selection;
           championManagedLaunch = true;
           const explicit = input.target;
           const selectedProvider = (yield* providerRegistry.getProviders).find(
@@ -681,7 +682,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
           )
             return yield* failure(
               "capability_denied",
-              "Champion delegation requires the eligible class selection and independent review model; no fallback is allowed.",
+              `Champion delegation requires the eligible class selection and independent review model; no fallback is allowed. The server chose ${championSelection.model}: omit target, or name exactly that.`,
             );
           input = {
             ...input,
@@ -690,6 +691,10 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
               model: championSelection.model,
               options: championSelection.options,
             },
+            // Only a Champion's own replay model, off its role's list, carries the server's reason.
+            ...(championChoice.offPolicyReason === undefined
+              ? {}
+              : { offPolicyReason: championChoice.offPolicyReason }),
           };
         }
       }

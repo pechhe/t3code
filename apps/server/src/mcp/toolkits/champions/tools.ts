@@ -330,7 +330,7 @@ const candidate_replay = Tool.make("t3_champions_candidate_replay", {
 const candidate_settle = Tool.make("t3_champions_candidate_settle", {
   ...shared,
   description:
-    "Have the server read a finished replay's verdict from its agent and settle the candidate: a confirmed bug becomes a finding, a rejected one is counted with its reason, and a re-test that passes on a later build closes its finding.",
+    "Have the server read a finished replay's verdict from its agent and settle the candidate: a confirmed bug becomes a finding, one reproduced only by a model of the check's own family is held as same-model (never a finding), a rejected one is counted with its reason, and a re-test that passes on a later build closes its finding.",
   parameters: ChampionCandidateSettleInput,
   success: ChampionCandidateSettled,
 })

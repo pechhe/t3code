@@ -317,6 +317,8 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       /** The command is accepted, so the delegation counts as admitted; it still yields no child. */
       readonly accepts?: boolean;
       readonly champion?: boolean;
+      /** A Champion service that only chooses each delegation's model, as its guard would. */
+      readonly championGuard?: Champions.ChampionService["Service"]["guardDelegation"];
       /** The champion's check stays live, with no report and so no finding yet. */
       readonly liveCheck?: boolean;
       /** The tests share one database, so a champion that leaves a check behind needs its own. */
@@ -760,22 +762,29 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       }
       const championSelections: Array<ModelSelection | undefined> = [];
       const championLayer =
-        champion === undefined
-          ? Layer.empty
-          : Layer.succeed(
-              Champions.ChampionService,
-              Champions.ChampionService.of({
-                ...champion.service,
-                guardDelegation: (input) =>
-                  champion.service
-                    .guardDelegation(input)
-                    .pipe(
-                      Effect.tap((selection) =>
-                        Effect.sync(() => championSelections.push(selection)),
+        options.championGuard !== undefined
+          ? Layer.succeed(Champions.ChampionService, {
+              guardDelegation: options.championGuard,
+              admitDelegation: () => Effect.void,
+              delegationOutcome: () => Effect.void,
+              recordedDelegationBinding: () => Effect.undefined,
+            } as unknown as Champions.ChampionService["Service"])
+          : champion === undefined
+            ? Layer.empty
+            : Layer.succeed(
+                Champions.ChampionService,
+                Champions.ChampionService.of({
+                  ...champion.service,
+                  guardDelegation: (input) =>
+                    champion.service
+                      .guardDelegation(input)
+                      .pipe(
+                        Effect.tap((selection) =>
+                          Effect.sync(() => championSelections.push(selection?.selection)),
+                        ),
                       ),
-                    ),
-              }),
-            );
+                }),
+              );
       const forgeWorkItems = Layer.mock(ForgeWorkItems.ForgeWorkItems)({
         // Forge names the item's repository; most tests have no item to read.
         projectOf: () => Effect.succeed(Option.fromNullishOr(options.itemProject)),
@@ -1732,6 +1741,61 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
         }
         expect(h.dispatched).toHaveLength(0);
       }).pipe(Effect.provide(Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}))),
+  );
+
+  it.effect(
+    "launches a Champion replay off the browser list only with the reason the server gave",
+    () =>
+      Effect.gen(function* () {
+        const offList = { instanceId: codex.instanceId, model: "gpt-astra-test" };
+        let choice: Champions.ChampionDelegationChoice | undefined;
+        const h = yield* harness(undefined, false, {
+          championGuard: () => Effect.succeed(choice),
+        });
+        const replay = (id: string) => ({
+          task: "Replay the candidate",
+          clientRequestId: `replay-${id}`,
+          agentTask: request({
+            role: "browser",
+            taskClass: "ui",
+            workId: `champion-candidate:${id}`,
+            attemptId: "1",
+            workspacePath: h.lead,
+            readOnly: true,
+          }),
+        });
+        // A listed model the guard chose carries no exception, so an off-list one is refused.
+        choice = { selection: offList };
+        const refused = yield* h.delegate(replay("bare"));
+        expect(refused.message).toContain("gpt-astra-test");
+        expect(h.dispatched).toHaveLength(0);
+        // The Champion's own replay model launches with the server's reason, whatever the caller named.
+        choice = { selection: offList, offPolicyReason: "Its own replay model." };
+        yield* h.delegate(replay("own"));
+        expect(h.dispatched).toHaveLength(1);
+        expect(h.dispatched[0]).toMatchObject({
+          modelSelection: { model: "gpt-astra-test" },
+          agentTask: { offPolicyReason: "Its own replay model." },
+        });
+        // A caller's other target is still refused.
+        const substitute = yield* h.delegate({
+          ...replay("substitute"),
+          target: { model: "claude-haiku-test" },
+        });
+        expect(substitute.code).toBe("capability_denied");
+        expect(substitute.message).toContain("The server chose gpt-astra-test: omit target");
+        expect(h.dispatched).toHaveLength(1);
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}),
+            Settings.layerTest({
+              enableAgentBrowserAccess: true,
+              agentBrowserBackends: { enabled: ["integrated"], default: "integrated" },
+            }),
+          ),
+        ),
+      ),
   );
 
   it.effect("answers a second start of the same Spec with the Spec lead already open", () =>

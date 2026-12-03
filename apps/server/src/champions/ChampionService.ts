@@ -7,6 +7,7 @@ import {
   describeSteps,
   findingEvidence,
   isCandidateWorkId,
+  modelFamily,
   parseVerdict,
   sameFailure,
   replayBrief,
@@ -130,6 +131,9 @@ import { nextScheduledRunAt, isSameSchedule } from "../scheduledTasks/Schedule.t
 import type { McpThreadCaller } from "../mcp/McpInvocationContext.ts";
 import { HARD_STOP_BOUNDARY } from "../orchestration-v2/arcRun.ts";
 
+/** Why a Champion's replay may run off the browser list: its own definition names the model. */
+const CHAMPION_REPLAY_REASON =
+  "The Champion's own replay model, set in its definition, confirms on a model family its check does not use.";
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 const Document = Schema.Struct({
@@ -382,6 +386,11 @@ const sameSeries = (a: ChampionMetricInput, b: ChampionMetricInput) =>
   a.direction === b.direction;
 
 type Caller = McpThreadCaller | undefined;
+/** The model a Champion's delegation must run on, and why it may sit off its role's list when it does. */
+export interface ChampionDelegationChoice {
+  readonly selection: ModelSelection;
+  readonly offPolicyReason?: string;
+}
 /** An agent completing an approval for the user: the thread it acts from and the user's words. */
 export interface ChampionRelay {
   readonly threadId: ThreadId | undefined;
@@ -527,7 +536,7 @@ export class ChampionService extends Context.Service<
       followup?: boolean | undefined;
       task?: string | undefined;
       remote?: boolean | undefined;
-    }) => Effect.Effect<ModelSelection | undefined, ChampionError>;
+    }) => Effect.Effect<ChampionDelegationChoice | undefined, ChampionError>;
     readonly delegationOutcome: (input: {
       ownerThreadId: ThreadId;
       request: AgentTaskRequest | undefined;
@@ -1356,7 +1365,7 @@ const make = Effect.gen(function* () {
       "2. Survey before you choose: open your tabs, one per area in the sidebar first, and call browser_snapshot on each. Read the links and buttons inside each page's main content, not the sidebar, then open and snapshot the pages those links lead to as well, so you have seen two levels. Name in each goal the links it should follow, as the snapshot shows them, and spend no journey on a feature that needs a real model, voice or outbound service, since this contained copy has none. Then choose journeys a real person might take and break. At least half must start on, or pass through, a page or control you found only this way, and a page reached only from inside another page gets at least two journeys, since nobody else will go there. No two journeys may share a start and a goal, on any shard: a shard is capacity, not a reason to repeat a path. A shard may carry a locale and workPaths: give each journey that changes data its own workPath, and never run two journeys on the same workPath at once; give a journey on a shard with a locale, such as pt-BR, the goal of reading its screens for English left behind, judged from what the screen shows. Include journeys a real person takes that goal-driven clicking misses: dragging an element between lanes, a phone-width journey opened with a narrow viewport, and a keyboard-only journey of key presses with no clicks, checking which element holds focus. Prefer areas no earlier check covered and areas that recently changed; past coverage is a list to avoid, so never reuse a goal from a learning unless it is a re-test. Every goal is an attack of at least three steps, never a visit, and across the check cover each kind of break: searches and filters given unusual input such as ( [ % or a very long value; a draft started, then a link followed away and back, checking the draft survived; a multi-step flow taken to its very last button, checking that button can be used; empty submits and double submits. Never ask a goal to report: the task's model reads each page for you. Never name or assume a bug you have not seen.",
       "3. Run them all at once, spread evenly across the shards, never one shard at a time: the check is measured on how many overlap. In ONE message issue one browser_open per journey with url = the shard's origin + its signInPath (add next=<path> for where it starts). Then in ONE message issue one browser_task per tab, each with a goal, pageReach: {}, a limit of decisions from the plan, a binding for every value it must type, since a goal cannot type without one, and checks that can pass only at the journey's end, such as text the finished task must show. A task that takes no action counts as testing nothing, so give each goal something to do, never use a bare url check, and do not fall back to scripted steps. A journey that must run at one width opens with browser_open viewport { width, height } and stays at it; its replay will repeat that width. Put the plan's full journeyLimit, every shard's journeys together, in those two messages: a check that started fewer, or started them in smaller batches, has not done its job. One tab is one journey, and more tasks in the same tab continue it. The server records every journey, its clicks and its timing. Your browsers can reach only the shards. Close each tab when its journey ends.",
       "4. A journey that shows an error page, a dead end, lost work or anything a person would call broken is a candidate: call t3_champions_journey_candidate with its tabId, what should have happened and what did. A task that ends with reason page-broken always is: what should have happened comes from its goal, and what did from its detail. That tells nobody. Do not judge whether it is real; a stronger model decides. If a journey only stalled on a limit or a slow page, it is not a candidate.",
-      "5. For every candidate, and for every re-test the plan names, call t3_champions_candidate_replay, and once more for one that settles inconclusive. It starts a fresh database and returns workId, attemptId and a brief. Call delegate_task with agentTask {role: browser, taskClass: non-ui, readOnly: true, browser: {backend: integrated}, workId, attemptId, workspacePath: your workspace} and mode wait, and task = the brief, unchanged; any other task is refused, and so is a follow-up. At most four replays run at once: when a call says so, settle one and go on. When each finishes call t3_champions_candidate_settle: the server reads that agent's verdict itself; what you say about it does not count. Only a confirmed candidate becomes a finding.",
+      "5. For every candidate, and for every re-test the plan names, call t3_champions_candidate_replay, and once more for one that settles inconclusive. It starts a fresh database and returns workId, attemptId and a brief. Call delegate_task with agentTask {role: browser, taskClass: non-ui, readOnly: true, browser: {backend: integrated}, workId, attemptId, workspacePath: your workspace} and mode wait, and task = the brief, unchanged; any other task is refused, and so is a follow-up. At most four replays run at once: when a call says so, settle one and go on. When each finishes call t3_champions_candidate_settle: the server reads that agent's verdict itself; what you say about it does not count. The server picks the replay's model, from a family your check does not use, so name no target. Only a confirmed candidate becomes a finding: one reproduced only by a model of your check's own family, because no other could run, settles as same-model and is counted apart.",
       "6. Retain what you covered and under which build with t3_champions_record_learning, plainSummary first.",
       "7. Call t3_champions_report with samples for each frozen metric, findings: [] (the server raises findings from confirmed candidates; never file one yourself), journeys: {started, passed, failed, stopped} counted honestly from your results, and a summary. The server compares your counts with its own and marks the check incomplete if they differ or if a shard stopped. Report plainly a check that could not finish, or that found nothing, with the paths it covered.",
       `Open findings, whose steps t3_champions_journeys_start returns as re-tests: ${JSON.stringify(doc.findings.filter((f) => f.status !== "verified" && f.status !== "dismissed").map(({ id, title }) => ({ id, title })))}.`,
@@ -3725,7 +3734,14 @@ const make = Effect.gen(function* () {
     yield* PubSub.publish(changes, undefined);
   });
   /** Everyone a journey's confirmation must not be: the model that ran it, the one that drove it, and the configured decision model under any provider's name. */
-  const journeyModels = Effect.fn("ChampionService.journeyModels")(function* (doc: Document) {
+  /**
+   * The model families a check runs on: every model its thread ran on since the check began (retries and switches
+   * included), its owner's slots as they are now, the journeys' decision engines and the router's model.
+   */
+  const journeyFamilies = Effect.fn("ChampionService.journeyFamilies")(function* (
+    doc: Document,
+    check: Check,
+  ) {
     const router = yield* Effect.serviceOption(DecisionRouter.DecisionRouter);
     const configured = Option.isSome(router)
       ? yield* router.value.status.pipe(
@@ -3733,14 +3749,22 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => []),
         )
       : [];
-    return new Set([
+    const since = Date.parse(check.startedAt);
+    const ran = (yield* threads
+      .getThreadRecords(check.threadId, ["runs"])
+      .pipe(Effect.mapError(failure))).runs.flatMap((run) =>
+      DateTime.toEpochMillis(run.requestedAt) >= since ? [run.modelSelection.model] : [],
+    );
+    const models = [
       ...[yield* slotOf(doc, "checks"), yield* slotOf(doc, "advice")].flatMap((slot) =>
         slot === null ? [] : [slot.slot.main.model, slot.slot.backup?.model ?? ""],
       ),
+      ...ran,
       decisionEngines.jev.model,
       decisionEngines.luna.model,
       ...configured,
-    ]);
+    ];
+    return new Set(models.filter((model) => model !== "").map(modelFamily));
   });
   /** The owner's active run and the messages its restart ancestry covers, which a check's own message must be among. */
   const ownerRun = Effect.fn("ChampionService.ownerRun")(function* (ownerThreadId: ThreadId) {
@@ -3865,7 +3889,27 @@ const make = Effect.gen(function* () {
         instanceId: provider.instanceId,
       }),
     );
-    const excluded = yield* journeyModels(doc);
+    const own = yield* journeyFamilies(doc, yield* readCheck(candidate.checkId));
+    const chosen = doc.champion.journeys?.replay;
+    const assessed =
+      chosen === undefined
+        ? undefined
+        : ChampionModels.assess(chosen, { ...(yield* modelSource), providers: enabled });
+    // The browser role decides whether it can start the Champion's own model now, as it would at launch.
+    const standing =
+      assessed?.status === "ready" && !own.has(modelFamily(assessed.selection.model))
+        ? yield* managedAgents.value
+            .startable({
+              projectId: doc.champion.projectId,
+              providers: enabled,
+              ceiling: "full-access",
+              request,
+              role: "browser",
+              selection: assessed.selection,
+              offPolicyReason: CHAMPION_REPLAY_REASON,
+            })
+            .pipe(Effect.mapError(failure))
+        : undefined;
     const ranked = yield* managedAgents.value
       .ranked({
         projectId: doc.champion.projectId,
@@ -3875,15 +3919,21 @@ const make = Effect.gen(function* () {
         role: "browser",
       })
       .pipe(Effect.mapError(failure));
-    // With only the check's own models able to run, the replay runs anyway and is recorded as
-    // not independent when it settles.
-    const selection = ranked.find((candidate) => !excluded.has(candidate.model)) ?? ranked[0];
+    // The Champion's own replay model first, then the browser list. With only the check's own
+    // families able to run, the replay runs anyway and a reproduction is held when it settles.
+    const configured =
+      standing !== undefined && assessed?.status === "ready" ? assessed.selection : undefined;
+    const selection =
+      configured ?? ranked.find((candidate) => !own.has(modelFamily(candidate.model))) ?? ranked[0];
     if (selection === undefined)
       return yield* new ChampionError({
         reason: "unavailable",
         detail: "No model on the browser list can confirm this candidate now.",
       });
-    return selection;
+    // Only the Champion's own replay model may sit off the browser list; a listed one keeps the list's authority.
+    return selection === configured && standing === "off-list"
+      ? { selection, offPolicyReason: CHAMPION_REPLAY_REASON }
+      : { selection };
   });
   const journeysStart: ChampionService["Service"]["journeysStart"] = Effect.fn(
     "ChampionService.journeysStart",
@@ -4096,7 +4146,7 @@ const make = Effect.gen(function* () {
     if (!["completed", "failed", "cancelled", "interrupted"].includes(found.task.status))
       return unsettled("Its replay is still running.");
     const finished = found;
-    const independent = !(yield* journeyModels(doc)).has(finished.model);
+    const independent = !(yield* journeyFamilies(doc, check)).has(modelFamily(finished.model));
     const close = Effect.fn("ChampionService.closeCandidate")(function* (
       status: ChampionJourneys.JourneyCandidate["status"],
       reason: string,
@@ -4182,6 +4232,14 @@ const make = Effect.gen(function* () {
       return yield* close("fixed", verdict.reason, candidate.findingId);
     }
     if (verdict.verdict === "not-reproduced") return yield* close("rejected", verdict.reason, null);
+    // A model of the check's own family shares its blind spots: its reproduction is never a finding.
+    if (!independent)
+      return yield* close(
+        "same-model",
+        `Reproduced only by ${finished.model}, of a model family this check itself uses, so it is not a finding: ${verdict.reason}`,
+        null,
+        verdict.steps,
+      );
     const findingId = yield* mutate(
       Effect.gen(function* () {
         // Two settles of one replay raise one finding.
@@ -4213,7 +4271,6 @@ const make = Effect.gen(function* () {
           steps: describeSteps(candidate.steps),
           clicks,
           model: finished.model,
-          independent,
           reason: verdict.reason,
           reproduction: verdict.steps,
           screenshot: verdict.screenshot ?? candidate.screenshots.at(-1) ?? "none recorded",
@@ -4263,10 +4320,10 @@ const make = Effect.gen(function* () {
       const recorded = guarded.replay
         ? yield* evidence.recordedBinding(ownerThreadId, clientRequestId)
         : undefined;
-      if (recorded !== undefined) return recorded.effective;
+      if (recorded !== undefined) return { selection: recorded.effective };
       const doc = yield* byThread(ownerThreadId);
       if (!doc) return yield* new ChampionError({ reason: "unavailable" });
-      return yield* measurementSelection(doc, request!, guarded.avoid);
+      return { selection: yield* measurementSelection(doc, request!, guarded.avoid) };
     }
     // A check, review or setup thread delegates nothing else: the case flow does that work.
     return yield* new ChampionError({ reason: "unauthorized", detail: CASE_FLOW_REFUSAL });

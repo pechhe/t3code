@@ -71,6 +71,8 @@ export const JourneyCandidate = Schema.Struct({
   status: Schema.Literals([
     "pending",
     "confirmed",
+    /** Reproduced only by a model of the check's own family: held below a finding, never one. */
+    "same-model",
     "rejected",
     "inconclusive",
     "fixed",
@@ -91,8 +93,8 @@ export const JourneyCandidate = Schema.Struct({
     Schema.NullOr(Schema.Struct({ width: Schema.Number, height: Schema.Number })),
   ),
   /**
-   * False when the replay ran on a model the check itself uses, because no other could run:
-   * its verdict stands, but is not independent. Absent means independent.
+   * False when the replay ran on a model of a family the check itself uses, because no other could run:
+   * a rejection stands, a reproduction is held as `same-model`. Absent means independent.
    */
   independent: Schema.optional(Schema.Boolean),
   /** What the confirming replay did, which a re-test repeats. */
@@ -185,7 +187,14 @@ const emptyRecord = (input: {
   decisions: 0,
   usd: 0,
   unpricedCalls: 0,
-  candidates: { filed: 0, confirmed: 0, rejected: 0, pending: 0, rejectionReasons: [] },
+  candidates: {
+    filed: 0,
+    confirmed: 0,
+    sameModel: 0,
+    rejected: 0,
+    pending: 0,
+    rejectionReasons: [],
+  },
   perShard: [],
   machine: {
     load5AtStart: input.load5,
@@ -726,6 +735,7 @@ export const make = Effect.gen(function* () {
       candidates: {
         filed: candidates.filter((candidate) => candidate.kind === "candidate").length,
         confirmed,
+        sameModel: candidates.filter((candidate) => candidate.status === "same-model").length,
         rejected: rejected.length,
         // A re-test that proves nothing leaves its bug open for a later check; it does not spoil this one.
         pending: candidates.filter(

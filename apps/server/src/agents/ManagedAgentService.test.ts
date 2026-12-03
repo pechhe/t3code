@@ -2041,6 +2041,35 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
           })
           .pipe(Effect.provideService(HostProcess.Environment, f.environment));
         expect(ranked.map((selection) => selection.model)).toEqual([codexModel]);
+        // A named model's standing: on the list, off it on a reason, or unable to start now.
+        const standing = (
+          model: string,
+          providers = [codex, claude],
+          options?: ModelSelection["options"],
+        ) =>
+          f.service
+            .startable({
+              providers,
+              ceiling: "full-access",
+              request: { taskClass: "non-ui", sourceRevision },
+              role: "reviewer",
+              selection: {
+                instanceId: codex.instanceId,
+                model,
+                ...(options === undefined ? {} : { options }),
+              },
+              offPolicyReason: "A Champion's own replay model.",
+            })
+            .pipe(Effect.provideService(HostProcess.Environment, f.environment));
+        expect(yield* standing(codexModel)).toBe("listed");
+        expect(yield* standing("gpt-astra-test")).toBe("off-list");
+        // An effort the role does not list is refused, though the account itself could start.
+        expect(
+          yield* standing(codexModel, [codex, claude], [{ id: "reasoning", value: "high" }]),
+        ).toBeUndefined();
+        const signedOut = { ...codex, auth: { ...codex.auth, status: "unauthenticated" as const } };
+        expect(yield* standing("gpt-astra-test", [signedOut, claude])).toBeUndefined();
+        expect(yield* standing(codexModel, [signedOut, claude])).toBeUndefined();
         yield* availability.clear({ account: AccountId.make(claude.instanceId) });
         const unlimited = yield* f.service
           .roles({

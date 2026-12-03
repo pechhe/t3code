@@ -121,6 +121,11 @@ export const ChampionJourneyConfig = Schema.Struct({
   loadLimit: Schema.Finite,
   /** The target is known to carry no bugs, so every bug a check confirms counts as a false positive. */
   control: Schema.optional(Schema.Boolean),
+  /**
+   * The model that replays candidates, from a family (GPT, Claude, Gemini) none of the check's own models belong to.
+   * Absent, unavailable or of the check's family, the replay takes the first such model on the browser list.
+   */
+  replay: Schema.optional(ModelSelection),
 });
 export type ChampionJourneyConfig = typeof ChampionJourneyConfig.Type;
 export const ChampionSchedule = Schema.Union([
@@ -657,6 +662,8 @@ export const ChampionJourneyCheckRecord = Schema.Struct({
   candidates: Schema.Struct({
     filed: Schema.Int,
     confirmed: Schema.Int,
+    /** Reproduced only by a model of the check's own family, so held below a finding. */
+    sameModel: Schema.Int.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
     rejected: Schema.Int,
     pending: Schema.Int,
     rejectionReasons: Schema.Array(Schema.String),
@@ -753,6 +760,7 @@ export const ChampionCandidateSettled = Schema.Struct({
   status: Schema.Literals([
     "pending",
     "confirmed",
+    "same-model",
     "rejected",
     "inconclusive",
     "fixed",

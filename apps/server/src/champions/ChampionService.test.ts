@@ -95,6 +95,7 @@ import { CASE_WORKSPACE_RULE } from "./championEscalation.ts";
 const decodeBinding = Schema.decodeSync(AgentTaskBinding);
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 const instanceId = ProviderInstanceId.make("test-provider");
+const otherInstanceId = ProviderInstanceId.make("other-provider");
 const projectId = ProjectId.make("project:champions");
 const config: ChampionConfig = {
   id: "champion:quality",
@@ -303,6 +304,7 @@ const fixture = Effect.fn("test.championFixture")(() =>
         userMessageId: messageId,
         providerInstanceId: runInstance,
         modelSelection: selection,
+        requestedAt: DateTime.makeUnsafe(0),
       }) as OrchestrationV2Run;
     const availability = Context.get(
       yield* Layer.build(AccountAvailability.layer),
@@ -388,6 +390,8 @@ const fixture = Effect.fn("test.championFixture")(() =>
                               id: RunId.make("prior-completed-run"),
                               status: "completed",
                               userMessageId: messageId,
+                              modelSelection: routineSelection,
+                              requestedAt: DateTime.makeUnsafe(0),
                             } as OrchestrationV2Run,
                           ]
                         : []),
@@ -4502,7 +4506,7 @@ describe("a journey check", () => {
               first.workId,
               first.attemptId,
               verdict("not-reproduced", "It saved on a fresh database."),
-              "strong",
+              "confirmer",
             );
             const rejected = yield* service.candidateSettle(f.caller(), {
               candidateId: shared.candidateId,
@@ -4517,7 +4521,7 @@ describe("a journey check", () => {
               second.workId,
               second.attemptId,
               verdict("reproduced", "The error page came back."),
-              "strong",
+              "confirmer",
             );
             const confirmed = yield* service.candidateSettle(f.caller(), {
               candidateId: real.candidateId,
@@ -4658,7 +4662,7 @@ describe("a journey check", () => {
                 replay.workId,
                 replay.attemptId,
                 `${verdict("reproduced", "Generate plan can't finish.")}\nMISSING: optimiser`,
-                "strong",
+                "confirmer",
               );
               const settled = yield* service.candidateSettle(f.caller(), {
                 candidateId: candidate.candidateId,
@@ -4731,7 +4735,7 @@ describe("a journey check", () => {
               replay.workId,
               replay.attemptId,
               verdict("reproduced", "Seen."),
-              "strong",
+              "confirmer",
             );
             f.wakeOwner();
             assert.equal(
@@ -4846,11 +4850,19 @@ describe("a journey check", () => {
   );
 
   it.effect(
-    "confirms on the first browser model the check does not use itself, else its own",
+    "confirms on its own replay model, else the first browser model of another family, else its own",
     () => {
       const ranked: Array<{ instanceId: typeof instanceId; model: string }> = [];
+      // What the browser role says of a named model: listed when ranked, else this.
+      let offList: "off-list" | undefined = "off-list";
       const managed = {
         ranked: () => Effect.succeed(ranked),
+        startable: (input: { selection: { model: string } }) =>
+          Effect.succeed(
+            ranked.some((candidate) => candidate.model === input.selection.model)
+              ? "listed"
+              : offList,
+          ),
       } as unknown as Managed.ManagedAgentService["Service"];
       return withFixture((f, service) =>
         withTarget(
@@ -4884,19 +4896,60 @@ describe("a journey check", () => {
                 },
               });
               yield* refusedWith(guard, "No model on the browser list");
-              // In delegation order: the check's own model, then Jev and Luna. With nothing else
-              // able to run, the replay runs on the first of them and settles as not independent.
+              // In delegation order: the check's own model, then Jev and Luna on another account,
+              // which share its families. With nothing else able to run, the replay runs on the
+              // first of them and a reproduction is held when it settles.
               ranked.push(
                 { instanceId, model: routineSelection.model },
-                { instanceId, model: decisionEngines.jev.model },
-                { instanceId, model: decisionEngines.luna.model },
+                { instanceId, model: `typesafe/${decisionEngines.jev.model}` },
+                { instanceId, model: `openai-codex/${decisionEngines.luna.model}` },
               );
               assert.deepEqual(yield* guard, {
-                instanceId,
-                model: routineSelection.model,
+                selection: { instanceId, model: routineSelection.model },
               });
               ranked.push({ instanceId, model: "confirmer" }, { instanceId, model: "later" });
-              assert.deepEqual(yield* guard, { instanceId, model: "confirmer" });
+              assert.deepEqual(yield* guard, { selection: { instanceId, model: "confirmer" } });
+              // The Champion's own replay model comes first, unless it shares the check's family.
+              f.setProviders([
+                {
+                  instanceId,
+                  driver: ProviderDriverKind.make("claudeAgent"),
+                  models: [
+                    { slug: "cheap", name: "cheap" },
+                    { slug: "strong", name: "strong" },
+                    { slug: "antigravity/gemini-4-hydrogen", name: "Gemini 4 Hydrogen" },
+                  ],
+                } as unknown as ServerProvider,
+              ]);
+              const replayModel = { instanceId, model: "antigravity/gemini-4-hydrogen" };
+              yield* service.upsert(journeysConfig(directory, { replay: replayModel }));
+              // Off the browser list, so it alone carries the reason to run there.
+              const own = yield* guard;
+              assert.deepEqual(own?.selection, replayModel);
+              assert.include(own?.offPolicyReason, "own replay model");
+              // On the list, it keeps the list's authority.
+              ranked.unshift(replayModel);
+              assert.deepEqual(yield* guard, { selection: replayModel });
+              ranked.shift();
+              // One the browser role cannot start now (signed out, say) falls through to the list.
+              offList = undefined;
+              assert.deepEqual(yield* guard, { selection: { instanceId, model: "confirmer" } });
+              offList = "off-list";
+              // A project that may not use its provider falls through to the list.
+              f.providerAllowed(instanceId, false);
+              ranked.length = 0;
+              ranked.push({ instanceId: otherInstanceId, model: "confirmer" });
+              assert.deepEqual(yield* guard, {
+                selection: { instanceId: otherInstanceId, model: "confirmer" },
+              });
+              f.providerAllowed(instanceId, true);
+              // One of the check's own family is skipped.
+              yield* service.upsert(
+                journeysConfig(directory, { replay: { instanceId, model: "strong" } }),
+              );
+              assert.deepEqual(yield* guard, {
+                selection: { instanceId: otherInstanceId, model: "confirmer" },
+              });
             }).pipe(withPolicy),
         ),
       ).pipe(Effect.provideService(Managed.ManagedAgentService, managed));
@@ -4973,7 +5026,7 @@ describe("a journey check", () => {
               replay.workId,
               replay.attemptId,
               verdict("reproduced", "Seen."),
-              "strong",
+              "confirmer",
             );
             yield* service.candidateSettle(f.caller(), { candidateId });
             yield* service.candidateSettle(f.caller(), { candidateId });
@@ -4993,7 +5046,7 @@ describe("a journey check", () => {
     ),
   );
 
-  it.effect("records a verdict from the check's own model as not independent", () =>
+  it.effect("holds a reproduction by the check's own model family below a finding", () =>
     withFixture((f, service) =>
       withTarget(
         [manifest("aaaaaaaa", "commit-1"), manifest("bbbbbbbb", "commit-1")],
@@ -5001,7 +5054,7 @@ describe("a journey check", () => {
           Effect.gen(function* () {
             yield* activate(service, journeysConfig(directory));
             yield* service.runCheck({ id: config.id });
-            yield* service.journeysStart(f.caller());
+            const plan = yield* service.journeysStart(f.caller());
             const policy = yield* JourneyBrowserPolicy.JourneyBrowserPolicy;
             yield* walk(policy, f.caller().threadId, "tab-one", "/tasks");
             const { candidateId } = yield* service.journeyCandidate(f.caller(), {
@@ -5017,10 +5070,31 @@ describe("a journey check", () => {
               verdict("reproduced", "Seen."),
               routineSelection.model,
             );
+            // The check ran on that model, so moving its slot and run elsewhere mid-check changes nothing.
+            f.setProviders([
+              {
+                instanceId,
+                driver: ProviderDriverKind.make("claudeAgent"),
+                models: [
+                  { slug: "cheap", name: "cheap" },
+                  { slug: "strong", name: "strong" },
+                  { slug: "confirmer", name: "confirmer" },
+                ],
+              } as unknown as ServerProvider,
+            ]);
+            yield* service.upsert({
+              ...journeysConfig(directory),
+              models: { checks: { instanceId, model: "confirmer" } },
+            });
+            f.restartRun({ selection: { instanceId, model: "confirmer" } });
             const settled = yield* service.candidateSettle(f.caller(), { candidateId });
-            assert.equal(settled.status, "confirmed");
-            const [finding] = (yield* service.get({ id: config.id })).findings;
-            assert.include(finding?.evidence, "not independently");
+            assert.equal(settled.status, "same-model");
+            assert.equal(settled.findingId, null);
+            assert.include(settled.reason, "not a finding");
+            assert.deepEqual((yield* service.get({ id: config.id })).findings, []);
+            const { record } = yield* service.journeyRecord({ checkId: plan.checkId });
+            assert.equal(record.candidates.confirmed, 0);
+            assert.equal(record.candidates.sameModel, 1);
           }).pipe(withPolicy),
       ),
     ),
@@ -5080,7 +5154,7 @@ describe("a journey check", () => {
                 replay.workId,
                 replay.attemptId,
                 `${verdict("reproduced", "Seen.")}\nSTEPS: Typed "draft 55", left and came back.`,
-                "strong",
+                "confirmer",
               );
               yield* service.candidateSettle(f.caller(), { candidateId });
               yield* service.report(f.caller(), {
@@ -5122,7 +5196,7 @@ describe("a journey check", () => {
                 retest.workId,
                 retest.attemptId,
                 verdict("not-reproduced", "Fixed."),
-                "strong",
+                "confirmer",
               );
               const settled = yield* service.candidateSettle(f.caller(), {
                 candidateId: retest.candidateId,
@@ -5277,7 +5351,7 @@ describe("owner measurement on a live check", () => {
         request: requestOf(m),
         clientRequestId: requestId,
       });
-      const proof = proofOf(m, requestId, guarded!);
+      const proof = proofOf(m, requestId, guarded!.selection);
       yield* service.admitDelegation(proof);
       yield* service.delegationOutcome({
         ownerThreadId,
@@ -5286,7 +5360,7 @@ describe("owner measurement on a live check", () => {
         state: "started",
         commandId: proof.commandId,
       });
-      return { selection: guarded!, proof };
+      return { selection: guarded!.selection, proof };
     });
     const measurements = () =>
       service.runtimeState({ id: config.id }).pipe(Effect.map((state) => state.measurements!));
@@ -5568,7 +5642,7 @@ describe("owner measurement on a live check", () => {
               "not an independent confirmation",
             );
             eligible.add("strong");
-            assert.equal((yield* ask())?.model, "strong");
+            assert.equal((yield* ask())?.selection.model, "strong");
             assert.isNull((yield* w.measurements()).find((m) => m.role === "reviewer")!.admission);
           }),
         eligible,
@@ -5728,7 +5802,7 @@ describe("owner measurement on a live check", () => {
             ownerThreadId: w.ownerThreadId,
             request,
             clientRequestId: "race",
-          }))!;
+          }))!.selection;
           // The admission passes its pre-launch checks, then waits just before its transaction.
           const gate = yield* w.f.holdOwnerRead(
             (kinds) => kinds.length === 1 && kinds[0] === "runs",
@@ -5794,7 +5868,7 @@ describe("owner measurement on a live check", () => {
             ownerThreadId: w.ownerThreadId,
             request: w.requestOf(plan),
             clientRequestId: "race",
-          }))!;
+          }))!.selection;
           const gate = yield* w.f.holdOwnerRead(
             (kinds) => kinds.length === 1 && kinds[0] === "runs",
           );

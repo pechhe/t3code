@@ -230,6 +230,17 @@ describe("isCapacityStop", () => {
   });
 });
 
+describe("modelFamily", () => {
+  it("joins one vendor's models across accounts, and keeps any other model to itself", () => {
+    expect(Rules.modelFamily("openai-codex/gpt-6-luna")).toBe("gpt");
+    expect(Rules.modelFamily("gpt-6-luna")).toBe("gpt");
+    expect(Rules.modelFamily("claude-subscription-yardsmith/claude-sonnet-5-5")).toBe("claude");
+    expect(Rules.modelFamily("antigravity/gemini-4-hydrogen")).toBe("gemini");
+    expect(Rules.modelFamily("jev-1.14.0")).toBe("jev-1.14.0");
+    expect(Rules.modelFamily("typesafe/Jev-1.14.0")).toBe("jev-1.14.0");
+  });
+});
+
 describe("findingEvidence", () => {
   it("stays within a finding's limit and keeps what confirms the bug", () => {
     const evidence = Rules.findingEvidence({
@@ -239,7 +250,6 @@ describe("findingEvidence", () => {
       steps: "step\n".repeat(4000),
       clicks: "click".repeat(4000),
       model: "strong",
-      independent: true,
       reason: "Seen on a fresh database.",
       reproduction: `Typed "draft 55". ${"more ".repeat(1000)}`,
       screenshot: "/shots/one.png",

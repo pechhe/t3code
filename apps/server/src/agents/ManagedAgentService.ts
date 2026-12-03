@@ -260,6 +260,18 @@ export class ManagedAgentService extends Context.Service<
       },
     ) => Effect.Effect<ReadonlyArray<ModelSelection>, ManagedAgentError>;
     /**
+     * Whether one role can start `selection` now: on its list, or off it on `offPolicyReason`.
+     * Undefined when it cannot start, so a caller falls back to `ranked`.
+     */
+    readonly startable: (
+      input: Omit<Authority, "workspacePath"> & {
+        readonly request: AgentRolesInput;
+        readonly role: AgentTaskRequest["role"];
+        readonly selection: ModelSelection;
+        readonly offPolicyReason: string;
+      },
+    ) => Effect.Effect<"listed" | "off-list" | undefined, ManagedAgentError>;
+    /**
      * The chore worker's models in the order its role would try them, for work that only needs
      * text written (a compaction summary), so no workspace, sandbox or browser rule applies.
      */
@@ -939,7 +951,7 @@ const make = Effect.gen(function* () {
           candidate.model === selection.model,
       ),
     );
-    return { entry, ranked };
+    return { entry, ranked, preview: result };
   });
   // A routed model's entry gives its default to every account's copy of it.
   const pooledDefaultStance = Effect.fn("ManagedAgentService.pooledDefaultStance")(function* (
@@ -1217,6 +1229,38 @@ const make = Effect.gen(function* () {
       if (configured === undefined) return [];
       const { policy, brief } = configured;
       return (yield* discover(input, snapshot, input.role, policy, brief, false)).ranked;
+    }),
+    startable: Effect.fn("ManagedAgentService.startable")(function* (input) {
+      const snapshot = yield* currentPolicy;
+      const configured = configuredRoles(snapshot).find(({ role }) => role === input.role);
+      if (configured === undefined) return undefined;
+      const { selection, offPolicyReason, ...rest } = input;
+      // The reason rides on the request as a delegation's would, so the resolver judges an off-list model as it launches one.
+      const request = { ...rest.request, offPolicyReason } as AgentRolesInput;
+      const { preview } = yield* discover(
+        { ...rest, request, selection },
+        snapshot,
+        input.role,
+        configured.policy,
+        configured.brief,
+        false,
+      );
+      // The resolver's own choice, not its diagnostics: a named account at its reserve still starts,
+      // and an eligible account whose stated options the role refuses does not.
+      const chosen = preview.selection;
+      if (
+        chosen === null ||
+        chosen.model !== selection.model ||
+        chosen.instanceId !== selection.instanceId
+      )
+        return undefined;
+      // The resolver takes its off-list path, under its own alias, only for a model no list entry serves.
+      return preview.candidates.some(
+        (candidate) =>
+          candidate.model === chosen.model && candidate.alias === `off-policy:${chosen.model}`,
+      )
+        ? "off-list"
+        : "listed";
     }),
     otherModels: Effect.fn("ManagedAgentService.otherModels")(
       function* (input) {
