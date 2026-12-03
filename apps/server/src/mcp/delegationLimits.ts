@@ -3,6 +3,7 @@ import {
   type OrchestrationV2ThreadShell,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -56,23 +57,73 @@ export const assertBelowDelegationLimit = Effect.fn("mcp.assertBelowDelegationLi
     });
 });
 
+const NOT_DELEGATED_GUIDANCE =
+  "Is this better as a delegated task? Use `delegate_task` for work this thread owns, including work in another project or repository (`target.projectId`) and a whole Spec (`implementer` with forgeItem). If delegating failed, report that rather than starting a thread.";
+
+/** How far back the asking message may lie: wakes and notifications also start runs. */
+const ASK_RUN_WINDOW = 20;
+/** The user's latest messages a quote may come from, so a follow-up to the ask still counts. */
+const ASK_MESSAGE_WINDOW = 2;
+
+const comparable = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u2018\u2019\u201b\u2032]/gu, "'")
+    .replace(/[\u201c\u201d\u201f\u2033]/gu, '"')
+    .replace(/[\u2013\u2014]/gu, "-")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+/** A quote the model wraps in quotes or ends with a full stop still matches the words. */
+const comparableQuote = (quote: string) =>
+  comparable(quote)
+    .replace(/^["'`]+|["'`]+$/gu, "")
+    .replace(/[.\u2026]+$/u, "")
+    .trim();
+
 /**
- * An agent inside a thread must say why a new top-level thread beats a delegated
- * child; an outside client, with no calling thread, needs no reason.
+ * An agent inside a thread starts a top-level thread only when its user asked for one, shown by
+ * quoting the user's latest message; an outside client, with no calling thread, needs no quote.
  */
-export const requireWhyNotDelegated = (
+export const requireUserAsked = Effect.fn("mcp.requireUserAsked")(function* (
+  threads: Pick<ThreadManagement.ThreadManagementService["Service"], "getThreadRecords">,
   caller: { readonly id: ThreadId } | undefined,
-  whyNotDelegated: string | undefined,
-): Effect.Effect<void, OrchestratorMcpFailure> =>
-  caller === undefined || (whyNotDelegated !== undefined && whyNotDelegated.trim() !== "")
-    ? Effect.void
-    : Effect.fail(
-        new OrchestratorMcpFailure({
-          code: "invalid_request",
-          message:
-            "Is this better as a delegated task? Use `delegate_task` for work this thread owns, including a whole Spec in another project (`implementer` with forgeItem). If it must be its own thread, say why in `whyNotDelegated`.",
-        }),
-      );
+  userAsked: string | undefined,
+) {
+  if (caller === undefined) return;
+  const quote = comparableQuote(userAsked ?? "");
+  if (quote === "")
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `${NOT_DELEGATED_GUIDANCE} A new top-level thread needs the user to ask for one: quote their words in \`userAsked\`.`,
+    });
+  const { runs } = yield* threads
+    .getThreadRecords(caller.id, ["runs"], { latestRunLimit: ASK_RUN_WINDOW })
+    .pipe(Effect.mapError(unavailable));
+  const { messages } =
+    runs.length === 0
+      ? { messages: [] }
+      : yield* threads
+          .getThreadRecords(caller.id, ["messages"], {
+            messageRoles: ["user"],
+            messageRunIds: runs.map((run) => run.id),
+          })
+          .pipe(Effect.mapError(unavailable));
+  const asked = messages
+    .filter((message) => message.notification === undefined && !message.delegatedCompletion)
+    .toSorted(
+      (left, right) =>
+        DateTime.toEpochMillis(right.createdAt) - DateTime.toEpochMillis(left.createdAt),
+    )
+    .slice(0, ASK_MESSAGE_WINDOW)
+    .some((message) => comparable(message.text).includes(quote));
+  if (!asked)
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: `\`userAsked\` must quote the user's latest message word for word, and those words are not there. ${NOT_DELEGATED_GUIDANCE}`,
+    });
+});
 
 /**
  * A thread whose delegation stance is implement starts no separate thread either; an outside
@@ -104,16 +155,16 @@ export const refuseImplementStance = Effect.fn("mcp.refuseImplementStance")(func
     );
 });
 
-/** The reason is logged on the server: no thread record carries it and none should. */
-export const logWhyNotDelegated = (input: {
+/** The quoted ask is logged on the server: no thread record carries it and none should. */
+export const logUserAsked = (input: {
   readonly launchedFrom: ThreadId;
   readonly threadId: ThreadId;
-  readonly whyNotDelegated: string | undefined;
+  readonly userAsked: string | undefined;
 }) =>
-  input.whyNotDelegated === undefined
+  input.userAsked === undefined
     ? Effect.void
     : Effect.logInfo("orchestrator-mcp.thread.launched-instead-of-delegated", {
         launchedFrom: input.launchedFrom,
         threadId: input.threadId,
-        whyNotDelegated: input.whyNotDelegated,
+        userAsked: input.userAsked,
       });

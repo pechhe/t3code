@@ -57,11 +57,11 @@ export const pausedByParentStopField = {
   }),
 };
 
-export const whyNotDelegatedField = {
-  whyNotDelegated: Schema.optional(
+export const userAskedField = {
+  userAsked: Schema.optional(
     Schema.String.annotate({
       description:
-        "Required inside a thread: one sentence on why these must be separate top-level threads rather than `delegate_task` children.",
+        "Required inside a thread: the user's words asking for separate threads, quoted exactly from their latest message. Without such an ask, use `delegate_task`.",
     }),
   ),
 };

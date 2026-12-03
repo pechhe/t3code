@@ -12,11 +12,13 @@ import {
   type Project as ProjectRecord,
   type ModelSelection,
   type RuntimeMode,
+  type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
 import * as FileSystem from "effect/FileSystem";
@@ -66,6 +68,8 @@ const clientLaunchHarness = (input: {
   readonly firstMessageAccepted?: { current: boolean };
   /** The thread calling the launch; omitted means an outside client with no thread. */
   readonly caller?: OrchestrationV2ThreadShell;
+  /** The caller's user messages, oldest first. */
+  readonly callerMessages?: ReadonlyArray<Partial<OrchestrationV2ConversationMessage>>;
   /** The orchestrator refuses the new thread's mode, as under a managed ceiling. */
   readonly refusedByCeiling?: true;
 }) => {
@@ -140,6 +144,14 @@ const clientLaunchHarness = (input: {
             ),
     }),
     Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadRecords: () =>
+        Effect.succeed({
+          runs: [{ id: "run:caller" }],
+          messages: (input.callerMessages ?? []).map((message, index) => ({
+            createdAt: DateTime.makeUnsafe(index * 1000),
+            ...message,
+          })),
+        } as never),
       getMessagesById: (_threadId, messageIds) =>
         Effect.succeed(
           new Map(
@@ -238,7 +250,7 @@ const clientLaunchHarness = (input: {
   return { projectId, modelSelection, projectDefaults, dependencies: layerDependencies };
 };
 
-it.effect("a thread says why a new top-level thread beats a delegated task", () =>
+it.effect("a thread launches a top-level thread only on the user's quoted ask", () =>
   Effect.gen(function* () {
     const logs: Array<ReadonlyArray<unknown>> = [];
     const capture = Logger.make<unknown, void>(({ message }) => {
@@ -252,6 +264,11 @@ it.effect("a thread says why a new top-level thread beats a delegated task", () 
       launched,
       caller,
       firstMessageAccepted,
+      callerMessages: [
+        { text: "Start a new thread for the login bug, please." },
+        { text: "Make another thread for the export bug." },
+        { text: "Done.", notification: { kind: "monitor" } as never },
+      ],
     });
     const toolkit = yield* ProjectToolkit.pipe(
       Effect.provide(
@@ -286,7 +303,7 @@ it.effect("a thread says why a new top-level thread beats a delegated task", () 
     stance = "implement";
     const implementRefused = (yield* launch({
       title: "Fix",
-      whyNotDelegated: "The user asked for a separate thread.",
+      userAsked: "Start a new thread for the login bug",
       clientRequestId: "stance-key",
     })).at(-1)?.result;
     expect(implementRefused).toMatchObject({ code: "capability_denied" });
@@ -297,7 +314,7 @@ it.effect("a thread says why a new top-level thread beats a delegated task", () 
     stance = "orchestrate";
     const orchestrated = (yield* launch({
       title: "Fix",
-      whyNotDelegated: "The user asked for a separate thread.",
+      userAsked: "Start a new thread for the login bug",
       clientRequestId: "stance-key",
     })).at(-1)?.result;
     expect(orchestrated).toMatchObject({ projectId: caller.projectId });
@@ -324,14 +341,25 @@ it.effect("a thread says why a new top-level thread beats a delegated task", () 
     const refused = (yield* launch({ title: "Fix" })).at(-1)?.result;
     expect(refused).toMatchObject({ code: "invalid_request" });
     expect((refused as { message?: string }).message).toContain("is better as a delegated task");
-    expect((refused as { message?: string }).message).toContain("whyNotDelegated");
-    const blank = (yield* launch({ title: "Fix", whyNotDelegated: "   " })).at(-1)?.result;
+    expect((refused as { message?: string }).message).toContain("userAsked");
+    const blank = (yield* launch({ title: "Fix", userAsked: "   " })).at(-1)?.result;
     expect(blank).toMatchObject({ code: "invalid_request" });
+    // A reason of the agent's own is not the user's words.
+    const invented = (yield* launch({
+      title: "Fix",
+      userAsked: "This is independent work in another repository.",
+    })).at(-1)?.result;
+    expect(invented).toMatchObject({ code: "invalid_request" });
+    expect((invented as { message?: string }).message).toContain("word for word");
+    // A notification is not the user.
+    expect((yield* launch({ title: "Fix", userAsked: "Done" })).at(-1)?.result).toMatchObject({
+      code: "invalid_request",
+    });
     expect(launched).toHaveLength(0);
 
     const accepted = (yield* launch({
       title: "Fix",
-      whyNotDelegated: "The user asked for a separate thread.",
+      userAsked: "Start a new thread for the login bug",
     })).at(-1)?.result;
     // A thread's launch inherits its project.
     expect(accepted).toMatchObject({ projectId: caller.projectId });
@@ -341,7 +369,7 @@ it.effect("a thread says why a new top-level thread beats a delegated task", () 
       {
         launchedFrom: caller.id,
         threadId: launched[0]?.threadId,
-        whyNotDelegated: "The user asked for a separate thread.",
+        userAsked: "Start a new thread for the login bug",
       },
     ]);
   }).pipe(Effect.provide(Layer.mergeAll(Layer.mock(WorkspaceProvider.WorkspaceProvider)({})))),

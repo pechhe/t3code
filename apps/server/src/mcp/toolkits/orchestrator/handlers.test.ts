@@ -201,7 +201,7 @@ it.effect("schedule_task and create_threads are refused at the delegation limit"
       expect(
         yield* call("create_threads", {
           threads: [{ title: "Second bug", message: "Fix it" }],
-          whyNotDelegated: "The user asked for its own thread.",
+          userAsked: "The user asked for its own thread.",
         }),
       ).toContain("delegation limit");
     }).pipe(Effect.provide(layer));

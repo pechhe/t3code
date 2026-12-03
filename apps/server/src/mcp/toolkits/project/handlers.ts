@@ -54,11 +54,7 @@ import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import * as ForgeWorkItems from "../../../weave/ForgeWorkItems.ts";
 import * as WeaveAgentConnections from "../../../weave/WeaveAgentConnections.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
-import {
-  logWhyNotDelegated,
-  refuseImplementStance,
-  requireWhyNotDelegated,
-} from "../../delegationLimits.ts";
+import { logUserAsked, refuseImplementStance, requireUserAsked } from "../../delegationLimits.ts";
 import { newCommandId, readCaller, resolveProjectId, unavailable } from "../../threadAccess.ts";
 import { ProjectToolkit } from "./tools.ts";
 
@@ -308,7 +304,7 @@ export const handlers = {
                   Effect.mapError(unavailable),
                 ),
         );
-        if (!replayed) yield* requireWhyNotDelegated(caller, input.whyNotDelegated);
+        if (!replayed) yield* requireUserAsked(context.threads, caller, input.userAsked);
         const attachments = input.attachments ?? [];
         if (input.generateTitle === true && !input.message?.trim() && attachments.length === 0)
           return yield* new OrchestratorMcpFailure({
@@ -669,10 +665,10 @@ export const handlers = {
         if (admitted !== undefined && !result.resumed)
           yield* recordLinkedPick(admitted, thread, input.message ?? "");
         if (!result.resumed && caller !== undefined)
-          yield* logWhyNotDelegated({
+          yield* logUserAsked({
             launchedFrom: caller.id,
             threadId: thread.id,
-            whyNotDelegated: input.whyNotDelegated,
+            userAsked: input.userAsked,
           });
         const run = result.projection.runs.find((run) => run.userMessageId === messageId);
         return {

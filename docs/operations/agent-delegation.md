@@ -239,13 +239,16 @@ its revision and the role names, or the reason the policy is refused.
   on this environment. Use `t3_thread_launch` when the user asks for a separate
   top-level thread or when handing out a Spec on a linked environment. An agent
   launching a top-level thread with `t3_thread_launch` or `create_threads` must
-  explain in `whyNotDelegated` why a child will not do.
-  Without `whyNotDelegated`, the call is refused as an invalid request before
-  any thread, receipt or workspace exists. The server logs the reason on acceptance
-  (`orchestrator-mcp.thread.launched-instead-of-delegated`) rather than record
-  it on the thread. A caller with no calling thread, such as an outside MCP
-  client or the app's own UI, needs no reason, and a retry with the same
-  `clientRequestId` replays as before.
+  quote the user's ask in `userAsked`, word for word from one of the user's two
+  latest messages (notifications and task wakes do not count). A missing quote,
+  or one not found there, is refused as an invalid request before any thread,
+  receipt or workspace exists; the refusal points at `delegate_task`, including
+  for work in another repository and when delegating failed. The server logs the
+  quote on acceptance (`orchestrator-mcp.thread.launched-instead-of-delegated`)
+  rather than record it on the thread. A caller with no calling thread, such as
+  an outside MCP client or the app's own UI, and a launch forwarded to a linked
+  environment need no quote, and a retry with the same `clientRequestId`
+  replays as before.
 - An `isolated` task runs in its own registered workspace of the lead's
   repository, or of any other registered project's repository, on this
   computer, never the lead's checkout or the project's main checkout, and is

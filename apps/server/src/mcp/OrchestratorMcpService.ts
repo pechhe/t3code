@@ -187,11 +187,7 @@ import { DEFAULT_WAIT_MS, parkedWaitTargetsEqual } from "../orchestration-v2/par
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
 import { occupantsEverywhere as occupantsInAllProjects } from "../agents/workspaceIdentity.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
-import {
-  logWhyNotDelegated,
-  refuseImplementStance,
-  requireWhyNotDelegated,
-} from "./delegationLimits.ts";
+import { logUserAsked, refuseImplementStance, requireUserAsked } from "./delegationLimits.ts";
 import * as ManagedDelegation from "./ManagedDelegation.ts";
 import { managedTaskHandoff } from "./ManagedDelegation.ts";
 
@@ -3618,7 +3614,7 @@ const make = Effect.gen(function* () {
               // A retry replays the accepted creation, so it needs no reason again.
               if (!isRetryOfAcceptedCreation) {
                 yield* refuseImplementStance(parent.thread);
-                yield* requireWhyNotDelegated(parent.thread, input.whyNotDelegated);
+                yield* requireUserAsked(threadManagement, parent.thread, input.userAsked);
               } else if (request.prompt !== undefined) {
                 // A replay starts nothing new unless this retry brings a prompt not yet accepted.
                 const promptId = stableMessageId({ scope, requestKey: key, index });
@@ -3763,10 +3759,10 @@ const make = Effect.gen(function* () {
                   );
               }
               if (!isRetryOfAcceptedCreation)
-                yield* logWhyNotDelegated({
+                yield* logUserAsked({
                   launchedFrom: parent.thread.id,
                   threadId,
-                  whyNotDelegated: input.whyNotDelegated,
+                  userAsked: input.userAsked,
                 });
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
               const run = projection.runs.at(-1);

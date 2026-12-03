@@ -1899,6 +1899,15 @@ describe("OrchestratorMcpService provider resolution", () => {
           modelSelection,
         },
       ],
+      messages: [
+        {
+          id: "message:mcp-parent",
+          runId: parentRunId,
+          role: "user",
+          text: "The user asked for separate threads.",
+          createdAt: DateTime.makeUnsafe("2026-10-03T10:00:00Z"),
+        },
+      ],
       contextTransfers: [],
       subagents,
     }) as unknown as OrchestrationV2ThreadProjection;
@@ -3478,7 +3487,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           return yield* service
             .createThreads(scope, {
               threads: [{ prompt: "Summarize the diff." }],
-              whyNotDelegated: "The user asked for separate threads.",
+              userAsked: "The user asked for separate threads.",
               clientRequestId: `create-threads-dispatch-cause-${failingType}`,
             })
             .pipe(Effect.flip);
@@ -4057,7 +4066,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           const request = {
             threads: [{ target: { driverKind: driver, model } }],
             clientRequestId: "create-retry",
-            whyNotDelegated: "The user asked for separate top-level threads.",
+            userAsked: "Create a thread.",
           };
           const listedBefore = yield* service.listThreads(scope, {});
           for (const refused of [
@@ -4068,12 +4077,20 @@ describe("OrchestratorMcpService provider resolution", () => {
               .createThreads(scope, {
                 threads: request.threads,
                 clientRequestId: "blank-reason",
-                whyNotDelegated: "  ",
+                userAsked: "  ",
+              })
+              .pipe(Effect.flip),
+            // Words the user never wrote.
+            yield* service
+              .createThreads(scope, {
+                threads: request.threads,
+                clientRequestId: "invented-ask",
+                userAsked: "Create threads in another repository.",
               })
               .pipe(Effect.flip),
           ]) {
             assert.equal(refused.code, "invalid_request");
-            assert.include(refused.message, "whyNotDelegated");
+            assert.include(refused.message, "userAsked");
           }
           assert.equal((yield* service.listThreads(scope, {})).total, listedBefore.total);
           // A caller on Implement starts no separate thread; Orchestrate still does.
@@ -4106,7 +4123,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           );
           // A replay of an accepted creation needs no reason again.
           assert.deepEqual(
-            yield* service.createThreads(scope, { ...request, whyNotDelegated: undefined }),
+            yield* service.createThreads(scope, { ...request, userAsked: undefined }),
             first,
           );
           assert.deepInclude(logs, [
@@ -4114,7 +4131,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             {
               launchedFrom: parentThreadId,
               threadId: child.threadId,
-              whyNotDelegated: request.whyNotDelegated,
+              userAsked: request.userAsked,
             },
           ]);
 
@@ -4162,7 +4179,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           const emojiAtLimit = yield* service.createThreads(scope, {
             threads: [{ ...request.threads[0]!, prompt: `${"a".repeat(76)}😀 and more work.` }],
             clientRequestId: "emoji-title",
-            whyNotDelegated: request.whyNotDelegated,
+            userAsked: request.userAsked,
           });
           const titled = yield* orchestrator.getThreadProjection(emojiAtLimit.threads[0]!.threadId);
           assert.equal(titled.thread.title, `${"a".repeat(76)}...`);
@@ -4604,7 +4621,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   .createThreads(scope, {
                     threads: [{ prompt: "Summarize the diff.", target }],
                     clientRequestId: `disabled-threads-${testCase.name}`,
-                    whyNotDelegated: "The user asked for separate threads.",
+                    userAsked: "The user asked for separate threads.",
                   })
                   .pipe(Effect.flip);
                 assert.equal(threadError.code, "provider_unavailable");
@@ -4616,7 +4633,7 @@ describe("OrchestratorMcpService provider resolution", () => {
                   .createThreads(scope, {
                     threads: [{ prompt: "Summarize the diff.", target }],
                     clientRequestId: `delegate-threads-${testCase.name}`,
-                    whyNotDelegated: "The user asked for separate threads.",
+                    userAsked: "The user asked for separate threads.",
                   })
                   .pipe(Effect.flip);
                 assert.equal(
