@@ -5219,6 +5219,108 @@ describe("a journey check", () => {
       ),
   );
 
+  it.effect(
+    "carries a cut check's unreplayed candidates to the next check, for seven days from filing",
+    () =>
+      withFixture((f, service) =>
+        withTarget(
+          [
+            manifest("aaaaaaaa", "commit-1"),
+            manifest("bbbbbbbb", "commit-1"),
+            manifest("cccccccc", "commit-2"),
+            manifest("dddddddd", "commit-2"),
+            manifest("eeeeeeee", "commit-3"),
+          ],
+          (directory) =>
+            Effect.gen(function* () {
+              yield* activate(service, journeysConfig(directory));
+              yield* service.runCheck({ id: config.id });
+              const first = yield* service.journeysStart(f.caller());
+              assert.deepEqual(first.carried, []);
+              const policy = yield* JourneyBrowserPolicy.JourneyBrowserPolicy;
+              const owner = f.caller().threadId;
+              yield* walk(policy, owner, "tab-one", "/tasks");
+              yield* walk(policy, owner, "tab-two", "/books");
+              const lost = yield* service.journeyCandidate(f.caller(), {
+                tabId: "tab-one",
+                title: "Save is lost",
+                expected: "It saves",
+                observed: "An error page",
+              });
+              const later = yield* service.journeyCandidate(f.caller(), {
+                tabId: "tab-two",
+                title: "Books dead end",
+                expected: "It opens",
+                observed: "Nothing",
+              });
+              // Its replay had started when the check was cut short.
+              const cut = yield* service.candidateReplay(f.caller(), {
+                candidateId: lost.candidateId,
+              });
+              yield* service.report(f.caller(), {
+                samples: [quietSample],
+                findings: [],
+                summary: "Cut short.",
+                journeys: { started: 2, passed: 0, failed: 2, stopped: 0 },
+              });
+              const cutRecord = (yield* service.journeyRecord({ checkId: first.checkId })).record;
+              assert.equal(cutRecord.status, "incomplete");
+              assert.equal(cutRecord.candidates.pending, 2);
+
+              f.endRun();
+              yield* service.runCheck({ id: config.id });
+              const second = yield* service.journeysStart(f.caller());
+              assert.deepEqual(second.carried, [
+                { candidateId: lost.candidateId, title: "Save is lost", foundOn: "commit-1" },
+                { candidateId: later.candidateId, title: "Books dead end", foundOn: "commit-1" },
+              ]);
+              const replay = yield* service.candidateReplay(f.caller(), {
+                candidateId: lost.candidateId,
+              });
+              // A fresh target on this check's build, not the cut check's ended one.
+              assert.notEqual(replay.attemptId, cut.attemptId);
+              f.installReplay(
+                replay.workId,
+                replay.attemptId,
+                verdict("reproduced", "The save was lost again."),
+                "confirmer",
+              );
+              const settled = yield* service.candidateSettle(f.caller(), {
+                candidateId: lost.candidateId,
+              });
+              assert.equal(settled.status, "confirmed");
+              assert.equal((yield* service.get({ id: config.id })).findings.length, 1);
+              yield* service.report(f.caller(), {
+                samples: [quietSample],
+                findings: [],
+                summary: "Replayed what the cut check found.",
+                journeys: { started: 0, passed: 0, failed: 0, stopped: 0 },
+              });
+              const carriedRecord = (yield* service.journeyRecord({ checkId: second.checkId }))
+                .record;
+              assert.equal(carriedRecord.candidates.filed, 0);
+              assert.equal(carriedRecord.candidates.carried, 2);
+              assert.equal(carriedRecord.candidates.confirmed, 1);
+              // The one it left unreplayed still holds the check incomplete.
+              assert.equal(carriedRecord.candidates.pending, 1);
+              assert.equal(carriedRecord.status, "incomplete");
+              // The cut check's own record is history and keeps what it lost.
+              assert.equal(
+                (yield* service.journeyRecord({ checkId: first.checkId })).record.candidates
+                  .pending,
+                2,
+              );
+
+              f.endRun();
+              yield* TestClock.adjust("8 days");
+              yield* service.runCheck({ id: config.id });
+              const third = yield* service.journeysStart(f.caller());
+              assert.deepEqual(third.carried, []);
+            }).pipe(withPolicy),
+        ),
+      ),
+  );
+
   it.effect("refuses an ineligible target before any browser can start", () =>
     withFixture((f, service) =>
       withTarget(

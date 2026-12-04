@@ -99,6 +99,8 @@ export const JourneyCandidate = Schema.Struct({
   independent: Schema.optional(Schema.Boolean),
   /** What the confirming replay did, which a re-test repeats. */
   reproduction: Schema.optional(Schema.String),
+  /** The check that filed it, when that check ended before replaying it and a later one took it over. */
+  carriedFrom: Schema.optional(Schema.String),
   replay: Schema.NullOr(
     Schema.Struct({
       /** The only task a replay may be given: the owner must not steer its judge. */
@@ -135,6 +137,8 @@ const PROBE_TIMEOUT_MS = 4_000;
 const PROBES_TO_DOWN = 3;
 /** Each replay is a production server and a database clone beside the journey browsers. */
 const MAX_OPEN_REPLAYS = 4;
+/** How long a candidate no replay judged waits for a later check to judge it. */
+const CARRY_WINDOW = Duration.days(7);
 /** One per process however many services this module serves: a check absent here outlived a restart. */
 const monitors = new Map<string, Fiber.Fiber<void, never>>();
 /** Checks being finished: no monitor, not yet closed, and not a server restart's orphan. */
@@ -189,6 +193,7 @@ const emptyRecord = (input: {
   unpricedCalls: 0,
   candidates: {
     filed: 0,
+    carried: 0,
     confirmed: 0,
     sameModel: 0,
     rejected: 0,
@@ -733,7 +738,10 @@ export const make = Effect.gen(function* () {
       usd: journeys.reduce((sum, journey) => sum + journey.usd, 0),
       unpricedCalls: journeys.reduce((sum, journey) => sum + journey.unreportedCalls, 0),
       candidates: {
-        filed: candidates.filter((candidate) => candidate.kind === "candidate").length,
+        filed: candidates.filter(
+          (candidate) => candidate.kind === "candidate" && candidate.carriedFrom === undefined,
+        ).length,
+        carried: candidates.filter((candidate) => candidate.carriedFrom !== undefined).length,
         confirmed,
         sameModel: candidates.filter((candidate) => candidate.status === "same-model").length,
         rejected: rejected.length,
@@ -917,6 +925,39 @@ export const make = Effect.gen(function* () {
       .filter((checkId) => !monitors.has(checkId) && !finishing.has(checkId));
   }, Effect.mapError(failure));
 
+  /**
+   * Candidates an ended check never replayed, because a restart cut it short or its owner stopped,
+   * become this check's to replay on its own build, so no bug a journey found is dropped unjudged.
+   */
+  const carryPending = Effect.fn("ChampionJourneys.carryPending")(function* (
+    championId: string,
+    checkId: string,
+  ) {
+    const since = DateTime.formatIso(DateTime.subtractDuration(yield* DateTime.now, CARRY_WINDOW));
+    const rows = yield* sql<{ document_json: string }>`
+      SELECT candidate.document_json FROM champion_journey_candidates candidate
+      JOIN champion_journey_checks earlier ON earlier.check_id = candidate.check_id
+      WHERE candidate.champion_id = ${championId} AND candidate.check_id != ${checkId}
+        AND candidate.status = 'pending' AND earlier.status != 'running'
+        AND candidate.created_at >= ${since}
+      ORDER BY candidate.created_at`;
+    for (const row of rows) {
+      const candidate = yield* decodeCandidate(row.document_json);
+      // A re-test comes back from its open finding on every check.
+      if (candidate.kind !== "candidate") continue;
+      const carried: JourneyCandidate = {
+        ...candidate,
+        checkId,
+        carriedFrom: candidate.carriedFrom ?? candidate.checkId,
+        // Its earlier replay's target ended with that check.
+        replay: null,
+      };
+      yield* sql`UPDATE champion_journey_candidates
+        SET check_id = ${checkId}, document_json = ${yield* encodeCandidate(carried)}
+        WHERE id = ${candidate.id}`;
+    }
+  });
+
   const start = Effect.fn("ChampionJourneys.start")(
     function* (input: {
       readonly championId: string;
@@ -986,6 +1027,7 @@ export const make = Effect.gen(function* () {
         manifest,
       };
       yield* saveRecord(threadId, record);
+      yield* carryPending(input.championId, checkId);
       yield* setGrant(threadId, {
         checkId,
         allow: allowlistOf(manifest),
@@ -1056,6 +1098,13 @@ export const make = Effect.gen(function* () {
         ),
       ),
     )).flat();
+    const carried = (yield* candidatesOf(input.checkId))
+      .filter((candidate) => candidate.carriedFrom !== undefined && candidate.status === "pending")
+      .map((candidate) => ({
+        candidateId: candidate.id,
+        title: candidate.title,
+        foundOn: candidate.commit,
+      }));
     const result: ChampionJourneyPlan = {
       checkId: input.checkId,
       commit: manifest.commit,
@@ -1067,6 +1116,7 @@ export const make = Effect.gen(function* () {
       covered: covered.slice(0, 64),
       changedSinceLastCheck: changed.slice(0, 200),
       retests,
+      carried,
       ...(manifest.missingServices === undefined
         ? {}
         : { missingServices: manifest.missingServices }),

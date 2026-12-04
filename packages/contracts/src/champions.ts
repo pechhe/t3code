@@ -661,6 +661,8 @@ export const ChampionJourneyCheckRecord = Schema.Struct({
   unpricedCalls: Schema.Int,
   candidates: Schema.Struct({
     filed: Schema.Int,
+    /** Filed by an earlier check that ended before replaying them, and replayed by this one. */
+    carried: Schema.Int.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
     confirmed: Schema.Int,
     /** Reproduced only by a model of the check's own family, so held below a finding. */
     sameModel: Schema.Int.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
@@ -721,6 +723,14 @@ export const ChampionJourneyPlan = Schema.Struct({
   changedSinceLastCheck: Schema.Array(Schema.String).check(Schema.isMaxLength(200)),
   /** Confirmed bugs a later build may have fixed: replay each one. */
   retests: Schema.Array(Schema.Struct({ findingId: Schema.String, title: Schema.String })),
+  /** Candidates an earlier check filed but ended before replaying, now this check's to replay on its build. */
+  carried: Schema.Array(
+    Schema.Struct({
+      candidateId: Schema.String,
+      title: Schema.String,
+      foundOn: Schema.NullOr(Schema.String),
+    }),
+  ),
   /** Services the target lacks, and what cannot work without each. */
   missingServices: Schema.optional(
     Schema.Array(Schema.Struct({ name: Schema.String, what: Schema.String })),
