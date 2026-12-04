@@ -12,7 +12,6 @@ export const ForgeHomeNoteKind = Schema.Literals([
   "decision",
   "gate_removal",
   "batch_failure",
-  "arc_review_request",
   "arc_review_revise",
   "arc_review_decline",
 ]);

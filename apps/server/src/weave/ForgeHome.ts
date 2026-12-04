@@ -267,7 +267,7 @@ interface ConfirmedClaims {
 }
 
 const isArcNoteKind = (kind: ForgeHomeNoteKind) =>
-  kind === "arc_review_request" || kind === "arc_review_revise" || kind === "arc_review_decline";
+  kind === "arc_review_revise" || kind === "arc_review_decline";
 
 const WeaveNoteItem = Schema.Struct({
   id: Schema.String,
@@ -387,9 +387,8 @@ const t3SessionRefOf = (environmentId: string, threadId: string) => ({
 });
 
 /**
- * The thread an Arc request or Revise note lands in, named as `submit_arc_review` takes it: an agent reaching Weave as
- * its person (Executor) has no other way to tell Forge its thread, and Forge sends the owner's Revise or Decline to it
- * once it matches the thread this delivery is reported with. A Decline asks for nothing more, so it names none.
+ * A Revise note names the receiving thread for resubmission, including when delivery fell back
+ * to a new thread. Forge routes the owner's next Revise or Decline to the submitted thread.
  */
 const arcReviewThreadText = (thread: { readonly harness: string; readonly sessionRef: string }) =>
   `This thread, for \`submit_arc_review\`: pass \`thread: ${JSON.stringify(thread)}\` so your owner's Revise or Decline comes back here.`;
@@ -405,10 +404,6 @@ const claimedNoteBody = (row: DeliveryRow) => {
       return `${row.specLabel} was accepted. ${row.note}`;
     case "decision":
       return `Your owner sent back ${row.decisionLabel ? `Decision ${row.decisionLabel}, which` : "a Decision that"} ${row.specLabel} proposed, to revise or drop: ${row.note}`;
-    case "arc_review_request":
-      return row.note
-        ? `Please review Arc ${arcTarget} and submit your review with \`submit_arc_review\`.\n\n${row.note}`
-        : `Please review Arc ${arcTarget} and submit your review with \`submit_arc_review\`.`;
     case "arc_review_revise":
       return `Your owner asked for changes to the Arc review on ${arcTarget}: ${row.note}`;
     case "arc_review_decline":
@@ -423,9 +418,7 @@ const claimedNoteMessageText = (
   thread: { readonly harness: string; readonly sessionRef: string },
 ) => {
   const text = claimedNoteBody(row);
-  return row.noteKind === "arc_review_request" || row.noteKind === "arc_review_revise"
-    ? `${text}\n\n${arcReviewThreadText(thread)}`
-    : text;
+  return row.noteKind === "arc_review_revise" ? `${text}\n\n${arcReviewThreadText(thread)}` : text;
 };
 
 const notConnected = new ForgeHomeError({
@@ -734,10 +727,10 @@ const make = Effect.gen(function* () {
     cached = undefined;
   });
 
-  // Notes queued in one pass can share a time: they go in the order Weave listed them.
+  // Keep listing order for notes that share a timestamp. Never retry retired Arc requests.
   const unreportedDeliveries = sql<NoteKey>`
       SELECT weave_origin AS "weaveOrigin", finding_id AS "findingId" FROM build_send_back_deliveries
-      WHERE reported_at IS NULL
+      WHERE reported_at IS NULL AND note_kind <> 'arc_review_request'
       ORDER BY created_at, rowid
     `;
 
@@ -799,7 +792,6 @@ const make = Effect.gen(function* () {
       return yield* undeliverable("The lead thread no longer exists.");
     if (row.claimed === 0 && shell?.archivedAt !== null)
       return yield* undeliverable("The lead thread is archived.");
-    // An Arc note names the thread it lands in, so its agent can pass it to `submit_arc_review`.
     const textFor = (threadId: string) =>
       row.claimed === 0
         ? sendBackMessageText(row)
