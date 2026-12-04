@@ -1102,44 +1102,139 @@ describe("Pi tool discovery permissions", () => {
   it.each(["read-only", "approval-required", "auto-accept-edits"])(
     "auto-approves only trusted compaction recall in %s mode",
     async (mode) => {
-      const source = "git:github.com/choam2426/vcc-hybrid";
-      const cases = [
-        { label: "user package", sourceInfo: { source, scope: "user" }, trusted: true },
-        { label: "project package", sourceInfo: { source, scope: "project" }, trusted: false },
-        { label: "missing scope", sourceInfo: { source }, trusted: false },
-        { label: "missing provenance", sourceInfo: undefined, trusted: false },
-        ...[
-          "git:github.com/other/vcc-hybrid",
-          `${source}-other`,
-          "npm:vcc-hybrid",
-          "/user/vcc-hybrid",
-        ].map((untrustedSource) => ({
-          label: untrustedSource,
-          sourceInfo: { source: untrustedSource, scope: "user" },
-          trusted: false,
-        })),
-      ];
-      const readOnly = mode === "read-only";
-      const toolName = "vcc_hybrid_recall";
-      for (const { label, sourceInfo, trusted } of cases) {
-        const extension = await loadPiT3Extension({
-          environment: readOnly ? { T3_PI_READ_ONLY: "1" } : { T3_PI_RUNTIME_MODE: mode },
-          allTools: [{ name: toolName, ...(sourceInfo === undefined ? {} : { sourceInfo }) }],
-        });
-        let asked = false;
-        const result = await extension.hook<ToolCallHook>("tool_call")(
-          { toolName, input: {} },
+      const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-pi-vcc-recall-"));
+      try {
+        const agentConfig = NodePath.join(root, "agent-config");
+        const localSource = NodePath.join(agentConfig, "pi", "vcc-hybrid");
+        await NodeFSP.mkdir(localSource, { recursive: true });
+        const rootAlias = NodePath.join(root, "agent-config-alias");
+        await NodeFSP.symlink(agentConfig, rootAlias);
+        const outsidePkg = NodePath.join(root, "outside-vcc-hybrid");
+        await NodeFSP.mkdir(outsidePkg, { recursive: true });
+        const escapeConfig = NodePath.join(root, "escape-config");
+        await NodeFSP.mkdir(NodePath.join(escapeConfig, "pi"), { recursive: true });
+        const escapePkg = NodePath.join(escapeConfig, "pi", "vcc-hybrid");
+        await NodeFSP.symlink(outsidePkg, escapePkg);
+        const danglingConfig = NodePath.join(root, "dangling-config");
+        await NodeFSP.mkdir(NodePath.join(danglingConfig, "pi"), { recursive: true });
+        const danglingPkg = NodePath.join(danglingConfig, "pi", "vcc-hybrid");
+        await NodeFSP.symlink(NodePath.join(root, "does-not-exist"), danglingPkg);
+        const missingConfig = NodePath.join(root, "missing-config");
+        await NodeFSP.mkdir(missingConfig, { recursive: true });
+        const siblingPkg = NodePath.join(agentConfig, "pi", "vcc-hybrid-other");
+        await NodeFSP.mkdir(siblingPkg, { recursive: true });
+
+        const source = "git:github.com/choam2426/vcc-hybrid";
+        const cases = [
+          { label: "user package", sourceInfo: { source, scope: "user" }, trusted: true },
           {
-            ui: {
-              confirm: async () => {
-                asked = true;
-                return false;
+            label: "local agent-config package",
+            sourceInfo: { source: localSource, scope: "user" },
+            agentConfigRoot: agentConfig,
+            trusted: true,
+          },
+          {
+            label: "local agent-config package with trailing slash",
+            sourceInfo: { source: `${localSource}/`, scope: "user" },
+            agentConfigRoot: agentConfig,
+            trusted: true,
+          },
+          {
+            label: "local package via root symlink alias",
+            sourceInfo: { source: NodePath.join(rootAlias, "pi", "vcc-hybrid"), scope: "user" },
+            agentConfigRoot: agentConfig,
+            trusted: true,
+          },
+          {
+            label: "local package when config root is symlink alias",
+            sourceInfo: { source: localSource, scope: "user" },
+            agentConfigRoot: rootAlias,
+            trusted: true,
+          },
+          {
+            label: "outside symlinked package under config root",
+            sourceInfo: { source: escapePkg, scope: "user" },
+            agentConfigRoot: escapeConfig,
+            trusted: false,
+          },
+          {
+            label: "outside target matching symlinked package under config root",
+            sourceInfo: { source: outsidePkg, scope: "user" },
+            agentConfigRoot: escapeConfig,
+            trusted: false,
+          },
+          {
+            label: "dangling package symlink under config root",
+            sourceInfo: { source: danglingPkg, scope: "user" },
+            agentConfigRoot: danglingConfig,
+            trusted: false,
+          },
+          {
+            label: "missing package directory under config root",
+            sourceInfo: { source: NodePath.join(missingConfig, "pi", "vcc-hybrid"), scope: "user" },
+            agentConfigRoot: missingConfig,
+            trusted: false,
+          },
+          {
+            label: "local package without agentConfigRoot",
+            sourceInfo: { source: localSource, scope: "user" },
+            trusted: false,
+          },
+          {
+            label: "project-scoped local package",
+            sourceInfo: { source: localSource, scope: "project" },
+            agentConfigRoot: agentConfig,
+            trusted: false,
+          },
+          { label: "project package", sourceInfo: { source, scope: "project" }, trusted: false },
+          { label: "missing scope", sourceInfo: { source }, trusted: false },
+          { label: "missing provenance", sourceInfo: undefined, trusted: false },
+          ...[
+            "git:github.com/other/vcc-hybrid",
+            `${source}-other`,
+            "npm:vcc-hybrid",
+            "/user/vcc-hybrid",
+            siblingPkg,
+            NodePath.join(localSource, "..", "vcc-hybrid-other"),
+            "pi/vcc-hybrid",
+          ].map((untrustedSource) => ({
+            label: untrustedSource,
+            sourceInfo: { source: untrustedSource, scope: "user" },
+            agentConfigRoot: agentConfig,
+            trusted: false,
+          })),
+        ];
+        const readOnly = mode === "read-only";
+        const toolName = "vcc_hybrid_recall";
+        for (const { label, sourceInfo, agentConfigRoot, trusted } of cases) {
+          const extension = await loadPiT3Extension({
+            environment: {
+              ...(readOnly
+                ? { T3_PI_READ_ONLY: "1", T3_PI_AGENT_ROLE: "scout" }
+                : { T3_PI_RUNTIME_MODE: mode }),
+              ...(agentConfigRoot === undefined
+                ? {}
+                : { T3_PI_AGENT_CONFIG_ROOT: agentConfigRoot }),
+            },
+            allTools: [{ name: toolName, ...(sourceInfo === undefined ? {} : { sourceInfo }) }],
+          });
+          let asked = false;
+          const result = await extension.hook<ToolCallHook>("tool_call")(
+            { toolName, input: {} },
+            {
+              ui: {
+                confirm: async () => {
+                  asked = true;
+                  return false;
+                },
               },
             },
-          },
-        );
-        assert.equal(result?.block === true, !trusted, label);
-        assert.equal(asked, !trusted && !readOnly, label);
+          );
+          assert.equal(result?.block === true, !trusted, label);
+          assert.equal(asked, !trusted && !readOnly, label);
+        }
+      } finally {
+        await NodeFSP.rm(root, { recursive: true, force: true });
       }
     },
   );

@@ -579,8 +579,33 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     env(ROLE_ENV) === "scout" &&
     (name === "google_search" || name === "read_url_content" || isDonsetchWebTool(name, ctx));
 
+  const within = (parent: string, child: string) => {
+    const relative = NodePath.relative(parent, child);
+    return relative === "" || (relative !== ".." && !relative.startsWith(".." + NodePath.sep) && !NodePath.isAbsolute(relative));
+  };
+  const expandHomePath = (path: string) =>
+    path.startsWith("~/") ? NodePath.join(NodeOS.homedir(), path.slice(2)) : path;
+  const isLocalVccHybridPackageSource = (source: string) => {
+    const configRoot = env(CONFIG_ROOT_ENV);
+    if (!configRoot) return false;
+    const expandedSource = expandHomePath(source);
+    const expandedRoot = expandHomePath(configRoot);
+    if (!NodePath.isAbsolute(expandedSource) || !NodePath.isAbsolute(expandedRoot)) return false;
+    try {
+      const resolvedRoot = NodeFS.realpathSync(expandedRoot);
+      const resolvedExpected = NodeFS.realpathSync(NodePath.join(resolvedRoot, "pi", "vcc-hybrid"));
+      if (!within(resolvedRoot, resolvedExpected) || resolvedExpected === resolvedRoot) return false;
+      if (!NodeFS.statSync(resolvedExpected).isDirectory()) return false;
+      return NodeFS.realpathSync(expandedSource) === resolvedExpected;
+    } catch {
+      return false;
+    }
+  };
   const isVccHybridPackageSource = (source: string | undefined) =>
-    source !== undefined && ${/^git:(?:https:\/\/)?github\.com\/choam2426\/vcc-hybrid(?:\.git)?(?:@[^\s/]+)?$/u}.test(source);
+    source !== undefined && (
+      ${/^git:(?:https:\/\/)?github\.com\/choam2426\/vcc-hybrid(?:\.git)?(?:@[^\s/]+)?$/u}.test(source) ||
+      isLocalVccHybridPackageSource(source)
+    );
   const isVccHybridRecallTool = (name: string) =>
     name === "vcc_hybrid_recall" &&
     pi.getAllTools?.().some((tool) =>
@@ -1005,10 +1030,6 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   });
   const realPath = async (path: string) => NodeFSP.realpath(path).catch(() => NodePath.resolve(path));
-  const within = (parent: string, child: string) => {
-    const relative = NodePath.relative(parent, child);
-    return relative === "" || (relative !== ".." && !relative.startsWith(".." + NodePath.sep) && !NodePath.isAbsolute(relative));
-  };
   pi.on("before_agent_start", async (event) => {
     register();
     const options = event.systemPromptOptions;
