@@ -305,6 +305,24 @@ const runBackgroundOperations = Effect.fn("TestRemoteRegistration.runBackgroundO
   },
 );
 
+const relayFetchMock = () =>
+  vi.fn((request: RequestInfo | URL) => {
+    const url = request instanceof Request ? request.url : String(request);
+    return Promise.resolve(
+      Response.json(
+        url.endsWith("/v1/client/dpop-token")
+          ? {
+              access_token: "relay-dpop-token",
+              issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
+              token_type: "DPoP",
+              expires_in: 300,
+              scope: "mobile:registration",
+            }
+          : { ok: true },
+      ),
+    );
+  });
+
 describe("makeRelayDeviceRegistrationRequest", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
@@ -574,22 +592,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
   });
 
   it.effect("registers the APNs device when cloud auth becomes available", () => {
-    const fetchMock = vi.fn((request: RequestInfo | URL) => {
-      const url = request instanceof Request ? request.url : String(request);
-      return Promise.resolve(
-        Response.json(
-          url.endsWith("/v1/client/dpop-token")
-            ? {
-                access_token: "relay-dpop-token",
-                issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
-                token_type: "DPoP",
-                expires_in: 300,
-                scope: "mobile:registration",
-              }
-            : { ok: true },
-        ),
-      );
-    });
+    const fetchMock = relayFetchMock();
     vi.stubGlobal("fetch", fetchMock);
     Constants.expoConfig!.extra = {
       relay: {
@@ -630,10 +633,14 @@ describe("makeRelayDeviceRegistrationRequest", () => {
         }),
       ).toMatchObject({ ok: true });
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
-    }).pipe(Effect.provide(layerRelayTest));
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+      Effect.provide(layerRelayTest),
+    );
   });
 
   it.effect("keeps a registered status when a later refresh fails", () => {
+    vi.stubGlobal("fetch", relayFetchMock());
     Constants.expoConfig!.extra = {
       relay: {
         url: "https://relay.example.test/",
@@ -650,7 +657,10 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       );
       yield* refreshAgentAwarenessRegistration();
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
-    }).pipe(Effect.provide(layerRelayTest));
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+      Effect.provide(layerRelayTest),
+    );
   });
 
   it.effect("leaves the signed-out status alone when an obsolete registration fails", () => {
@@ -670,6 +680,7 @@ describe("makeRelayDeviceRegistrationRequest", () => {
   });
 
   it.effect("does not re-register the same account when nothing has changed", () => {
+    vi.stubGlobal("fetch", relayFetchMock());
     Constants.expoConfig!.extra = {
       relay: {
         url: "https://relay.example.test/",
@@ -687,7 +698,10 @@ describe("makeRelayDeviceRegistrationRequest", () => {
       yield* refreshAgentAwarenessRegistration();
       expect(getAgentAwarenessRegistrationStatus()).toBe("registered");
       expect(saveAgentAwarenessRegistrationRecord).not.toHaveBeenCalled();
-    }).pipe(Effect.provide(layerRelayTest));
+    }).pipe(
+      Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
+      Effect.provide(layerRelayTest),
+    );
   });
 
   it.effect("continues queued device registration after a failed auth lookup", () => {
