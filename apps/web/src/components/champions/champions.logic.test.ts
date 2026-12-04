@@ -521,6 +521,7 @@ describe("parseMetricDrafts", () => {
     for (const input of [
       metric(),
       metric({ collect: ["df", "-k", "/"] }),
+      metric({ fromRecord: "concurrencyReached" }),
       metric({ required: false, baseline: 40, staleAfterMs: 7_200_000 }),
     ]) {
       const parsed = parseMetricDrafts([metricDraftOf(input)]);

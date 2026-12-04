@@ -455,3 +455,66 @@ describe("describeSteps", () => {
     );
   });
 });
+
+describe("recordReading", () => {
+  const record = (overrides: Record<string, unknown> = {}) =>
+    ({
+      checkId: "check-1",
+      status: "complete",
+      reason: null,
+      reduced: null,
+      commit: "commit-1",
+      journeyLimit: 32,
+      journeys: { started: 32, passed: 12, failed: 8, stopped: 12, running: 0, stoppedByLimit: 5 },
+      concurrencyReached: 24,
+      ceilingMeasured: 26,
+      decisions: 140,
+      usd: 0.018241356,
+      unpricedCalls: 0,
+      candidates: {
+        filed: 8,
+        carried: 0,
+        confirmed: 0,
+        sameModel: 0,
+        rejected: 8,
+        pending: 0,
+        rejectionReasons: [],
+      },
+      ...overrides,
+    }) as never;
+
+  it("reads the record's own counts, never the plan", () => {
+    const atOnce = Rules.recordReading("concurrencyReached", record());
+    expect(atOnce).toMatchObject({ status: "measured", value: 24, revision: "commit-1" });
+    expect(atOnce.evidence).toContain("against 26 this machine has been shown to carry");
+    expect(Rules.recordReading("usd", record()).value).toBe(0.018241356);
+    expect(Rules.recordReading("candidates.confirmed", record()).value).toBe(0);
+    expect(Rules.recordReading("journeys.reachedEnd", record()).value).toBe(62.5);
+  });
+
+  it("keeps an incomplete check's numbers and says why it did not finish", () => {
+    const reading = Rules.recordReading(
+      "journeys.reachedEnd",
+      record({ status: "incomplete", reason: "The server restarted." }),
+    );
+    expect(reading.status).toBe("measured");
+    expect(reading.evidence).toContain("incomplete: The server restarted.");
+  });
+
+  it("gives no number when no journey ran", () => {
+    expect(Rules.recordReading("candidates.confirmed", undefined)).toMatchObject({
+      status: "unknown",
+      value: null,
+    });
+    expect(
+      Rules.recordReading(
+        "candidates.confirmed",
+        record({
+          status: "deferred",
+          reason: "Busy.",
+          journeys: { started: 0, passed: 0, failed: 0, stopped: 0, running: 0, stoppedByLimit: 0 },
+        }),
+      ),
+    ).toMatchObject({ status: "insufficient", value: null });
+  });
+});

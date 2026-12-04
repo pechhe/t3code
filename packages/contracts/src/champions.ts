@@ -34,6 +34,18 @@ export type ChampionLifecycle = typeof ChampionLifecycle.Type;
 export const ChampionMetricCommand = Schema.Array(
   Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2000)),
 ).check(Schema.isMinLength(1), Schema.isMaxLength(32));
+/**
+ * A reading a journey check's server record already holds, which the server writes as the
+ * metric's sample when the check ends: `candidates.confirmed`, `concurrencyReached` (set against
+ * `ceilingMeasured`), `usd`, and `journeys.reachedEnd` (passed and failed over started, in percent).
+ */
+export const ChampionJourneyRecordReading = Schema.Literals([
+  "candidates.confirmed",
+  "concurrencyReached",
+  "usd",
+  "journeys.reachedEnd",
+]);
+export type ChampionJourneyRecordReading = typeof ChampionJourneyRecordReading.Type;
 export const ChampionMetricInput = Schema.Struct({
   id: ChampionLabel,
   name: ChampionLabel,
@@ -49,6 +61,8 @@ export const ChampionMetricInput = Schema.Struct({
   maximum: Schema.NullOr(Schema.Finite),
   /** Argument list the server runs, without a shell, to read this metric; absent means an agent measures it. */
   collect: Schema.optional(ChampionMetricCommand),
+  /** On a journey Champion, the check record field the server reads this metric from; absent means collect or an agent. */
+  fromRecord: Schema.optional(ChampionJourneyRecordReading),
   /** A value beyond the target that starts a case at once; only for direction higher or lower. Changing it keeps the version. */
   alarm: Schema.optional(Schema.Finite),
 });

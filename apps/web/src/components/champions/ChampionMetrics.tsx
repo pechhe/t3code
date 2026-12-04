@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- The fork-only Champions page predates the rule and has no translations yet. */
 import {
   CHAMPION_READING_STATUS_LABELS,
   championReading,
@@ -135,12 +136,21 @@ function MetricDetail(props: {
       <dl className="grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1">
         {metric.description ? <DetailRow label="Means">{metric.description}</DetailRow> : null}
         <DetailRow label="Source">{metric.source}</DetailRow>
-        {metric.collect ? (
+        {metric.collect || metric.fromRecord ? (
           <DetailRow label="Measured by">
-            <span>The server runs this command in the project at each check</span>
-            <code className="mt-1 block whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
-              {formatChampionCommand(metric.collect)}
-            </code>
+            {metric.collect ? (
+              <>
+                <span>The server runs this command in the project at each check</span>
+                <code className="mt-1 block whitespace-pre-wrap break-all rounded-md bg-muted px-2 py-1.5 font-mono text-xs">
+                  {formatChampionCommand(metric.collect)}
+                </code>
+              </>
+            ) : (
+              <span>
+                The server reads <code className="font-mono text-xs">{metric.fromRecord}</code> from
+                each check's journey record
+              </span>
+            )}
           </DetailRow>
         ) : null}
         {metric.context ? <DetailRow label="Context">{metric.context}</DetailRow> : null}
@@ -183,7 +193,9 @@ function MetricDetail(props: {
             <DetailRow label="Reported by">
               <span>
                 {latest.provenance === "server-collected"
-                  ? "The server, from the metric's command"
+                  ? metric.fromRecord
+                    ? "The server, from the check's journey record"
+                    : "The server, from the metric's command"
                   : "The agent that ran the check"}
               </span>
               {latest.revision ? (

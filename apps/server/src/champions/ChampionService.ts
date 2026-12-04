@@ -9,6 +9,7 @@ import {
   isCandidateWorkId,
   modelFamily,
   parseVerdict,
+  recordReading,
   sameFailure,
   replayBrief,
   shardOfOrigin,
@@ -357,7 +358,11 @@ const metricInputOf = (metric: ChampionMetricInput): ChampionMetricInput => ({
   minimum: metric.minimum,
   maximum: metric.maximum,
   ...(metric.collect === undefined ? {} : { collect: metric.collect }),
+  ...(metric.fromRecord === undefined ? {} : { fromRecord: metric.fromRecord }),
 });
+/** Whether the server, not an agent, takes this metric's reading. */
+const serverRead = (metric: ChampionMetricInput) =>
+  metric.collect !== undefined || metric.fromRecord !== undefined;
 const withAlarm = <M extends ChampionMetricInput>(metric: M, alarm: number | undefined): M => {
   const { alarm: _previous, ...rest } = metric;
   return (alarm === undefined ? rest : { ...rest, alarm }) as M;
@@ -1392,6 +1397,9 @@ const make = Effect.gen(function* () {
       check.metrics.some((m) => m.collect !== undefined)
         ? "Never measure or report a collected metric, including one whose collection failed; say in your summary what a failed collection needs."
         : null,
+      check.metrics.some((m) => m.fromRecord !== undefined)
+        ? "Metrics read from the journey record are written by the server from this check's record when you report; never report them."
+        : null,
       "Follow each frozen metric method. Copy metricId, version, unit and source verbatim from t3_champions_check_context; never paraphrase source. Put actual execution commands, paths and collection details in evidence. If collection fails, report value null with status error and explain why; never invent a numeric value, report stale readings as healthy or disguise a source change as improvement.",
       `Findings are a work queue (at most ${MAX_OPEN_FINDINGS} open), not a progress journal: the server raises metric breaches itself, and each finding opens a case an agent will work, so open one only for something that needs work. Start its evidence with one plain sentence naming the problem and its effect; raw numbers and commands follow.`,
       `When a metric cannot show progress (blank, insufficient, or measuring the wrong thing), say so and change it with t3_champions_metrics action submit. ${METRIC_RULE}`,
@@ -2054,6 +2062,19 @@ const make = Effect.gen(function* () {
           detail: `${metric.name}: an alarm is a value beyond the target of a higher or lower metric (above its maximum for lower, below its minimum for higher); a range metric carries none.`,
         });
     }
+    for (const metric of input.metrics) {
+      if (metric.fromRecord === undefined) continue;
+      if (metric.collect !== undefined)
+        return yield* new ChampionError({
+          reason: "invalid",
+          detail: `${metric.name}: a metric is read by collect or from the journey record, not both.`,
+        });
+      if (before.champion.journeys === undefined)
+        return yield* new ChampionError({
+          reason: "invalid",
+          detail: `${metric.name}: only a journey Champion keeps a journey record to read fromRecord from.`,
+        });
+    }
     const readings =
       options?.prove === false ? new Map<string, number>() : yield* proveCommands(before, input);
     return yield* mutate(
@@ -2218,10 +2239,7 @@ const make = Effect.gen(function* () {
       checkId: check.id,
       messageId: check.messageId,
       // A goal review measures nothing; it reads the readings instead.
-      metrics:
-        check.kind === "review"
-          ? []
-          : check.metrics.filter((metric) => metric.collect === undefined),
+      metrics: check.kind === "review" ? [] : check.metrics.filter((metric) => !serverRead(metric)),
       ...(check.samples === undefined || check.kind === "review"
         ? {}
         : { collected: check.samples }),
@@ -2982,10 +3000,13 @@ const make = Effect.gen(function* () {
                       reason: "invalid",
                       validation: { sampleIndex, field: "metricId" },
                     });
-                  if (metric.collect !== undefined)
+                  if (serverRead(metric))
                     return yield* new ChampionError({
                       reason: "invalid",
-                      detail: `The server reads ${metric.id} by command and has recorded it for this check. Leave it out of samples.`,
+                      detail:
+                        metric.collect !== undefined
+                          ? `The server reads ${metric.id} by command and has recorded it for this check. Leave it out of samples.`
+                          : `The server reads ${metric.id} from this check's journey record when you report. Leave it out of samples.`,
                       validation: { sampleIndex, field: "metricId" },
                     });
                   const field =
@@ -3034,7 +3055,7 @@ const make = Effect.gen(function* () {
                 if (
                   check.metrics.some(
                     (metric) =>
-                      metric.collect === undefined &&
+                      !serverRead(metric) &&
                       (metric.required ?? true) &&
                       !samples.some((s) => s.metricId === metric.id),
                   )
@@ -3043,6 +3064,56 @@ const make = Effect.gen(function* () {
                     reason: "invalid",
                     validation: { field: "samples" },
                   });
+                // The record is the server's own count, so no model copies it and none can mis-copy it.
+                if (doc.champion.journeys !== undefined)
+                  for (const metric of check.metrics) {
+                    if (metric.fromRecord === undefined) continue;
+                    const reading = recordReading(metric.fromRecord, journeyCheck);
+                    const sample: ChampionSample = {
+                      metricId: metric.id,
+                      version: metric.version,
+                      unit: metric.unit,
+                      status: reading.status,
+                      value: reading.value,
+                      observedAt: (journeyCheck?.endedAt ??
+                        collectedAt) as ChampionSample["observedAt"],
+                      source: metric.source,
+                      evidence: reading.evidence,
+                      revision: reading.revision,
+                      championId: check.championId,
+                      checkId: check.id,
+                      seriesId: metric.seriesId,
+                      collectedAt,
+                      threadId: check.threadId,
+                      runId: null,
+                      modelSelection: null,
+                      provenance: "server-collected",
+                    };
+                    samples.push(sample);
+                    const previous = doc.champion.latestSamples?.find(
+                      (s) => s.metricId === metric.id,
+                    );
+                    if (
+                      !(yield* raiseBreach(
+                        findings,
+                        check,
+                        metric,
+                        sample,
+                        collectedAt,
+                        previous,
+                        "The check's journey record says",
+                      ))
+                    )
+                      findingsLimited = true;
+                    const closed = yield* recoverMetric(
+                      findings,
+                      check.championId,
+                      metric,
+                      sample.value,
+                      collectedAt,
+                    );
+                    if (closed !== undefined) recovered.push(closed);
+                  }
               }
               const lateLearnings: ChampionLearningCandidateInput[] = [];
               for (const qualitative of input.findings) {

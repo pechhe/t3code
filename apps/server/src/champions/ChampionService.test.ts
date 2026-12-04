@@ -4757,6 +4757,96 @@ describe("a journey check", () => {
     ),
   );
 
+  it.effect("writes record-read metrics from the check's record, not from its owner", () =>
+    withFixture((f, service) =>
+      withTarget([manifest("aaaaaaaa", "commit-1")], (directory) =>
+        Effect.gen(function* () {
+          const fromRecord = (
+            id: string,
+            field: NonNullable<ChampionMetricInput["fromRecord"]>,
+            floor: number | null = null,
+          ): ChampionMetricInput => ({
+            id,
+            name: id,
+            description: id,
+            unit: "n",
+            source: "the check's journey record",
+            context: "record",
+            direction: floor === null ? "observe" : "higher",
+            minimum: floor,
+            maximum: null,
+            fromRecord: field,
+          });
+          yield* service.upsert(journeysConfig(directory));
+          yield* service.changeMetrics({
+            id: config.id,
+            metrics: [
+              fromRecord("at-once", "concurrencyReached"),
+              fromRecord("completed", "journeys.reachedEnd", 70),
+              fromRecord("confirmed", "candidates.confirmed"),
+            ],
+            reason: "Read the record",
+          });
+          yield* service.runCheck({ id: config.id });
+          assert.deepEqual((yield* service.checkContext(f.caller())).metrics, []);
+          const plan = yield* service.journeysStart(f.caller());
+          const policy = yield* JourneyBrowserPolicy.JourneyBrowserPolicy;
+          yield* walk(policy, f.caller().threadId, "tab-one", "/tasks");
+          yield* refusedWith(
+            service.report(f.caller(), {
+              samples: [
+                { ...sample, metricId: "at-once", unit: "n", value: 32, source: "the plan" },
+              ],
+              findings: [],
+              summary: "Copied by hand.",
+            }),
+            "journey record",
+          );
+          yield* service.report(f.caller(), {
+            samples: [],
+            findings: [],
+            summary: "One journey.",
+            journeys: { started: 1, passed: 1, failed: 0, stopped: 0 },
+          });
+          const { record } = yield* service.journeyRecord({ checkId: plan.checkId });
+          const detail = yield* service.get({ id: config.id });
+          const latest = new Map(detail.champion.latestSamples?.map((s) => [s.metricId, s]));
+          assert.equal(latest.get("at-once")?.value, record.concurrencyReached);
+          assert.equal(latest.get("confirmed")?.value, 0);
+          assert.equal(latest.get("completed")?.value, 100);
+          assert.equal(latest.get("completed")?.revision, "commit-1");
+          const { samples } = yield* service.history({ id: config.id });
+          assert.isTrue(
+            samples
+              .filter((s) => s.checkId === plan.checkId)
+              .every((s) => s.provenance === "server-collected" && s.runId === null),
+          );
+        }).pipe(withPolicy),
+      ),
+    ),
+  );
+
+  it.effect("keeps fromRecord to journey Champions, and apart from collect", () =>
+    withFixture((_f, service) =>
+      Effect.gen(function* () {
+        yield* service.upsert(config);
+        const recorded = { ...metric, fromRecord: "usd" as const };
+        yield* refusedWith(
+          service.changeMetrics({ id: config.id, metrics: [recorded], reason: "Cost" }),
+          "only a journey Champion",
+        );
+        yield* refusedWith(
+          service.changeMetrics({
+            id: config.id,
+            metrics: [{ ...recorded, collect: ["echo", "1"] }],
+            reason: "Cost",
+          }),
+          "not both",
+        );
+      }),
+    ),
+  );
+
   it.effect("starts a new check rather than blending a retry into a finished record", () =>
     withFixture((f, service) =>
       withTarget(

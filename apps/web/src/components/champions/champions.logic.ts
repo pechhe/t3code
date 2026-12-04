@@ -474,6 +474,8 @@ export interface MetricDraft {
   readonly staleAfterHours: string;
   /** Carried through unedited: the editor has no field for the command the server runs. */
   readonly collect?: ChampionMetricInput["collect"];
+  /** Carried through unedited, like collect: the journey record field the server reads. */
+  readonly fromRecord?: ChampionMetricInput["fromRecord"];
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -494,6 +496,7 @@ export function metricDraftOf(metric: ChampionMetricInput): MetricDraft {
     baseline: metric.baseline == null ? "" : String(metric.baseline),
     staleAfterHours: metric.staleAfterMs === undefined ? "" : String(metric.staleAfterMs / HOUR_MS),
     ...(metric.collect === undefined ? {} : { collect: metric.collect }),
+    ...(metric.fromRecord === undefined ? {} : { fromRecord: metric.fromRecord }),
   };
 }
 
@@ -584,6 +587,7 @@ export function parseMetricDrafts(drafts: ReadonlyArray<MetricDraft>): ParsedMet
       baseline,
       ...(staleAfterMs === null ? {} : { staleAfterMs }),
       ...(draft.collect === undefined ? {} : { collect: draft.collect }),
+      ...(draft.fromRecord === undefined ? {} : { fromRecord: draft.fromRecord }),
     });
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors };
@@ -625,6 +629,7 @@ const inputOf = (metric: ChampionMetricInput): ChampionMetricInput => ({
   baseline: metric.baseline ?? null,
   ...(metric.staleAfterMs === undefined ? {} : { staleAfterMs: metric.staleAfterMs }),
   ...(metric.collect === undefined ? {} : { collect: metric.collect }),
+  ...(metric.fromRecord === undefined ? {} : { fromRecord: metric.fromRecord }),
 });
 
 export const metricInputsOf = (metrics: ReadonlyArray<ChampionMetric>) => metrics.map(inputOf);

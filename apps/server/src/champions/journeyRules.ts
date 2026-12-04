@@ -1,7 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off - Reads the kernel's view of Chrome's processes from /proc.
 import type {
   ChampionJourney,
+  ChampionJourneyCheckRecord,
   ChampionJourneyManifest,
+  ChampionJourneyRecordReading,
   ChampionJourneyStep,
 } from "@t3tools/contracts";
 import * as NodeFS from "node:fs";
@@ -454,3 +456,71 @@ export const sampleBrowserProcesses = (marker: string): ProcessSample => {
   const policies = new Set(samples.map((sample) => POLICY_NAMES[sample.policy] ?? sample.policy));
   return { processes: samples.length, nice, policy: [...policies].toSorted().join(",") };
 };
+
+/** A metric reading taken from a journey check's server record rather than from any model. */
+export interface RecordReading {
+  readonly status: "measured" | "unknown" | "insufficient";
+  readonly value: number | null;
+  readonly revision: string | null;
+  readonly evidence: string;
+}
+
+/**
+ * Reads one metric off the record the server kept for this check. A check that never ran, or
+ * ran no journey, gives no number: zero bugs from a check that could not look is not zero bugs.
+ */
+export function recordReading(
+  field: ChampionJourneyRecordReading,
+  record: ChampionJourneyCheckRecord | undefined,
+): RecordReading {
+  if (record === undefined)
+    return {
+      status: "unknown",
+      value: null,
+      revision: null,
+      evidence: "No journey ran in this check: the server holds no journey record for it.",
+    };
+  const ended =
+    record.status === "complete"
+      ? `Check ${record.checkId} complete.`
+      : `Check ${record.checkId} ${record.status}${record.reason === null ? "" : `: ${record.reason}`}`;
+  const revision = record.commit;
+  if (record.status === "deferred" || record.status === "refused" || record.journeys.started === 0)
+    return {
+      status: "insufficient",
+      value: null,
+      revision,
+      evidence: `No journey started, so there is nothing to read. ${ended}`,
+    };
+  const { journeys, candidates } = record;
+  const measured = (value: number, evidence: string): RecordReading => ({
+    status: "measured",
+    value,
+    revision,
+    evidence: `${evidence} ${ended}`,
+  });
+  switch (field) {
+    case "candidates.confirmed":
+      return measured(
+        candidates.confirmed,
+        `${candidates.confirmed} confirmed by an independent replay, of ${candidates.filed} filed and ${candidates.carried} carried; ${candidates.rejected} rejected, ${candidates.sameModel} held as same-model, ${candidates.pending} left pending.`,
+      );
+    case "concurrencyReached":
+      return measured(
+        record.concurrencyReached,
+        `${record.concurrencyReached} journeys at once at the busiest point, against ${record.ceilingMeasured} this machine has been shown to carry (planned ${record.journeyLimit}).${record.reduced === null ? "" : ` Reduced: ${record.reduced}`}`,
+      );
+    case "usd":
+      return measured(
+        record.usd,
+        `$${record.usd.toFixed(4)} across ${record.decisions} journey decisions${record.unpricedCalls > 0 ? `; ${record.unpricedCalls} calls went unpriced, so the true cost is higher` : ""}.`,
+      );
+    case "journeys.reachedEnd": {
+      const reached = journeys.passed + journeys.failed;
+      return measured(
+        Math.round((reached / journeys.started) * 1000) / 10,
+        `${reached} of ${journeys.started} journeys reached their end (${journeys.passed} passed, ${journeys.failed} failed); ${journeys.stopped} stopped early (${journeys.stoppedByLimit} by a limit), ${journeys.running} still running.`,
+      );
+    }
+  }
+}
