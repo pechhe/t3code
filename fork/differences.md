@@ -2072,3 +2072,13 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Proof:** `packages/provider-pi/src/server/rpc.fork.test.ts`, `packages/provider-pi/src/server/rpc.test.ts`, `packages/provider-pi/src/server/adapter.test.ts`.
 - **Upstream:** no equivalent.
 - **Retire when:** upstream logs a bounded, redacted Pi stderr tail on unexpected stdout closure.
+
+### thread-hygiene-banner
+
+- **Kind:** fork UI extension
+- **Why:** Long top-level threads (20+ human turns or 2+ compactions) accumulate 50–80M cache-read tokens and degrade in quality when unrelated follow-ups keep riding the same compacted session.
+- **Requirements:** Show a dismissible `ComposerBannerStack` info notice once a top-level thread reaches 20 human turns or 2 completed compactions since the latest `/clear` (`freshContext`) boundary. Offer `Draft handoff` (populates the composer with a compact state-handoff request without auto-sending) and `Start fresh` (arms `/clear` when available). Suppress on subagents, side chats, draft threads, pending approvals, or while `/clear` is already armed.
+- **Integration points:** Fork-owned `apps/web/src/components/chat/threadHygiene.logic.ts` and `ThreadHygieneBanner.tsx`; thin hook in `apps/web/src/components/ChatView.tsx` feeding `composerBannerItems`.
+- **Proof:** `apps/web/src/components/chat/threadHygiene.logic.test.ts`; headless `test-t3-app` desktop + mobile screenshot pass.
+- **Upstream:** no equivalent.
+- **Retire when:** upstream ships a built-in long-thread / fresh-handoff composer reminder.

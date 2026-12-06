@@ -88,6 +88,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { OrchestrationV2Subagent, UsageLimitSourceSnapshots } from "@t3tools/contracts";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
+import { useThreadHygieneBannerItem } from "./chat/ThreadHygieneBanner";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
 import { armFreshSession, disarmFreshSession, useFreshSessionArmed } from "./chat/freshSessionArms";
 import { cancelHeldComposerSend, useComposerSendHeld } from "./chat/preparingComposerImages";
@@ -2962,6 +2963,22 @@ export default function ChatView(props: ChatViewProps) {
     activeProjectIsScratch,
   );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
+  const threadHygieneBannerItem = useThreadHygieneBannerItem({
+    threadKey: routeThreadKey,
+    eligibility: {
+      isServerThread,
+      freshSessionPending,
+      hasPendingApproval: activePendingApproval !== null,
+      relationshipToParent: activeThread?.lineage.relationshipToParent,
+      sideChat: activeThread?.lineage.sideChat,
+    },
+    projection: serverProjection,
+    onDraftHandoff: (prompt) => {
+      setComposerDraftPrompt(composerDraftTarget, prompt);
+      composerRef.current?.focusAtEnd();
+    },
+    onFreshSession: freshSessionCommandAvailable ? armFreshSessionStable : undefined,
+  });
   const composerBannerItems = (() => {
     const fallbackSelection = draftFallback?.selection;
     const defaultSelection =
@@ -3031,6 +3048,7 @@ export default function ChatView(props: ChatViewProps) {
         ]
       : [];
     const gitProjectItems = gitProjectBanner === null ? [] : [gitProjectBanner];
+    const threadHygieneItems = threadHygieneBannerItem === null ? [] : [threadHygieneBannerItem];
     if (!localCheckoutBranchMismatch || !showBranchMismatchBanner || !activeBranchMismatchKey) {
       return [
         ...feedbackBannerItems,
@@ -3045,6 +3063,7 @@ export default function ChatView(props: ChatViewProps) {
         ...gitProjectItems,
         // After the system notices, so a reconnect or update notice wins a priority tie.
         ...handoffItems,
+        ...threadHygieneItems,
       ];
     }
     return [
@@ -3059,6 +3078,7 @@ export default function ChatView(props: ChatViewProps) {
       ...systemComposerBannerItems,
       ...gitProjectItems,
       ...handoffItems,
+      ...threadHygieneItems,
       branchMismatchBannerItem(
         {
           mismatchKey: activeBranchMismatchKey,
