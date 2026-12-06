@@ -79,7 +79,7 @@ const readScreenNotches = () =>
 // The left wing also names what is being recorded; the right holds only the buttons, and stays
 // narrow to cover as few menu bar icons as it can.
 const LEFT_WING_WIDTH = 196;
-const RIGHT_WING_WIDTH = 132;
+const RIGHT_WING_WIDTH = 174;
 const PLAIN_HEIGHT = 32;
 const PLAIN_GAP = 8;
 
@@ -127,6 +127,9 @@ const SCREEN_ICON = icon(
 const DISCARD_ICON = icon(
   '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
 );
+const FLAG_ICON = icon(
+  '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/>',
+);
 
 function indicatorHtml(left: number, gap: number) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -138,7 +141,7 @@ body { display: flex; color: #f5f5f5; font: 600 12px/1 -apple-system, BlinkMacSy
 #pill { display: flex; width: 100%; height: 100%; background: #000; border-radius: 0 0 14px 14px; }
 .wing { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; padding: 0 10px; }
 #left { flex: none; width: ${left}px; justify-content: flex-start; }
-#right { justify-content: flex-end; gap: 2px; }
+#right { justify-content: flex-end; gap: 3px; }
 #gap { width: ${gap}px; flex: none; }
 #dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #ff453a; }
 body[data-paused] #dot { background: #8e8e93; }
@@ -149,17 +152,22 @@ body[data-paused] #dot { background: #8e8e93; }
 #source { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #source:empty { display: none; }
 #source:not(:empty) + svg { display: none; }
-button { display: grid; place-items: center; width: 26px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; }
-button:hover { background: rgba(255,255,255,.16); }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 24px; padding: 0 5px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: 600 11px/1 -apple-system, BlinkMacSystemFont, sans-serif; font-variant-numeric: tabular-nums; transition: background-color 140ms ease, color 140ms ease; }
+button:hover:not(:disabled) { background: rgba(255,255,255,.16); }
+button:disabled { opacity: .35; }
 button:focus-visible { outline: 2px solid #0a84ff; outline-offset: -2px; }
+#mark.has-marks { background: rgba(255,214,10,.16); color: #ffd60a; padding: 0 7px; }
+#mark.flash { background: rgba(255,214,10,.38); color: #ffd60a; }
+#mark-count:empty { display: none; }
 #stop { color: #ff453a; }
 #resume, body[data-paused] #pause { display: none; }
-body[data-paused] #resume { display: grid; }
+body[data-paused] #resume { display: inline-flex; }
 </style></head><body><div id="pill">
 <div class="wing" id="left"><span id="dot"></span><span id="clock" role="timer">0:00</span>
 <button id="change-source" hidden title="Change what's recorded" aria-label="Change what's recorded"><span id="source"></span>${SCREEN_ICON}</button></div>
 <div id="gap"></div>
 <div class="wing" id="right">
+<button id="mark" title="Mark this moment (⌃⌥M)" aria-label="Mark this moment">${FLAG_ICON}<span id="mark-count"></span></button>
 <button id="pause" title="Pause recording" aria-label="Pause recording">${PAUSE_ICON}</button>
 <button id="resume" title="Resume recording" aria-label="Resume recording">${PLAY_ICON}</button>
 <button id="stop" title="Stop and attach" aria-label="Stop and attach">${STOP_ICON}</button>
@@ -311,6 +319,11 @@ class IndicatorWindow {
     return true;
   }
 
+  getBounds(): Electron.Rectangle | null {
+    if (!this.window || this.window.isDestroyed()) return null;
+    return this.window.getBounds();
+  }
+
   close() {
     this.generation++;
     this.state = null;
@@ -335,6 +348,7 @@ export class ScreenRecordingIndicator extends Context.Service<
       ownerWebContentsId: number,
       state: DesktopScreenRecordingIndicatorState | null,
     ) => Effect.Effect<boolean>;
+    readonly getBounds: () => Electron.Rectangle | null;
   }
 >()("@t3tools/desktop/preview/ScreenRecordingIndicator") {}
 
@@ -356,6 +370,7 @@ export const layer = Layer.effect(
     if (environment.platform !== "darwin") {
       return ScreenRecordingIndicator.of({
         set: Effect.fn("ScreenRecordingIndicator.set")(() => Effect.succeed(false)),
+        getBounds: () => null,
       });
     }
     const indicator = yield* Effect.acquireRelease(
@@ -382,6 +397,7 @@ export const layer = Layer.effect(
           ),
         );
       }),
+      getBounds: () => indicator.getBounds(),
     });
   }),
 );

@@ -2,6 +2,8 @@ import * as NodeOS from "node:os";
 
 import {
   DesktopScreenRecordingSource,
+  ScreenRecordingBounds,
+  ScreenRecordingPointerButton,
   type DesktopScreenRecordingSupport,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -36,9 +38,55 @@ const decodeScreenSource = Schema.decodeUnknownSync(
   Schema.fromJsonString(DesktopScreenRecordingSource),
 );
 
-interface MacScreenPicker {
+const MacNativeElement = Schema.Struct({
+  role: Schema.String,
+  label: Schema.optionalKey(Schema.String),
+  app: Schema.optionalKey(Schema.String),
+});
+
+const MacNativeClickedWindow = Schema.Struct({
+  pid: Schema.Finite,
+  windowId: Schema.optionalKey(Schema.Finite),
+  bounds: ScreenRecordingBounds,
+});
+
+export const MacNativeClickEvent = Schema.Struct({
+  capturedAtMs: Schema.Finite,
+  screenX: Schema.Finite,
+  screenY: Schema.Finite,
+  button: ScreenRecordingPointerButton,
+  clickedWindow: Schema.optionalKey(MacNativeClickedWindow),
+  element: Schema.optionalKey(MacNativeElement),
+});
+export type MacNativeClickEvent = typeof MacNativeClickEvent.Type;
+
+export const MacNativeCursorSample = Schema.Struct({
+  capturedAtMs: Schema.Finite,
+  screenX: Schema.Finite,
+  screenY: Schema.Finite,
+  accessibilityTrusted: Schema.Boolean,
+  clickedWindow: Schema.optionalKey(MacNativeClickedWindow),
+  element: Schema.optionalKey(MacNativeElement),
+});
+export type MacNativeCursorSample = typeof MacNativeCursorSample.Type;
+
+const decodeNativeClicks = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Array(MacNativeClickEvent)),
+);
+const decodeNativeCursorSample = Schema.decodeUnknownSync(
+  Schema.fromJsonString(MacNativeCursorSample),
+);
+const decodeNativeBounds = Schema.decodeUnknownSync(Schema.fromJsonString(ScreenRecordingBounds));
+
+export interface MacScreenPicker {
   readonly prepare: () => void;
   readonly selection: () => DesktopScreenRecordingSource | null;
+  readonly accessibilityTrusted: () => boolean;
+  readonly startClicks: () => boolean;
+  readonly stopClicks: () => void;
+  readonly drainClicks: () => ReadonlyArray<MacNativeClickEvent>;
+  readonly cursorSample: () => MacNativeCursorSample | null;
+  readonly windowBounds: (windowId: number) => ScreenRecordingBounds | null;
 }
 
 let macScreenPicker: Promise<MacScreenPicker> | undefined;
@@ -69,18 +117,64 @@ const loadMacScreenPicker = (libraryPath: string) =>
   import("ffi-rs").then(({ DataType, load, open }): MacScreenPicker => {
     const library = "t3-screen-picker";
     open({ library, path: libraryPath });
-    const call = (funcName: string, retType: DataType) =>
-      load({ library, funcName, retType, paramsType: [], paramsValue: [] });
+    const call = (
+      funcName: string,
+      retType: DataType,
+      paramsType: DataType[] = [],
+      paramsValue: unknown[] = [],
+    ) => load({ library, funcName, retType, paramsType, paramsValue });
+    const safeCall = <T>(fallback: T, fn: () => T): T => {
+      try {
+        return fn();
+      } catch {
+        return fallback;
+      }
+    };
     return {
       prepare: () => call("t3_screen_picker_prepare", DataType.Void),
       selection: () => {
         const json = call("t3_screen_picker_selection", DataType.String) as string;
         return json === "" ? null : decodeScreenSource(json);
       },
+      accessibilityTrusted: () =>
+        safeCall(
+          false,
+          () => (call("t3_screen_picker_accessibility_trusted", DataType.I32) as number) !== 0,
+        ),
+      startClicks: () =>
+        safeCall(
+          false,
+          () => (call("t3_screen_picker_start_clicks", DataType.I32) as number) !== 0,
+        ),
+      stopClicks: () => {
+        safeCall(undefined, () => {
+          call("t3_screen_picker_stop_clicks", DataType.Void);
+        });
+      },
+      drainClicks: () =>
+        safeCall([], () => {
+          const json = call("t3_screen_picker_drain_clicks", DataType.String) as string;
+          return json === "" ? [] : decodeNativeClicks(json);
+        }),
+      cursorSample: () =>
+        safeCall(null, () => {
+          const json = call("t3_screen_picker_cursor_sample", DataType.String) as string;
+          return json === "" ? null : decodeNativeCursorSample(json);
+        }),
+      windowBounds: (windowId) =>
+        safeCall(null, () => {
+          const json = call(
+            "t3_screen_picker_window_bounds",
+            DataType.String,
+            [DataType.I32],
+            [Math.trunc(windowId)],
+          ) as string;
+          return json === "" ? null : decodeNativeBounds(json);
+        }),
     };
   });
 
-const macScreenPickerFor = (libraryPath: string) => {
+export const macScreenPickerFor = (libraryPath: string) => {
   if (!macScreenPicker) {
     const loading = loadMacScreenPicker(libraryPath);
     macScreenPicker = loading;

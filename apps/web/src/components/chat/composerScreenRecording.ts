@@ -1,7 +1,20 @@
-import type { DesktopScreenRecordingSource } from "@t3tools/contracts";
+import {
+  SCREEN_RECORDING_MAX_CONTEXT_SERIALIZED_CHARS,
+  SCREEN_RECORDING_MAX_EVENTS,
+  type DesktopScreenRecordingInteractionEvent,
+  type DesktopScreenRecordingSource,
+  type ScreenRecordingCaptureGap,
+  type ScreenRecordingContext,
+  type ScreenRecordingElement,
+  type ScreenRecordingInteractionEvent,
+  type ScreenRecordingPointerButton,
+} from "@t3tools/contracts";
+
+import { msg } from "gt-react";
 
 import { readActiveBrowserRecordingTabIds } from "~/browser/browserRecording";
 import { createMediaRecorder, recordedMimeType, stopMediaStream } from "~/browser/mediaRecording";
+import { m } from "~/i18n/messages";
 
 export const COMPOSER_SCREEN_RECORDING_LIMIT_MS = 60_000;
 // Agents need fast motion more than detail, and a full Retina screen cannot be captured and encoded
@@ -31,12 +44,20 @@ export type ComposerScreenRecordingState =
       readonly resumedAt: number | null;
       /** What is being recorded, such as "Entire screen", where the picker says. */
       readonly source: string | null;
+      /** Desktop-provided surface identity and bounds for click normalisation, when known. */
+      readonly desktopSource: DesktopScreenRecordingSource | null;
       readonly canChangeSource: boolean;
+      readonly markCount: number;
+      readonly clickCount: number;
     }
   | { readonly phase: "finishing" };
 
 export type ComposerScreenRecordingOutcome =
-  | { readonly type: "recorded"; readonly file: File }
+  | {
+      readonly type: "recorded";
+      readonly file: File;
+      readonly recordingContext?: ScreenRecordingContext;
+    }
   /** Browsers report a dismissed picker and a refused OS permission the same way. */
   | { readonly type: "not-allowed" }
   | { readonly type: "discarded" }
@@ -59,6 +80,15 @@ export interface ComposerScreenRelay {
 export interface ComposerScreenPick {
   readonly stream: MediaStream;
   readonly label: string | null;
+  readonly desktopSource?: DesktopScreenRecordingSource | null;
+}
+
+export interface ComposerScreenMarkInput {
+  readonly capturedAtMs?: number;
+  readonly x?: number;
+  readonly y?: number;
+  readonly element?: ScreenRecordingElement;
+  readonly boundsUnavailable?: boolean;
 }
 
 export interface ComposerScreenRecorderHost {
@@ -140,30 +170,34 @@ export function screenSourceLabel(source: DesktopScreenRecordingSource): string 
       : source.name;
   switch (source.kind) {
     case "screen":
-      return "Entire screen";
+      return m(msg("Entire screen"));
     case "app":
-      return name ? `${name} app` : "An app";
+      return name ? m(msg("{name} app", { name })) : m(msg("An app"));
     case "window":
-      return name ? `${name} window` : "A window";
+      return name ? m(msg("{name} window", { name })) : m(msg("A window"));
   }
 }
 
 // Browsers say only which kind of surface was picked, never its name.
-const SURFACE_LABELS: Readonly<Record<string, string>> = {
-  monitor: "Entire screen",
-  window: "A window",
-  browser: "A browser tab",
+const SURFACE_LABELS: Readonly<Record<string, () => string>> = {
+  monitor: () => m(msg("Entire screen")),
+  window: () => m(msg("A window")),
+  browser: () => m(msg("A browser tab")),
 };
 
-async function pickedLabel(stream: MediaStream): Promise<string | null> {
+async function pickedSource(stream: MediaStream): Promise<{
+  readonly label: string | null;
+  readonly desktopSource: DesktopScreenRecordingSource | null;
+}> {
   // macOS's picker gives the page an opaque surface, so only the desktop can say.
   const desktopSource = window.desktopBridge?.getScreenRecordingSource;
   if (desktopSource) {
     const source = await desktopSource().catch(() => null);
-    return source ? screenSourceLabel(source) : null;
+    return { label: source ? screenSourceLabel(source) : null, desktopSource: source };
   }
   const surface = stream.getVideoTracks()[0]?.getSettings().displaySurface;
-  return (surface && SURFACE_LABELS[surface]) || null;
+  const label = surface ? SURFACE_LABELS[surface]?.() : undefined;
+  return { label: label ?? null, desktopSource: null };
 }
 
 export function browserComposerScreenRecorderHost(
@@ -179,7 +213,8 @@ export function browserComposerScreenRecorderHost(
       // Preparation only helps the picker; a failed call must not stop the recording.
       await window.desktopBridge?.prepareScreenRecording?.().catch(() => undefined);
       const stream = await navigator.mediaDevices.getDisplayMedia(options);
-      return { stream, label: await pickedLabel(stream) };
+      const { label, desktopSource } = await pickedSource(stream);
+      return { stream, label, desktopSource };
     },
     createRecorder: (stream) => createMediaRecorder(stream, { videoBitsPerSecond }),
     createRelay: createBrowserScreenRelay,
@@ -200,6 +235,7 @@ export function composerScreenRecordingFileName(startedAt: number, mimeType: str
   const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   const time = `${pad(date.getHours())}.${pad(date.getMinutes())}.${pad(date.getSeconds())}`;
   const extension = mimeType.toLowerCase().startsWith("video/mp4") ? "mp4" : "webm";
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- Attachment filename stays ASCII/locale-stable for server extension parsing and tests.
   return `Screen recording ${day} at ${time}.${extension}`;
 }
 
@@ -214,6 +250,32 @@ const videoOnly = (stream: MediaStream) => {
   return stream;
 };
 
+function buildBoundedRecordingContext(input: {
+  readonly source: string | null;
+  readonly events: ReadonlyArray<ScreenRecordingInteractionEvent>;
+  readonly gaps: ReadonlySet<ScreenRecordingCaptureGap>;
+}): ScreenRecordingContext {
+  const source = input.source?.trim().slice(0, 200);
+  const gaps = new Set(input.gaps);
+  const events = [...input.events].toSorted((a, b) => a.timeMs - b.timeMs);
+  const makeContext = (): ScreenRecordingContext => ({
+    version: 1,
+    ...(source ? { source } : {}),
+    events,
+    gaps: [...gaps],
+  });
+  while (
+    events.length > 0 &&
+    JSON.stringify(makeContext()).length > SCREEN_RECORDING_MAX_CONTEXT_SERIALIZED_CHARS
+  ) {
+    // Prefer dropping oldest clicks before newer clicks or manual marks when trimming to the wire ceiling.
+    const dropIndex = events.findIndex((event) => event.kind === "click");
+    events.splice(dropIndex >= 0 ? dropIndex : 0, 1);
+    gaps.add("events-truncated");
+  }
+  return makeContext();
+}
+
 /**
  * One capture at a time. `start` settles when the capture ends, whether stopped, auto-stopped at
  * the limit, ended from the OS sharing indicator, or discarded; every path stops all tracks.
@@ -227,6 +289,18 @@ export function createComposerScreenRecorder(
   let finishRecording: ((keep: boolean) => void) | null = null;
   let setPaused: ((paused: boolean) => void) | null = null;
   let changeRecordedSource: (() => Promise<ComposerScreenSourceChange>) | null = null;
+  let recordEvent:
+    | ((event: {
+        readonly kind: "click" | "mark";
+        readonly capturedAtMs?: number;
+        readonly button?: ScreenRecordingPointerButton;
+        readonly x?: number;
+        readonly y?: number;
+        readonly element?: ScreenRecordingElement;
+        readonly boundsUnavailable?: boolean;
+      }) => boolean)
+    | null = null;
+  let recordGap: ((gap: ScreenRecordingCaptureGap) => void) | null = null;
 
   const setState = (next: ComposerScreenRecordingState) => {
     state = next;
@@ -237,6 +311,7 @@ export function createComposerScreenRecorder(
     const chunks: Blob[] = [];
     let source = picked.stream;
     let label = picked.label;
+    let desktopSource = picked.desktopSource ?? null;
     let relay: ComposerScreenRelay | null = null;
     let recorder: MediaRecorder;
     const stopCapture = () => {
@@ -265,7 +340,16 @@ export function createComposerScreenRecorder(
     const startedAt = host.now();
     let elapsedMs = 0;
     let resumedAt: number | null = startedAt;
+    let lastActiveSpan: {
+      readonly resumedAt: number;
+      readonly endedAt: number;
+      readonly elapsedAtEnd: number;
+    } | null = null;
     const canChangeSource = relay !== null;
+    const events: ScreenRecordingInteractionEvent[] = [];
+    const gaps = new Set<ScreenRecordingCaptureGap>();
+    let markCount = 0;
+    let clickCount = 0;
 
     return new Promise((resolve) => {
       let done = false;
@@ -279,7 +363,10 @@ export function createComposerScreenRecorder(
             elapsedMs,
             resumedAt,
             source: label,
+            desktopSource,
             canChangeSource,
+            markCount,
+            clickCount,
           });
         }
       };
@@ -301,12 +388,82 @@ export function createComposerScreenRecorder(
           );
         }
       };
+      const addInteraction = (input: {
+        readonly kind: "click" | "mark";
+        readonly capturedAtMs?: number;
+        readonly button?: ScreenRecordingPointerButton;
+        readonly x?: number;
+        readonly y?: number;
+        readonly element?: ScreenRecordingElement;
+        readonly boundsUnavailable?: boolean;
+      }): boolean => {
+        if (done) return false;
+        let timeMs: number;
+        if (resumedAt !== null && !changing) {
+          const capturedAt = input.capturedAtMs ?? host.now();
+          if (capturedAt < resumedAt - 250) return false;
+          timeMs = Math.max(
+            0,
+            Math.min(
+              COMPOSER_SCREEN_RECORDING_LIMIT_MS,
+              Math.round(elapsedMs + Math.max(0, capturedAt - resumedAt)),
+            ),
+          );
+        } else if (
+          input.kind === "click" &&
+          input.capturedAtMs !== undefined &&
+          lastActiveSpan !== null &&
+          input.capturedAtMs >= lastActiveSpan.resumedAt - 250 &&
+          input.capturedAtMs <= lastActiveSpan.endedAt
+        ) {
+          // Native click drains flush asynchronously on pause/source-switch; keep clicks captured just before pausing.
+          timeMs = Math.max(
+            0,
+            Math.min(
+              COMPOSER_SCREEN_RECORDING_LIMIT_MS,
+              Math.round(
+                lastActiveSpan.elapsedAtEnd - (lastActiveSpan.endedAt - input.capturedAtMs),
+              ),
+            ),
+          );
+        } else {
+          return false;
+        }
+        if (input.boundsUnavailable) gaps.add("bounds-unavailable");
+        const entry: ScreenRecordingInteractionEvent = {
+          kind: input.kind,
+          timeMs,
+          ...(input.button ? { button: input.button } : {}),
+          ...(input.x !== undefined && input.y !== undefined ? { x: input.x, y: input.y } : {}),
+          ...(input.element ? { element: input.element } : {}),
+        };
+        if (events.length >= SCREEN_RECORDING_MAX_EVENTS) {
+          gaps.add("events-truncated");
+          const oldestClick = events.findIndex((existing) => existing.kind === "click");
+          if (oldestClick >= 0) {
+            events.splice(oldestClick, 1);
+            clickCount = Math.max(0, clickCount - 1);
+          } else {
+            return false;
+          }
+        }
+        events.push(entry);
+        if (entry.kind === "mark") markCount += 1;
+        else clickCount += 1;
+        publishRecording();
+        return true;
+      };
+      const addGap = (gap: ScreenRecordingCaptureGap) => {
+        if (!done) gaps.add(gap);
+      };
       const finish = async (keep: boolean) => {
         if (done) return;
         done = true;
         if (finishRecording === finishOnce) finishRecording = null;
         if (setPaused === pause) setPaused = null;
         if (changeRecordedSource === changeSource) changeRecordedSource = null;
+        if (recordEvent === addInteraction) recordEvent = null;
+        if (recordGap === addGap) recordGap = null;
         clearTimeout(limitTimer);
         if (!keep) {
           stopCapture();
@@ -332,7 +489,8 @@ export function createComposerScreenRecorder(
           type: mimeType,
           lastModified: host.now(),
         });
-        resolve({ type: "recorded", file });
+        const recordingContext = buildBoundedRecordingContext({ source: label, events, gaps });
+        resolve({ type: "recorded", file, recordingContext });
       };
       const finishOnce = (keep: boolean) => {
         void finish(keep).catch((error: unknown) => {
@@ -346,10 +504,13 @@ export function createComposerScreenRecorder(
         const now = host.now();
         if (paused) {
           clearTimeout(limitTimer);
-          elapsedMs += now - (resumedAt ?? now);
+          const spanStart = resumedAt ?? now;
+          elapsedMs += now - spanStart;
+          lastActiveSpan = { resumedAt: spanStart, endedAt: now, elapsedAtEnd: elapsedMs };
           resumedAt = null;
           recorder.pause();
         } else {
+          lastActiveSpan = null;
           resumedAt = now;
           recorder.resume();
           armLimit();
@@ -377,6 +538,7 @@ export function createComposerScreenRecorder(
           const previous = source;
           source = next;
           label = pick.label;
+          desktopSource = pick.desktopSource ?? null;
           relay.use(track);
           watchSource(next);
           stopMediaStream(previous);
@@ -392,6 +554,8 @@ export function createComposerScreenRecorder(
       finishRecording = finishOnce;
       setPaused = pause;
       changeRecordedSource = changeSource;
+      recordEvent = addInteraction;
+      recordGap = addGap;
       publishRecording();
       armLimit();
       watchSource(source);
@@ -424,8 +588,17 @@ export function createComposerScreenRecorder(
         setState({ phase: "idle" });
         return { type: "discarded" };
       }
-      return record({ stream: videoOnly(pick.stream), label: pick.label });
+      return record({
+        stream: videoOnly(pick.stream),
+        label: pick.label,
+        ...(pick.desktopSource !== undefined ? { desktopSource: pick.desktopSource } : {}),
+      });
     },
+    mark: (sample?: ComposerScreenMarkInput): boolean =>
+      recordEvent?.({ kind: "mark", ...sample }) ?? false,
+    recordInteraction: (event: DesktopScreenRecordingInteractionEvent): boolean =>
+      recordEvent?.(event) ?? false,
+    noteCaptureGap: (gap: ScreenRecordingCaptureGap) => recordGap?.(gap),
     stop: () => finishRecording?.(true),
     pause: () => setPaused?.(true),
     resume: () => setPaused?.(false),

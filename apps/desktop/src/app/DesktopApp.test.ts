@@ -1,5 +1,6 @@
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { ScreenRecordingIndicator } from "../preview/ScreenRecordingIndicator.ts";
+import { ScreenRecordingInteractions } from "../preview/ScreenRecordingInteractions.ts";
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -248,7 +249,8 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
               throw new Error("unexpected browser partition lookup");
             },
           }),
-          Layer.mock(ScreenRecordingIndicator, {}),
+          Layer.mock(ScreenRecordingIndicator, { getBounds: () => null }),
+          Layer.mock(ScreenRecordingInteractions, {}),
           stub.fileSystem,
           Layer.mock(NetService.NetService, {}),
           Path.layer,

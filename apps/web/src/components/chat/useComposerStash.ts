@@ -305,6 +305,7 @@ export function useComposerStash(input: {
           sizeBytes: file.sizeBytes,
           file: null,
           ...(file.source ? { source: file.source } : {}),
+          ...(file.recordingContext ? { recordingContext: file.recordingContext } : {}),
           ...(expired
             ? {}
             : { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: environmentId }),
@@ -584,6 +585,7 @@ export function useComposerStash(input: {
         attachmentId: upload.attachmentId,
         environmentId,
         ...(file.source ? { source: file.source } : {}),
+        ...(file.recordingContext ? { recordingContext: file.recordingContext } : {}),
       });
     }
     // Deduplicate the snapshot while encoding, not all stashes: new drafts or

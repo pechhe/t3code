@@ -12,6 +12,7 @@ interface IndicatorState {
   readonly limitMs: number;
   readonly source: string | null;
   readonly canChangeSource: boolean;
+  readonly markCount?: number;
 }
 
 const formatClock = (ms: number) => {
@@ -23,8 +24,12 @@ window.addEventListener("DOMContentLoaded", () => {
   const clock = document.getElementById("clock");
   const changeSource = document.getElementById("change-source");
   const source = document.getElementById("source");
+  const markButton = document.getElementById("mark") as HTMLButtonElement | null;
+  const markCountLabel = document.getElementById("mark-count");
   let state: IndicatorState | null = null;
+  let lastMarkCount = 0;
   let ticker: number | undefined;
+  let flashTimer: number | undefined;
   const render = () => {
     if (!state || !clock) return;
     const running = state.resumedAt === null ? 0 : Date.now() - state.resumedAt;
@@ -32,7 +37,8 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   ipcRenderer.on(SCREEN_RECORDING_INDICATOR_STATE_CHANNEL, (_event, next: IndicatorState) => {
     state = next;
-    document.body.toggleAttribute("data-paused", next.resumedAt === null);
+    const paused = next.resumedAt === null;
+    document.body.toggleAttribute("data-paused", paused);
     if (changeSource) {
       changeSource.hidden = !next.canChangeSource;
       changeSource.setAttribute(
@@ -41,12 +47,24 @@ window.addEventListener("DOMContentLoaded", () => {
       );
     }
     if (source) source.textContent = next.source ?? "";
+    const markCount = next.markCount ?? 0;
+    if (markButton) {
+      markButton.disabled = paused;
+      markButton.classList.toggle("has-marks", markCount > 0);
+      if (markCount > lastMarkCount) {
+        markButton.classList.add("flash");
+        window.clearTimeout(flashTimer);
+        flashTimer = window.setTimeout(() => markButton.classList.remove("flash"), 380);
+      }
+    }
+    if (markCountLabel) markCountLabel.textContent = markCount > 0 ? String(markCount) : "";
+    lastMarkCount = markCount;
     window.clearInterval(ticker);
     // Ticks only while recording; a paused clock does not repaint.
-    if (next.resumedAt !== null) ticker = window.setInterval(render, 1_000);
+    if (!paused) ticker = window.setInterval(render, 1_000);
     render();
   });
-  for (const action of ["pause", "resume", "stop", "discard", "change-source"] as const) {
+  for (const action of ["mark", "pause", "resume", "stop", "discard", "change-source"] as const) {
     document
       .getElementById(action)
       ?.addEventListener("click", () =>

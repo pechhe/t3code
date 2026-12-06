@@ -1,6 +1,7 @@
 import * as MacPermissions from "./permissions/MacPermissions.ts";
 import { handleStdioError } from "./app/stdioErrors.ts";
 import * as ScreenRecordingIndicator from "./preview/ScreenRecordingIndicator.ts";
+import * as ScreenRecordingInteractions from "./preview/ScreenRecordingInteractions.ts";
 
 for (const stream of [process.stdout, process.stderr]) {
   stream.on("error", handleStdioError);
@@ -147,7 +148,7 @@ const layerElectron = Layer.mergeAll(
 
 const layerDesktopFoundation = Layer.mergeAll(
   MacPermissions.layer,
-  ScreenRecordingIndicator.layer,
+  ScreenRecordingInteractions.layer.pipe(Layer.provideMerge(ScreenRecordingIndicator.layer)),
   DesktopManagedPolicy.layer,
   DesktopState.layer,
   DesktopShutdown.layer,

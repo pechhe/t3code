@@ -135,6 +135,8 @@ export const ProviderAdapterV2VideoFrame = Schema.Struct({
   timestampMs: Schema.Number,
   /** The screen changed at this frame, so the moments around it deserve a closer look. */
   changed: Schema.optional(Schema.Boolean),
+  /** Why this timestamp was chosen: manual mark, pointer click, or detected screen change. */
+  reason: Schema.optional(Schema.Literals(["change", "mark", "click"])),
   path: Schema.String,
   mimeType: Schema.Literal("image/jpeg"),
   sizeBytes: Schema.Number,

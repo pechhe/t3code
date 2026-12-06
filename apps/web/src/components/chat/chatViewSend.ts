@@ -274,10 +274,22 @@ export async function rewindToMessage(input: {
         sizeBytes: file.size,
         file,
       };
-      if (message.attachments?.[index]?.type === "image") {
+      const original = message.attachments?.[index];
+      if (original?.type === "image") {
         images.push({ ...attachment, type: "image", previewUrl: URL.createObjectURL(file) });
       } else {
-        restoredFiles.push({ ...attachment, type: "file" });
+        restoredFiles.push({
+          ...attachment,
+          type: "file",
+          ...(original?.type === "file" && "source" in original && original.source
+            ? { source: original.source }
+            : {}),
+          ...(original?.type === "file" &&
+          "recordingContext" in original &&
+          original.recordingContext
+            ? { recordingContext: original.recordingContext }
+            : {}),
+        });
       }
     });
     store.addImages(draftTarget, images, { allowDuplicates: true });

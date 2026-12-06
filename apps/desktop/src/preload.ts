@@ -45,6 +45,7 @@ try {
 } catch {}
 
 const INDICATOR_ACTIONS = new Set<unknown>([
+  "mark",
   "pause",
   "resume",
   "stop",
@@ -361,6 +362,29 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         IpcChannels.SCREEN_RECORDING_INDICATOR_ACTION_CHANNEL,
         wrappedListener,
       );
+    };
+  },
+  setScreenRecordingCapture: (state) =>
+    ipcRenderer.invoke(IpcChannels.SET_SCREEN_RECORDING_CAPTURE_CHANNEL, state),
+  captureScreenRecordingMark: () =>
+    ipcRenderer.invoke(IpcChannels.CAPTURE_SCREEN_RECORDING_MARK_CHANNEL, undefined),
+  onScreenRecordingInteraction: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, payload: unknown) => {
+      if (
+        typeof payload !== "object" ||
+        payload === null ||
+        !("kind" in payload) ||
+        (payload.kind !== "click" && payload.kind !== "mark") ||
+        !("capturedAtMs" in payload) ||
+        typeof payload.capturedAtMs !== "number"
+      ) {
+        return;
+      }
+      listener(payload as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IpcChannels.SCREEN_RECORDING_INTERACTION_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.SCREEN_RECORDING_INTERACTION_CHANNEL, wrappedListener);
     };
   },
   probeRemoteEditors: () => ipcRenderer.invoke(IpcChannels.PROBE_REMOTE_EDITORS_CHANNEL, undefined),

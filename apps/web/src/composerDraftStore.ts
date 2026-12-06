@@ -24,6 +24,7 @@ import {
   type ImageAnnotationSize,
   PreviewAnnotationPayloadSchema,
   PastedTextAttachmentSource,
+  ScreenRecordingContext,
   type PreviewAnnotationPayload,
   RuntimeMode,
   ThreadContextRecord,
@@ -366,6 +367,7 @@ export const PersistedComposerFileAttachment = Schema.Struct({
   attachmentId: Schema.String,
   environmentId: EnvironmentId,
   source: Schema.optional(PastedTextAttachmentSource),
+  recordingContext: Schema.optional(ScreenRecordingContext),
 });
 export type PersistedComposerFileAttachment = typeof PersistedComposerFileAttachment.Type;
 
@@ -378,6 +380,7 @@ export const PersistedComposerDraftFileAttachment = Schema.Struct({
   attachmentId: Schema.optionalKey(Schema.String),
   environmentId: Schema.optionalKey(EnvironmentId),
   source: Schema.optional(PastedTextAttachmentSource),
+  recordingContext: Schema.optional(ScreenRecordingContext),
 });
 export type PersistedComposerDraftFileAttachment = typeof PersistedComposerDraftFileAttachment.Type;
 const isPersistedComposerDraftFileAttachment = Schema.is(PersistedComposerDraftFileAttachment);
@@ -2554,6 +2557,18 @@ export function partializeComposerDraftStoreState(
               mimeType: file.mimeType,
               sizeBytes: file.sizeBytes,
               ...(file.source ? { source: file.source } : {}),
+              ...(file.recordingContext
+                ? {
+                    recordingContext: {
+                      ...file.recordingContext,
+                      events: file.recordingContext.events.map((event) => ({
+                        ...event,
+                        ...(event.element ? { element: { ...event.element } } : {}),
+                      })),
+                      gaps: [...file.recordingContext.gaps],
+                    },
+                  }
+                : {}),
               ...(file.uploadedAttachmentId && file.uploadEnvironmentId
                 ? {
                     attachmentId: file.uploadedAttachmentId,
@@ -2858,6 +2873,7 @@ function toHydratedThreadDraft(
       sizeBytes: file.sizeBytes,
       file: null,
       ...(file.source ? { source: file.source } : {}),
+      ...(file.recordingContext ? { recordingContext: file.recordingContext } : {}),
       ...(file.attachmentId !== undefined && file.environmentId !== undefined
         ? { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: file.environmentId }
         : {}),

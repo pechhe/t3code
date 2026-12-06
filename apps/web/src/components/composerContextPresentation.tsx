@@ -285,6 +285,18 @@ function ImageContextChip(props: {
   );
 }
 
+function formatRecordingContextSummary(
+  context: ComposerFileAttachment["recordingContext"],
+): string | null {
+  if (!context || context.events.length === 0) return null;
+  const clicks = context.events.filter((event) => event.kind === "click").length;
+  const marks = context.events.filter((event) => event.kind === "mark").length;
+  const parts: string[] = [];
+  if (clicks > 0) parts.push(`${clicks} ${clicks === 1 ? "click" : "clicks"}`);
+  if (marks > 0) parts.push(`${marks} ${marks === 1 ? "mark" : "marks"}`);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 function FileContextChip(props: {
   record: ComposerFileAttachment;
   upload: AttachmentUploadState | undefined;
@@ -296,7 +308,9 @@ function FileContextChip(props: {
   const needsReattach = composerFileNeedsReattach(props.record);
   const uploadSuffix = useUploadStatusSuffix(props.record.id, props.upload);
   const suffix = needsReattach ? gt("attach again") : uploadSuffix;
-  const size = formatAttachmentSize(props.record.sizeBytes, messages);
+  const formattedSize = formatAttachmentSize(props.record.sizeBytes, messages);
+  const recordingSummary = formatRecordingContextSummary(props.record.recordingContext);
+  const size = recordingSummary ? `${formattedSize} · ${recordingSummary}` : formattedSize;
   const isVideo = videoMimeType(props.record) !== null;
   const configs = useServerConfigs();
   const lacksFfmpeg =

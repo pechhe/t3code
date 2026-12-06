@@ -55,6 +55,12 @@ if (hostPlatform === "darwin") {
           ...clangArchs.flatMap((arch) => ["-arch", arch]),
           "-framework",
           "Foundation",
+          "-framework",
+          "AppKit",
+          "-framework",
+          "CoreGraphics",
+          "-framework",
+          "ApplicationServices",
           // The picker needs macOS 14; older systems still load the library and skip it.
           "-weak_framework",
           "ScreenCaptureKit",

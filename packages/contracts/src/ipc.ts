@@ -3,7 +3,12 @@ import type { DatabaseMigrationProgress } from "./server.ts";
 import type { PreviewCaptureFailureEncoded } from "./previewCapture.ts";
 
 import { SnapShotSource } from "./chatAttachment.ts";
-import { EnvironmentId, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { EnvironmentId, NonNegativeInt, PortSchema, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  ScreenRecordingBounds,
+  ScreenRecordingElement,
+  ScreenRecordingPointerButton,
+} from "./screenRecording.ts";
 import { BrowserProfileId } from "./browserProfile.ts";
 import type {
   BrowserImportResult,
@@ -1163,6 +1168,10 @@ export type DesktopScreenRecordingSupport = typeof DesktopScreenRecordingSupport
 export const DesktopScreenRecordingSource = Schema.Struct({
   kind: Schema.Literals(["screen", "window", "app"]),
   name: Schema.NullOr(Schema.String),
+  displayId: Schema.optionalKey(Schema.Finite),
+  windowId: Schema.optionalKey(Schema.Finite),
+  appPid: Schema.optionalKey(Schema.Finite),
+  bounds: Schema.optionalKey(ScreenRecordingBounds),
 });
 export type DesktopScreenRecordingSource = typeof DesktopScreenRecordingSource.Type;
 
@@ -1175,9 +1184,11 @@ export const DesktopScreenRecordingIndicatorState = Schema.Struct({
   /** What is being recorded, such as "Entire screen", where it is known. */
   source: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
   canChangeSource: Schema.Boolean,
+  markCount: Schema.optionalKey(NonNegativeInt),
 });
 export type DesktopScreenRecordingIndicatorState = typeof DesktopScreenRecordingIndicatorState.Type;
 export const DesktopScreenRecordingIndicatorAction = Schema.Literals([
+  "mark",
   "pause",
   "resume",
   "stop",
@@ -1186,6 +1197,41 @@ export const DesktopScreenRecordingIndicatorAction = Schema.Literals([
 ]);
 export type DesktopScreenRecordingIndicatorAction =
   typeof DesktopScreenRecordingIndicatorAction.Type;
+
+export const DesktopScreenRecordingCaptureState = Schema.Struct({
+  paused: Schema.Boolean,
+  source: Schema.NullOr(DesktopScreenRecordingSource),
+});
+export type DesktopScreenRecordingCaptureState = typeof DesktopScreenRecordingCaptureState.Type;
+
+export const DesktopScreenRecordingCaptureStatus = Schema.Struct({
+  clicksAvailable: Schema.Boolean,
+  accessibilityAvailable: Schema.Boolean,
+  shortcutRegistered: Schema.Boolean,
+  boundsAvailable: Schema.Boolean,
+});
+export type DesktopScreenRecordingCaptureStatus = typeof DesktopScreenRecordingCaptureStatus.Type;
+
+export const DesktopScreenRecordingMarkSample = Schema.Struct({
+  capturedAtMs: Schema.Finite,
+  x: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  y: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  element: Schema.optionalKey(ScreenRecordingElement),
+  boundsAvailable: Schema.Boolean,
+});
+export type DesktopScreenRecordingMarkSample = typeof DesktopScreenRecordingMarkSample.Type;
+
+export const DesktopScreenRecordingInteractionEvent = Schema.Struct({
+  kind: Schema.Literals(["click", "mark"]),
+  capturedAtMs: Schema.Finite,
+  button: Schema.optionalKey(ScreenRecordingPointerButton),
+  x: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  y: Schema.optionalKey(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
+  element: Schema.optionalKey(ScreenRecordingElement),
+  boundsUnavailable: Schema.optionalKey(Schema.Boolean),
+});
+export type DesktopScreenRecordingInteractionEvent =
+  typeof DesktopScreenRecordingInteractionEvent.Type;
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
@@ -1333,6 +1379,16 @@ export interface DesktopBridge {
   ) => Promise<boolean>;
   onScreenRecordingIndicatorAction?: (
     listener: (action: DesktopScreenRecordingIndicatorAction) => void,
+  ) => () => void;
+  /** Starts, pauses, updates, or stops desktop click capture and the recording-scoped Mark shortcut. */
+  setScreenRecordingCapture?: (
+    state: DesktopScreenRecordingCaptureState | null,
+  ) => Promise<DesktopScreenRecordingCaptureStatus>;
+  /** Captures the current pointer position and UI element (if permitted) for a manual Mark click. */
+  captureScreenRecordingMark?: () => Promise<DesktopScreenRecordingMarkSample>;
+  /** Receives pointer clicks and global Mark shortcut triggers while a screen recording runs. */
+  onScreenRecordingInteraction?: (
+    listener: (event: DesktopScreenRecordingInteractionEvent) => void,
   ) => () => void;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;

@@ -632,6 +632,9 @@ export function getUploadedAttachments(input: {
       mimeType: image.mimeType,
       sizeBytes: image.sizeBytes,
       ...(image.source ? { source: image.source } : {}),
+      ...(image.type === "file" && image.recordingContext
+        ? { recordingContext: image.recordingContext }
+        : {}),
     });
   }
   return attachments;

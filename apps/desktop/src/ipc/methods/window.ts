@@ -4,7 +4,10 @@ import {
   DesktopAppBrandingSchema,
   DatabaseMigrationProgress,
   DesktopEnvironmentBootstrapSchema,
+  DesktopScreenRecordingCaptureState,
+  DesktopScreenRecordingCaptureStatus,
   DesktopScreenRecordingIndicatorState,
+  DesktopScreenRecordingMarkSample,
   DesktopScreenRecordingSource,
   DesktopScreenRecordingSupport,
   DesktopMediaReadSchema,
@@ -61,6 +64,7 @@ import {
   prepareMacScreenPicker,
 } from "../../preview/ComposerDisplayMedia.ts";
 import * as ScreenRecordingIndicator from "../../preview/ScreenRecordingIndicator.ts";
+import * as ScreenRecordingInteractions from "../../preview/ScreenRecordingInteractions.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import {
@@ -685,6 +689,35 @@ export const setScreenRecordingIndicator = DesktopIpc.makeIpcMethod({
     if (!event) return false;
     const indicator = yield* ScreenRecordingIndicator.ScreenRecordingIndicator;
     return yield* indicator.set(event.sender.id, state);
+  }),
+});
+
+export const setScreenRecordingCapture = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.SET_SCREEN_RECORDING_CAPTURE_CHANNEL,
+  payload: Schema.NullOr(DesktopScreenRecordingCaptureState),
+  result: DesktopScreenRecordingCaptureStatus,
+  handler: Effect.fn("desktop.ipc.window.setScreenRecordingCapture")(function* (state, event) {
+    if (!event) {
+      return {
+        clicksAvailable: false,
+        accessibilityAvailable: false,
+        shortcutRegistered: false,
+        boundsAvailable: false,
+      };
+    }
+    const interactions = yield* ScreenRecordingInteractions.ScreenRecordingInteractions;
+    return yield* interactions.set(event.sender.id, state);
+  }),
+});
+
+export const captureScreenRecordingMark = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.CAPTURE_SCREEN_RECORDING_MARK_CHANNEL,
+  payload: Schema.Undefined,
+  result: DesktopScreenRecordingMarkSample,
+  handler: Effect.fn("desktop.ipc.window.captureScreenRecordingMark")(function* (_input, event) {
+    if (!event) return { capturedAtMs: 0, boundsAvailable: false };
+    const interactions = yield* ScreenRecordingInteractions.ScreenRecordingInteractions;
+    return yield* interactions.captureMark(event.sender.id);
   }),
 });
 

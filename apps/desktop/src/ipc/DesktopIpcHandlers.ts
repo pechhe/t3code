@@ -58,6 +58,8 @@ import {
   prepareScreenRecording,
   getScreenRecordingSource,
   setScreenRecordingIndicator,
+  setScreenRecordingCapture,
+  captureScreenRecordingMark,
   pasteAsText,
   probeRemoteEditors,
   revealWindow,
@@ -190,6 +192,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(prepareScreenRecording);
   yield* ipc.handle(getScreenRecordingSource);
   yield* ipc.handle(setScreenRecordingIndicator);
+  yield* ipc.handle(setScreenRecordingCapture);
+  yield* ipc.handle(captureScreenRecordingMark);
   yield* ipc.handle(appleSpeechAvailable);
   yield* ipc.handle(appleSpeechPrepare);
   yield* ipc.handle(appleSpeechTranscribe);

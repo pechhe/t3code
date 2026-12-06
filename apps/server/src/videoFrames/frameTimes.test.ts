@@ -49,3 +49,40 @@ it("ignores changes outside the requested range", () => {
 it("always returns the requested count, even for an empty range", () => {
   expect(times({ startMs: 500, endMs: 500, count: 5, changesMs: [500] })).toHaveLength(5);
 });
+
+it("prioritises manual marks, includes zero-diff clicks without marking them changed, and balances clicks with visual bursts", () => {
+  // Zero-diff clicks ("clicked and nothing happened") still get frames and carry reason: "click", changed: false.
+  const noVisualDiff = pickFrameTimes({
+    startMs: 0,
+    endMs: 10_000,
+    count: 6,
+    changesMs: [],
+    marksMs: [4000, 4050], // deduped within 150ms
+    clicksMs: [2000, 7500],
+  });
+  expect(noVisualDiff).toHaveLength(6);
+  expect(noVisualDiff.filter((frame) => frame.reason === "mark")).toEqual([
+    { timestampMs: 4000, changed: false, reason: "mark" },
+  ]);
+  expect(noVisualDiff.filter((frame) => frame.reason === "click")).toEqual([
+    { timestampMs: 2000, changed: false, reason: "click" },
+    { timestampMs: 7500, changed: false, reason: "click" },
+  ]);
+  expect(noVisualDiff.some((frame) => frame.changed)).toBe(false);
+
+  // When many clicks and visual bursts compete for interior slots, marks go first, clicks take at most half of post-mark slots, and bursts fill the rest.
+  const crowded = pickFrameTimes({
+    startMs: 0,
+    endMs: 20_000,
+    count: 10, // 8 interior slots
+    marksMs: [1000, 19_000], // 2 marks -> 6 post-mark slots -> at most 3 clicks, at least 3 for bursts
+    clicksMs: [2000, 3000, 4000, 5000, 6000, 7000],
+    changesMs: [9000, 9050, 9100, 12_000, 12_050, 12_100, 15_000, 15_050],
+  });
+  expect(crowded).toHaveLength(10);
+  expect(crowded.filter((frame) => frame.reason === "mark").map((f) => f.timestampMs)).toEqual([
+    1000, 19_000,
+  ]);
+  expect(crowded.filter((frame) => frame.reason === "click")).toHaveLength(3);
+  expect(crowded.filter((frame) => frame.changed)).toHaveLength(3);
+});

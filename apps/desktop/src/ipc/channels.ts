@@ -160,6 +160,9 @@ export const SCREEN_RECORDING_INDICATOR_ACTION_CHANNEL =
   "desktop:screen-recording-indicator-action";
 export const SCREEN_RECORDING_INDICATOR_STATE_CHANNEL = "desktop:screen-recording-indicator-state";
 export const SCREEN_RECORDING_INDICATOR_PILL_CHANNEL = "desktop:screen-recording-indicator-pill";
+export const SET_SCREEN_RECORDING_CAPTURE_CHANNEL = "desktop:set-screen-recording-capture";
+export const CAPTURE_SCREEN_RECORDING_MARK_CHANNEL = "desktop:capture-screen-recording-mark";
+export const SCREEN_RECORDING_INTERACTION_CHANNEL = "desktop:screen-recording-interaction";
 export const APPLE_SPEECH_AVAILABLE_CHANNEL = "desktop:apple-speech-available";
 export const APPLE_SPEECH_PREPARE_CHANNEL = "desktop:apple-speech-prepare";
 export const APPLE_SPEECH_TRANSCRIBE_CHANNEL = "desktop:apple-speech-transcribe";

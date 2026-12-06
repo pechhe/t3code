@@ -1,6 +1,8 @@
 import {
   DEFAULT_SERVER_SETTINGS,
   ChampionRelayedApproval,
+  ChatAttachment,
+  ChatFileAttachment,
   OrchestrationV2ThreadChampion,
   Experiment,
   EnvironmentId,
@@ -1017,4 +1019,67 @@ it("a shipped client ignores the Champion a scheduled task belongs to", () => {
   const decoded = decodeShippedTask(task);
   assert.notProperty(decoded, "championId");
   assert.equal(decoded.title, "Watch");
+});
+
+// Frozen literal upstream ChatFileAttachment schema before T3-1022 added optional `recordingContext`.
+const FrozenShippedFileAttachmentSchema = Schema.Struct({
+  type: Schema.Literal("file"),
+  id: Schema.String,
+  name: Schema.String,
+  mimeType: Schema.String,
+  sizeBytes: Schema.Number,
+  source: Schema.optional(Schema.TaggedStruct("pasted-text", {})),
+});
+const decodeShippedFileAttachment = Schema.decodeUnknownSync(FrozenShippedFileAttachmentSchema);
+const encodeFileAttachment = Schema.encodeSync(ChatFileAttachment);
+const decodeAttachment = Schema.decodeUnknownSync(ChatAttachment);
+
+it("a shipped client decodes a recorded video file attachment and ignores its recordingContext", () => {
+  const wire = encodeFileAttachment({
+    type: "file",
+    id: "thread-00000000-0000-4000-8000-000000000001-webm",
+    name: "Screen recording 2026-12-06 at 23.04.12.webm",
+    mimeType: "video/webm",
+    sizeBytes: 1_800_000,
+    recordingContext: {
+      version: 1,
+      source: "Safari window",
+      events: [
+        {
+          kind: "click",
+          timeMs: 3420,
+          button: "left",
+          x: 0.72,
+          y: 0.14,
+          element: { role: "button", label: "Save changes", app: "Safari" },
+        },
+        { kind: "mark", timeMs: 11_800, x: 0.48, y: 0.31 },
+      ],
+      gaps: [],
+    },
+  });
+  const shipped = decodeShippedFileAttachment(wire);
+  assert.notProperty(shipped, "recordingContext");
+  assert.equal(shipped.name, "Screen recording 2026-12-06 at 23.04.12.webm");
+  assert.equal(shipped.sizeBytes, 1_800_000);
+
+  // A payload built by an older shipped client without `recordingContext` still decodes on the fork.
+  const fromShippedClient = decodeAttachment({
+    type: "file",
+    id: "thread-00000000-0000-4000-8000-000000000002-webm",
+    name: "clip.webm",
+    mimeType: "video/webm",
+    sizeBytes: 42_000,
+  });
+  assert.equal(fromShippedClient.type, "file");
+  assert.notProperty(fromShippedClient, "recordingContext");
+  assert.equal(fromShippedClient.name, "clip.webm");
+
+  const forkDecoded = decodeAttachment(wire);
+  assert.equal(forkDecoded.type, "file");
+  if (forkDecoded.type === "file" && "recordingContext" in forkDecoded) {
+    assert.equal(forkDecoded.recordingContext?.events.length, 2);
+  } else {
+    assert.fail("expected ChatFileAttachment with recordingContext");
+  }
 });

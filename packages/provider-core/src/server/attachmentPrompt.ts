@@ -166,8 +166,15 @@ export function providerVideoFrameLabel(frame: ProviderAdapterV2VideoFrame): str
     .padStart(2, "0");
   const seconds = (Math.floor(ms / 1000) % 60).toString().padStart(2, "0");
   const millis = (ms % 1000).toString().padStart(3, "0");
-  const changed = frame.changed ? ", the screen changed here" : "";
-  return `[Frame of video ${JSON.stringify(frame.videoName)} at ${minutes}:${seconds}.${millis}${changed}]`;
+  const note =
+    frame.reason === "mark"
+      ? ", marked here"
+      : frame.reason === "click"
+        ? ", clicked here"
+        : frame.changed || frame.reason === "change"
+          ? ", the screen changed here"
+          : "";
+  return `[Frame of video ${JSON.stringify(frame.videoName)} at ${minutes}:${seconds}.${millis}${note}]`;
 }
 
 export const readProviderVideoFrames = Effect.fnUntraced(function* (

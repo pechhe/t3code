@@ -20,6 +20,7 @@ import {
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { pickFrameTimes } from "./frameTimes.ts";
+import { formatRecordingContextGuide } from "./recordingContextGuide.ts";
 
 export class FfmpegUnavailable extends Schema.TaggedError<FfmpegUnavailable>()(
   "FfmpegUnavailable",
@@ -133,6 +134,7 @@ const Manifest = Schema.Array(
     timestampMs: Schema.Number,
     sizeBytes: Schema.Number,
     changed: Schema.optionalKey(Schema.Boolean),
+    reason: Schema.optionalKey(Schema.Literals(["change", "mark", "click"])),
   }),
 );
 const Changes = Schema.Array(Schema.Number);
@@ -162,15 +164,61 @@ const SHOWINFO_PTS_TIME = /Parsed_showinfo.*\spts_time:([0-9.]+)/;
 
 type VideoOutcome = "sampled" | "ffmpeg-unavailable" | "failed";
 
+function recordingContextOf(attachment: ChatAttachment) {
+  return attachment.type === "file" && "recordingContext" in attachment
+    ? attachment.recordingContext
+    : undefined;
+}
+
+function videoAnchors(attachment: ChatAttachment): {
+  readonly marksMs: ReadonlyArray<number>;
+  readonly clicksMs: ReadonlyArray<number>;
+} {
+  const recordingContext = recordingContextOf(attachment);
+  if (!recordingContext) {
+    return { marksMs: [], clicksMs: [] };
+  }
+  const marksMs: number[] = [];
+  const clicksMs: number[] = [];
+  for (const event of recordingContext.events) {
+    if (event.kind === "mark") marksMs.push(event.timeMs);
+    else clicksMs.push(event.timeMs);
+  }
+  return { marksMs, clicksMs };
+}
+
+function anchorCacheSuffix(
+  marksMs: ReadonlyArray<number>,
+  clicksMs: ReadonlyArray<number>,
+): string {
+  if (marksMs.length === 0 && clicksMs.length === 0) return "";
+  const text = JSON.stringify([marksMs, clicksMs]);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ code, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (code + i), 0x85ebca6b) >>> 0;
+  }
+  return `-a${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
 function videoGuideLine(attachment: ChatAttachment, hasFrames: boolean, outcome: VideoOutcome) {
   const video = `Video ${JSON.stringify(attachment.name)} (attachment ${attachment.id})`;
-  if (outcome === "ffmpeg-unavailable")
-    return `[${video} cannot be viewed: ffmpeg is not installed on the T3 server, so no frames were taken. Ask the user to describe it or to install ffmpeg there.]`;
-  if (outcome === "failed")
-    return `[${video} cannot be viewed: its frames could not be sampled. Ask the user to describe it.]`;
-  if (!hasFrames)
-    return `[${video}: no frames fit in this message. Call t3_video_frames with this attachment and a startMs-endMs range to see it.]`;
-  return `[${video} is attached as timestamped frames, in order, spread across it and concentrated where the screen changed. Read them as one recording of what the user did and saw. To see a moment closely, call t3_video_frames with this attachment and a narrow startMs-endMs range around it.]`;
+  const recordingContext = recordingContextOf(attachment);
+  let line: string;
+  if (outcome === "ffmpeg-unavailable") {
+    line = `[${video} cannot be viewed: ffmpeg is not installed on the T3 server, so no frames were taken. Ask the user to describe it or to install ffmpeg there.]`;
+  } else if (outcome === "failed") {
+    line = `[${video} cannot be viewed: its frames could not be sampled. Ask the user to describe it.]`;
+  } else if (!hasFrames) {
+    line = `[${video}: no frames fit in this message. Call t3_video_frames with this attachment and a startMs-endMs range to see it.]`;
+  } else if (recordingContext) {
+    line = `[${video} is attached as timestamped frames, in order, prioritised at marked moments, clicks, and where the screen changed. Read them as one recording of what the user did and saw. To see a moment closely, call t3_video_frames with this attachment and a narrow startMs-endMs range around it.]`;
+  } else {
+    line = `[${video} is attached as timestamped frames, in order, spread across it and concentrated where the screen changed. Read them as one recording of what the user did and saw. To see a moment closely, call t3_video_frames with this attachment and a narrow startMs-endMs range around it.]`;
+  }
+  return recordingContext ? `${line}\n${formatRecordingContextGuide(recordingContext)}` : line;
 }
 
 function evenly<T>(items: ReadonlyArray<T>, count: number): Array<T> {
@@ -328,9 +376,13 @@ const make = Effect.gen(function* () {
       return yield* new VideoRangeInvalid({ attachmentId: attachment.id });
     }
     if (!(yield* available)) return yield* new FfmpegUnavailable({});
+    const { marksMs, clicksMs } = videoAnchors(attachment);
     const root = path.join(config.attachmentsDir, "video-frames", attachment.id);
     const variant = input.range ? `${input.range.startMs}-${input.range.endMs}` : "full";
-    const destination = path.join(root, `${variant}-${count}`);
+    const destination = path.join(
+      root,
+      `${variant}-${count}${anchorCacheSuffix(marksMs, clicksMs)}`,
+    );
     const cached = Effect.gen(function* () {
       const manifest = yield* fs.readFileString(path.join(destination, "manifest.json"));
       const entries = yield* decodeManifest(manifest);
@@ -346,6 +398,7 @@ const make = Effect.gen(function* () {
             videoName: attachment.name,
             timestampMs: entry.timestampMs,
             ...(entry.changed ? { changed: true } : {}),
+            ...(entry.reason ? { reason: entry.reason } : {}),
             path: framePath,
             mimeType: "image/jpeg" as const,
             sizeBytes: entry.sizeBytes,
@@ -412,8 +465,8 @@ const make = Effect.gen(function* () {
             )
           : [];
       const entries = yield* Effect.forEach(
-        pickFrameTimes({ startMs, endMs, count, changesMs }),
-        ({ timestampMs, changed }, i) =>
+        pickFrameTimes({ startMs, endMs, count, changesMs, marksMs, clicksMs }),
+        ({ timestampMs, changed, reason }, i) =>
           Effect.gen(function* () {
             const output = path.join(temp, `${i}.jpg`);
             // Reverse only the scaled final second so variable-rate videos retain their actual last frame.
@@ -441,7 +494,12 @@ const make = Effect.gen(function* () {
             ]);
             const stat = yield* fs.stat(output);
             if (Number(stat.size) <= 0) return yield* Effect.fail("empty frame");
-            return { timestampMs, sizeBytes: Number(stat.size), ...(changed ? { changed } : {}) };
+            return {
+              timestampMs,
+              sizeBytes: Number(stat.size),
+              ...(changed ? { changed } : {}),
+              ...(reason ? { reason } : {}),
+            };
           }),
       );
       yield* fs.writeFileString(path.join(temp, "manifest.json"), yield* encodeManifest(entries));

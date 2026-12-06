@@ -74,6 +74,8 @@ class FakeRelay {
   }
 }
 
+const mockedNow = () => vi.getMockedSystemTime()!.getTime();
+
 const picked = (stream: FakeStream, label: string | null = null) => ({ stream, label });
 
 const setup = (
@@ -102,7 +104,7 @@ const setup = (
         relay = new FakeRelay();
         return relay as never;
       },
-      now: () => Date.now(),
+      now: mockedNow,
     },
     (state) => states.push(state.phase),
   );
@@ -235,14 +237,14 @@ describe("composer screen recording", () => {
     const paused = screenRecorder.getState();
     if (paused.phase !== "recording") throw new Error(`expected recording, got ${paused.phase}`);
     expect(paused.resumedAt).toBeNull();
-    expect(screenRecordingElapsedMs(paused, Date.now())).toBe(10_000);
+    expect(screenRecordingElapsedMs(paused, mockedNow())).toBe(10_000);
 
     screenRecorder.resume();
     expect(recorder.state).toBe("recording");
     await vi.advanceTimersByTimeAsync(COMPOSER_SCREEN_RECORDING_LIMIT_MS - 10_000 - 1);
     const resumed = screenRecorder.getState();
     if (resumed.phase !== "recording") throw new Error(`expected recording, got ${resumed.phase}`);
-    expect(screenRecordingElapsedMs(resumed, Date.now())).toBe(
+    expect(screenRecordingElapsedMs(resumed, mockedNow())).toBe(
       COMPOSER_SCREEN_RECORDING_LIMIT_MS - 1,
     );
     await vi.advanceTimersByTimeAsync(1);
@@ -304,7 +306,7 @@ describe("changing what is recorded", () => {
     expect(next.getAudioTracks()).toEqual([]);
     const changed = recordingState(screenRecorder.getState());
     expect(changed.source).toBe("T3 Code window");
-    expect(screenRecordingElapsedMs(changed, Date.now())).toBe(2_000);
+    expect(screenRecordingElapsedMs(changed, mockedNow())).toBe(2_000);
 
     // The old source's end no longer ends the recording; the new one's does.
     stream.getVideoTracks()[0]!.dispatchEvent(new Event("ended"));
@@ -370,6 +372,174 @@ describe("changing what is recorded", () => {
     expect(getDisplayMedia).toHaveBeenCalledTimes(1);
     screenRecorder.discard();
     await outcome;
+  });
+
+  it("aligns click and mark timestamps to elapsed video time, excludes pauses, and preserves marks under the event cap", async () => {
+    const { screenRecorder } = setup();
+    const outcome = screenRecorder.start();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(
+      screenRecorder.recordInteraction({
+        kind: "click",
+        capturedAtMs: mockedNow(),
+        button: "left",
+        x: 0.25,
+        y: 0.75,
+        element: { role: "button", label: "Save", app: "Safari" },
+      }),
+    ).toBe(true);
+
+    // Pause for 10 seconds: marks and clicks while paused are ignored and excluded from the clock.
+    screenRecorder.pause();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(screenRecorder.mark()).toBe(false);
+    expect(
+      screenRecorder.recordInteraction({
+        kind: "click",
+        capturedAtMs: mockedNow(),
+        button: "left",
+        x: 0.5,
+        y: 0.5,
+      }),
+    ).toBe(false);
+
+    // Resume and advance 1.5s -> elapsed video time is 3500ms, not 13500ms.
+    screenRecorder.resume();
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(screenRecorder.mark({ x: 0.4, y: 0.6 })).toBe(true);
+    expect(recordingState(screenRecorder.getState()).markCount).toBe(1);
+    screenRecorder.noteCaptureGap("accessibility-unavailable");
+    screenRecorder.stop();
+
+    const settled = await outcome;
+    if (settled?.type !== "recorded") throw new Error("expected recorded outcome");
+    expect(settled.recordingContext).toEqual({
+      version: 1,
+      source: "Entire screen",
+      events: [
+        {
+          kind: "click",
+          timeMs: 2000,
+          button: "left",
+          x: 0.25,
+          y: 0.75,
+          element: { role: "button", label: "Save", app: "Safari" },
+        },
+        {
+          kind: "mark",
+          timeMs: 3500,
+          x: 0.4,
+          y: 0.6,
+        },
+      ],
+      gaps: ["accessibility-unavailable"],
+    });
+  });
+
+  it("drops oldest clicks to keep recent clicks and manual marks, and records events-truncated at the event cap", async () => {
+    const { screenRecorder } = setup();
+    const outcome = screenRecorder.start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    for (let i = 0; i < 125; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+      screenRecorder.recordInteraction({
+        kind: "click",
+        capturedAtMs: mockedNow(),
+        button: "left",
+        x: 0.1,
+        y: 0.2,
+        element: { role: "button", label: `Click ${i}` },
+      });
+    }
+    expect(screenRecorder.mark({ x: 0.5, y: 0.5 })).toBe(true);
+    screenRecorder.stop();
+    const settled = await outcome;
+    if (settled?.type !== "recorded") throw new Error("expected recorded outcome");
+    expect(settled.recordingContext?.events).toHaveLength(120);
+    expect(settled.recordingContext?.events.some((event) => event.kind === "mark")).toBe(true);
+    // Earliest clicks (0..5) were dropped; newest clicks (6..124) survived alongside the mark.
+    const clickLabels = settled.recordingContext?.events
+      .filter((event) => event.kind === "click")
+      .map((event) => event.element?.label);
+    expect(clickLabels?.[0]).toBe("Click 6");
+    expect(clickLabels?.at(-1)).toBe("Click 124");
+    expect(settled.recordingContext?.gaps).toContain("events-truncated");
+  });
+
+  it("drops oldest clicks first when trimming to the serialized context size cap", async () => {
+    const { screenRecorder } = setup();
+    const outcome = screenRecorder.start();
+    await vi.advanceTimersByTimeAsync(500);
+    // Large labels push serialized size over SCREEN_RECORDING_MAX_CONTEXT_SERIALIZED_CHARS before 120 events.
+    const longPadding = "x".repeat(120);
+    for (let i = 0; i < 115; i += 1) {
+      await vi.advanceTimersByTimeAsync(10);
+      screenRecorder.recordInteraction({
+        kind: "click",
+        capturedAtMs: mockedNow(),
+        button: "left",
+        x: 0.2,
+        y: 0.3,
+        element: {
+          role: "button",
+          label: `Btn ${i} ${longPadding}`,
+          app: `App ${longPadding}`,
+        },
+      });
+    }
+    expect(screenRecorder.mark({ x: 0.6, y: 0.6 })).toBe(true);
+    screenRecorder.stop();
+    const settled = await outcome;
+    if (settled?.type !== "recorded") throw new Error("expected recorded outcome");
+    const context = settled.recordingContext;
+    expect(context).toBeDefined();
+    expect(JSON.stringify(context).length).toBeLessThanOrEqual(32_000);
+    expect(context?.gaps).toContain("events-truncated");
+    expect(context?.events.some((event) => event.kind === "mark")).toBe(true);
+    const clickLabels = context?.events
+      .filter((event) => event.kind === "click")
+      .map((event) => event.element?.label);
+    expect(clickLabels?.at(-1)).toBe(`Btn 114 ${longPadding}`);
+    expect(clickLabels?.[0]).not.toBe(`Btn 0 ${longPadding}`);
+  });
+
+  it("retains a late-flushed click captured just before pause while dropping clicks made during pause", async () => {
+    const { screenRecorder } = setup();
+    const outcome = screenRecorder.start();
+    await vi.advanceTimersByTimeAsync(2_000);
+    const prePauseClickAt = mockedNow() - 80;
+    screenRecorder.pause();
+    await vi.advanceTimersByTimeAsync(120);
+
+    // Late native drain delivers the pre-pause click after pause() has cleared resumedAt.
+    expect(
+      screenRecorder.recordInteraction({
+        kind: "click",
+        capturedAtMs: prePauseClickAt,
+        button: "left",
+        x: 0.3,
+        y: 0.4,
+      }),
+    ).toBe(true);
+    // A click captured while paused is still ignored.
+    expect(
+      screenRecorder.recordInteraction({
+        kind: "click",
+        capturedAtMs: mockedNow(),
+        button: "left",
+        x: 0.9,
+        y: 0.9,
+      }),
+    ).toBe(false);
+    // Marks while paused remain strictly ignored.
+    expect(screenRecorder.mark({ capturedAtMs: prePauseClickAt })).toBe(false);
+
+    screenRecorder.stop();
+    const settled = await outcome;
+    if (settled?.type !== "recorded") throw new Error("expected recorded outcome");
+    expect(settled.recordingContext?.events).toEqual([
+      { kind: "click", timeMs: 1920, button: "left", x: 0.3, y: 0.4 },
+    ]);
   });
 });
 

@@ -1,7 +1,13 @@
-import type { DesktopScreenRecordingIndicatorAction } from "@t3tools/contracts";
+import type {
+  DesktopScreenRecordingIndicatorAction,
+  DesktopScreenRecordingInteractionEvent,
+  ScreenRecordingContext,
+} from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { useSyncExternalStore } from "react";
 
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
+import { m } from "~/i18n/messages";
 import { randomUUID } from "~/lib/utils";
 import { videoMimeType } from "~/types";
 import { toastManager } from "../ui/toast";
@@ -41,6 +47,11 @@ let snapshot: ScreenRecordingSnapshot = {
 const listeners = new Set<() => void>();
 let indicatorRevision = 0;
 let indicatorActionsSubscribed = false;
+let interactionsSubscribed = false;
+let captureRevision = 0;
+let lastCaptureKey: string | null = null;
+let desktopShortcutRegistered = false;
+let webShortcutInstalled = false;
 // Pressing Stop takes the user back to the recording's thread; the time limit stopping it does not.
 let stopRequested = false;
 
@@ -63,6 +74,7 @@ const showIndicator = (state: ComposerScreenRecordingState) => {
           limitMs: COMPOSER_SCREEN_RECORDING_LIMIT_MS,
           source: state.source,
           canChangeSource: state.canChangeSource,
+          markCount: state.markCount,
         }
       : null;
   void setIndicator(indicator).then(
@@ -71,6 +83,83 @@ const showIndicator = (state: ComposerScreenRecordingState) => {
     },
     () => {
       if (revision === indicatorRevision) publish({ indicator: "none" });
+    },
+  );
+};
+
+export function isScreenRecordingMarkShortcut(event: {
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  readonly shiftKey: boolean;
+  readonly code: string;
+}): boolean {
+  return (
+    event.ctrlKey && event.altKey && !event.metaKey && !event.shiftKey && event.code === "KeyM"
+  );
+}
+
+const onWebMarkKeydown = (event: KeyboardEvent) => {
+  if (desktopShortcutRegistered || !isScreenRecordingMarkShortcut(event)) return;
+  if (snapshot.state.phase !== "recording" || snapshot.state.resumedAt === null) return;
+  event.preventDefault();
+  screenRecordingControls.mark();
+};
+
+const syncWebMarkShortcut = (active: boolean) => {
+  if (typeof window === "undefined") return;
+  if (active && !webShortcutInstalled) {
+    window.addEventListener("keydown", onWebMarkKeydown, true);
+    webShortcutInstalled = true;
+  } else if (!active && webShortcutInstalled) {
+    window.removeEventListener("keydown", onWebMarkKeydown, true);
+    webShortcutInstalled = false;
+  }
+};
+
+const syncDesktopCapture = (state: ComposerScreenRecordingState) => {
+  const activeRecorder = recorder;
+  if (state.phase !== "recording") {
+    syncWebMarkShortcut(false);
+    desktopShortcutRegistered = false;
+    if (lastCaptureKey !== null) {
+      lastCaptureKey = null;
+      const revision = ++captureRevision;
+      void window.desktopBridge?.setScreenRecordingCapture?.(null).catch(() => {
+        if (revision === captureRevision) desktopShortcutRegistered = false;
+      });
+    }
+    return;
+  }
+  syncWebMarkShortcut(true);
+  const paused = state.resumedAt === null;
+  const key = JSON.stringify({ paused, source: state.desktopSource });
+  if (key === lastCaptureKey) return;
+  lastCaptureKey = key;
+  const setCapture = window.desktopBridge?.setScreenRecordingCapture;
+  if (!setCapture) {
+    desktopShortcutRegistered = false;
+    activeRecorder?.noteCaptureGap("clicks-unavailable");
+    return;
+  }
+  const revision = ++captureRevision;
+  void setCapture({ paused, source: state.desktopSource }).then(
+    (status) => {
+      if (revision !== captureRevision || recorder !== activeRecorder) return;
+      desktopShortcutRegistered = status.shortcutRegistered;
+      if (!status.clicksAvailable) {
+        activeRecorder?.noteCaptureGap("clicks-unavailable");
+      } else if (!status.accessibilityAvailable) {
+        activeRecorder?.noteCaptureGap("accessibility-unavailable");
+      }
+      if (!status.boundsAvailable) activeRecorder?.noteCaptureGap("bounds-unavailable");
+      if (!status.shortcutRegistered) activeRecorder?.noteCaptureGap("shortcut-unavailable");
+    },
+    () => {
+      if (revision !== captureRevision || recorder !== activeRecorder) return;
+      desktopShortcutRegistered = false;
+      activeRecorder?.noteCaptureGap("clicks-unavailable");
+      activeRecorder?.noteCaptureGap("shortcut-unavailable");
     },
   );
 };
@@ -86,12 +175,48 @@ const subscribeToIndicatorActions = () => {
   );
 };
 
+const subscribeToDesktopInteractions = () => {
+  const onInteraction = window.desktopBridge?.onScreenRecordingInteraction;
+  if (interactionsSubscribed || !onInteraction) return;
+  interactionsSubscribed = true;
+  onInteraction((event: DesktopScreenRecordingInteractionEvent) => {
+    recorder?.recordInteraction(event);
+  });
+};
+
 const onStateChange = (state: ComposerScreenRecordingState) => {
   publish({ state });
   showIndicator(state);
+  syncDesktopCapture(state);
 };
 
 export const screenRecordingControls = {
+  mark: () => {
+    const current = recorder;
+    if (!current) return;
+    const state = current.getState();
+    if (state.phase !== "recording" || state.resumedAt === null) return;
+    const capturedAtMs = Date.now();
+    const captureMark = window.desktopBridge?.captureScreenRecordingMark;
+    if (!captureMark) {
+      current.mark({ capturedAtMs });
+      return;
+    }
+    void captureMark().then(
+      (sample) => {
+        if (recorder !== current) return;
+        current.mark({
+          capturedAtMs: sample.capturedAtMs || capturedAtMs,
+          ...(sample.x !== undefined && sample.y !== undefined ? { x: sample.x, y: sample.y } : {}),
+          ...(sample.element ? { element: sample.element } : {}),
+          ...(!sample.boundsAvailable ? { boundsUnavailable: true } : {}),
+        });
+      },
+      () => {
+        if (recorder === current) current.mark({ capturedAtMs });
+      },
+    );
+  },
   pause: () => recorder?.pause(),
   resume: () => recorder?.resume(),
   stop: () => {
@@ -105,7 +230,7 @@ export const screenRecordingControls = {
       if (change.type !== "failed") return;
       toastManager.add({
         type: "error",
-        title: "Couldn't change what's recorded",
+        title: m(msg("Couldn't change what's recorded")),
         description: change.error instanceof Error ? change.error.message : undefined,
       });
     });
@@ -116,10 +241,10 @@ export const screenRecordingControls = {
 const reportUnattached = (file: File, description: string) => {
   const id = toastManager.add({
     type: "error",
-    title: "Couldn't attach the recording",
+    title: m(msg("Couldn't attach the recording")),
     description,
     actionProps: {
-      children: "Save video",
+      children: m(msg("Save video")),
       onClick: () => {
         toastManager.close(id);
         const url = URL.createObjectURL(file);
@@ -133,7 +258,12 @@ const reportUnattached = (file: File, description: string) => {
   });
 };
 
-const attach = (origin: ScreenRecordingOrigin, file: File, maxFileBytes: number) => {
+const attach = (
+  origin: ScreenRecordingOrigin,
+  file: File,
+  maxFileBytes: number,
+  recordingContext?: ScreenRecordingContext,
+) => {
   if (file.size > maxFileBytes) {
     reportUnattached(file, fileAttachmentTooLargeMessage(file.name, maxFileBytes));
     return;
@@ -149,6 +279,7 @@ const attach = (origin: ScreenRecordingOrigin, file: File, maxFileBytes: number)
         mimeType,
         sizeBytes: file.size,
         file: file.type === mimeType ? file : new File([file], file.name, { type: mimeType }),
+        ...(recordingContext ? { recordingContext } : {}),
       },
     ],
     { appendReference: true },
@@ -156,7 +287,12 @@ const attach = (origin: ScreenRecordingOrigin, file: File, maxFileBytes: number)
   if (stored.length === 0) {
     reportUnattached(
       file,
-      `The draft in "${origin.title}" is full or no longer exists. Save the video to attach it yourself.`,
+      m(
+        msg(
+          'The draft in "{title}" is full or no longer exists. Save the video to attach it yourself.',
+          { title: origin.title },
+        ),
+      ),
     );
     return;
   }
@@ -164,17 +300,17 @@ const attach = (origin: ScreenRecordingOrigin, file: File, maxFileBytes: number)
     origin.open();
     toastManager.add({
       type: "success",
-      title: "Recording attached",
-      description: `Added to the draft in "${origin.title}".`,
+      title: m(msg("Recording attached")),
+      description: m(msg('Added to the draft in "{title}".', { title: origin.title })),
     });
     return;
   }
   const id = toastManager.add({
     type: "success",
-    title: "Recording attached",
-    description: `Added to the draft in "${origin.title}".`,
+    title: m(msg("Recording attached")),
+    description: m(msg('Added to the draft in "{title}".', { title: origin.title })),
     actionProps: {
-      children: "Open",
+      children: m(msg("Open")),
       onClick: () => {
         toastManager.close(id);
         origin.open();
@@ -194,10 +330,10 @@ async function explainRefusedScreenRecording(): Promise<void> {
   if (state?.macPermissions?.screenRecording !== false) return;
   const id = toastManager.add({
     type: "error",
-    title: "T3 Code can't record your screen",
-    description: "Allow Screen Recording in System Settings, then restart T3 Code.",
+    title: m(msg("T3 Code can't record your screen")),
+    description: m(msg("Allow Screen Recording in System Settings, then restart T3 Code.")),
     actionProps: {
-      children: "Open System Settings",
+      children: m(msg("Open System Settings")),
       onClick: () => {
         toastManager.close(id);
         void bridge.setupSnapShot?.("allow-screen-recording").catch(() => undefined);
@@ -212,6 +348,7 @@ export async function startScreenRecording(
 ): Promise<void> {
   if (recorder) return;
   subscribeToIndicatorActions();
+  subscribeToDesktopInteractions();
   const current = createComposerScreenRecorder(
     browserComposerScreenRecorderHost(maxFileBytes),
     onStateChange,
@@ -223,19 +360,19 @@ export async function startScreenRecording(
   if (recorder === current) recorder = null;
   publish({ origin: null });
   if (outcome?.type === "recorded") {
-    attach(origin, outcome.file, maxFileBytes);
+    attach(origin, outcome.file, maxFileBytes, outcome.recordingContext);
   } else if (outcome?.type === "busy") {
     toastManager.add({
       type: "info",
-      title: "A browser recording is in progress.",
-      description: "Stop it before recording your screen.",
+      title: m(msg("A browser recording is in progress.")),
+      description: m(msg("Stop it before recording your screen.")),
     });
   } else if (outcome?.type === "not-allowed") {
     await explainRefusedScreenRecording();
   } else if (outcome?.type === "failed") {
     toastManager.add({
       type: "error",
-      title: "Couldn't record the screen",
+      title: m(msg("Couldn't record the screen")),
       description: outcome.error instanceof Error ? outcome.error.message : undefined,
     });
   }
