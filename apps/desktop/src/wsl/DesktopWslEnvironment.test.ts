@@ -560,22 +560,22 @@ const INBOX_SERVICE = "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LxssManager";
 const SERVICES_ROOT = "HKLM\\SYSTEM\\CurrentControlSet\\Services";
 
 const registrySpawner = (keys: ReadonlyArray<string>) =>
-  ChildProcessSpawner.make((command) =>
-    Effect.succeed(
+  ChildProcessSpawner.make((command) => {
+    const code = ChildProcessSpawner.ExitCode(
+      command._tag === "StandardCommand" &&
+        command.command === "reg.exe" &&
+        [SERVICES_ROOT, ...keys].some((key) => command.args.includes(key))
+        ? 0
+        : 1,
+    );
+    return Effect.succeed(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         stdout: Stream.empty,
         stderr: Stream.empty,
         all: Stream.empty,
-        exitCode: Effect.succeed(
-          ChildProcessSpawner.ExitCode(
-            command._tag === "StandardCommand" &&
-              command.command === "reg.exe" &&
-              [SERVICES_ROOT, ...keys].some((key) => command.args.includes(key))
-              ? 0
-              : 1,
-          ),
-        ),
+        exitCode: Effect.succeed(code),
+        exitStatus: Effect.succeed({ _tag: "Exited", code }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         stdin: Sink.drain,
@@ -583,8 +583,8 @@ const registrySpawner = (keys: ReadonlyArray<string>) =>
         getOutputFd: () => Stream.empty,
         unref: Effect.succeed(Effect.void),
       }),
-    ),
-  );
+    );
+  });
 
 const isAvailable = (
   policy?: Parameters<typeof DesktopManagedPolicy.layerTest>[0],
@@ -622,6 +622,7 @@ describe("makeIsAvailable", () => {
             stderr: Stream.make(denied),
             all: Stream.make(denied),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(1) }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,
@@ -670,6 +671,7 @@ describe("windowsToWslPathImpl", () => {
             stderr: Stream.empty,
             all: stdout,
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             stdin: Sink.drain,

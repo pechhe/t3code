@@ -35,25 +35,25 @@ catalog:
   "@alchemy.run/drizzle": 2.0.0-beta.87
   "@alchemy.run/planetscale": 2.0.0-beta.87
   "@alchemy.run/test": 2.0.0-beta.87
-  "@clerk/backend": 3.33.1
-  "@clerk/clerk-js": 6.48.1
-  "@clerk/electron": 0.1.22
+  "@clerk/backend": 3.36.0
+  "@clerk/clerk-js": 6.50.1
+  "@clerk/electron": 0.1.25
   "@clerk/electron-passkeys": 0.0.3
   "@clerk/expo": 4.17.8
-  "@clerk/react": 6.19.7
-  "@clerk/shared": 4.50.0
+  "@clerk/react": 6.20.1
+  "@clerk/shared": 4.53.0
   # Must match the version alchemy depends on: the relay overrides its
   # Cloudflare retry policy through this package's Retry service.
   "@distilled.cloud/cloudflare": 1.0.0-rc.20
-  "@effect/atom-react": 4.1.7
-  "@effect/graphql-generator": 4.1.7
-  "@effect/openapi-generator": 4.1.7
-  "@effect/platform-bun": 4.1.7
-  "@effect/platform-node": 4.1.7
-  "@effect/platform-node-shared": 4.1.7
-  "@effect/sql-pg": 4.1.7
-  "@effect/sql-sqlite-do": 4.1.7
-  "@effect/vitest": 4.1.7
+  "@effect/atom-react": 4.2.0
+  "@effect/graphql-generator": 4.2.0
+  "@effect/openapi-generator": 4.2.0
+  "@effect/platform-bun": 4.2.0
+  "@effect/platform-node": 4.2.0
+  "@effect/platform-node-shared": 4.2.0
+  "@effect/sql-pg": 4.2.0
+  "@effect/sql-sqlite-do": 4.2.0
+  "@effect/vitest": 4.2.0
   "@electron-webauthn/macos": 1.4.0
   "@legendapp/list": 3.9.0
   "@noble/curves": 2.4.0
@@ -63,15 +63,15 @@ catalog:
   "@tailwindcss/node": 4.3.5
   "@tailwindcss/oxide": 4.3.5
   "@tailwindcss/vite": 4.3.5
-  "@pierre/trees": 1.0.0
+  "@pierre/trees": 1.1.1
   "@types/node": 24.12.4
   "@types/react": ~19.3.0
   "@types/react-dom": ~19.3.0
   "@types/ws": 8.18.2
   alchemy: 2.0.0-beta.87
-  effect: 4.1.7
+  effect: 4.2.0
   electron-webauthn: 1.4.0
-  jose: 6.2.18
+  jose: 6.3.0
   lightningcss: 1.33.0
   objc-js: 1.6.0
   pele: ^1.8.0
@@ -79,12 +79,12 @@ catalog:
   react: 19.3.1
   react-dom: 19.3.1
   tailwindcss: 4.3.5
-  tldts: 7.6.3
+  tldts: 7.6.5
   typescript: npm:@tsc-rs/typescript@0.8.0
-  undici: 8.14.0
-  vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  vite-plus: 1.8.0
-  ws: 8.22.0
+  undici: 8.14.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
+  ws: 8.23.1
   yaml: ^2.9.1
   # Markdown pipeline: the server counts find matches with the same parser the
   # web renders with, so both must resolve to one version.
@@ -116,11 +116,15 @@ overrides:
   "proxy-addr@^2": 2.0.8
   "shell-quote@^1": 1.11.0
   "hono@^4": 4.13.23
+  "cross-spawn@^7": 7.1.2
+  "ws@^7": 7.5.14
+  "terser@^5": 5.51.4
   # Their parents still range minimatch 9/10, whose globparts ReDoS is fixed only in 11.
-  "app-builder-lib>minimatch": 11.0.9
-  "@electron/universal>minimatch": 11.0.9
-  "@expo/fingerprint>minimatch": 11.0.9
-  "@ts-morph/common>minimatch": 11.0.9
+  "app-builder-lib>minimatch": 11.0.10
+  "@electron/universal>minimatch": 11.0.10
+  "@expo/fingerprint>minimatch": 11.0.10
+  "@ts-morph/common>minimatch": 11.0.10
+  "minimatch@^11": 11.0.10
   "ip-address@^10": 10.7.4
   "body-parser@^2": 2.4.0
   "fast-uri@^3": 3.1.9
@@ -165,7 +169,7 @@ overrides:
   app-builder-lib: 26.18.0
   electron-updater: 6.8.11
   expo-modules-core: 58.1.0
-  gt-react-native: 11.4.24
+  gt-react-native: 11.4.26
   # Keep jsdom's optional peer consistent so Vite+ has one test-runner instance.
   "@exodus/bytes>@noble/hashes": "catalog:"
   # Earlier React Navigation declarations create a circular type alias in TypeScript 7.
@@ -275,7 +279,7 @@ patchedDependencies:
   expo-network@58.0.5: patches/expo-network@58.0.5.patch
   "@clerk/expo-native-components@0.4.10": patches/@clerk__expo-native-components@0.4.10.patch
   "@alchemy.run/test@2.0.0-beta.87": patches/@alchemy.run__test@2.0.0-beta.87.patch
-  "@effect/vitest@4.1.7": patches/@effect__vitest@4.1.7.patch
+  "@effect/vitest@4.2.0": patches/@effect__vitest@4.2.0.patch
   expo-sharing@58.0.23: patches/expo-sharing@58.0.23.patch
   expo-widgets@58.0.29: patches/expo-widgets@58.0.29.patch
   # Android: an RNHostView without a scrolling descendant (an app bar's buttons) is no longer the
@@ -310,7 +314,7 @@ patchedDependencies:
   electron-updater@6.8.11: patches/electron-updater@6.8.11.patch
   # Local agents honor the attribution settings in the user's Cursor CLI cli-config.json, stream
   # shell output while it runs, and expose agent.resume() (the protocol's ResumeAction).
-  "@effect/platform-node-shared@4.1.7": patches/@effect__platform-node-shared@4.1.7.patch
+  "@effect/platform-node-shared@4.2.0": patches/@effect__platform-node-shared@4.2.0.patch
   "@cursor/sdk@1.5.0": patches/@cursor__sdk@1.5.0.patch
   # A failed Artifacts.cached effect hangs every later caller: https://github.com/alchemy-run/alchemy/issues/2981
   # Android: a marker orient other than "auto" or a number (auto-start-reverse) no longer throws.
@@ -319,10 +323,10 @@ patchedDependencies:
   react-native-pdf-jsi@6.1.0: patches/react-native-pdf-jsi@6.1.0.patch
   # Android: a language change applies at once instead of reading back the old locale
   # before the async native write lands.
-  gt-react-native@11.4.24: patches/gt-react-native@11.4.24.patch
+  gt-react-native@11.4.26: patches/gt-react-native@11.4.26.patch
   # The MCP Events extension (SEP-3415) on effect/ai, until Effect ships it.
-  effect@4.1.7: patches/effect@4.1.7.patch
-  gt-i18n@1.0.45: patches/gt-i18n@1.0.45.patch
+  effect@4.2.0: patches/effect@4.2.0.patch
+  gt-i18n@1.0.47: patches/gt-i18n@1.0.47.patch
 
 # Unmet peers fail resolution, so a pin outside a dependency's peer range is
 # caught when the lockfile changes instead of scrolling past as a warning.

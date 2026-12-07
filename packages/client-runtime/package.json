@@ -731,10 +731,10 @@
     "@t3tools/source-control-core": "workspace:*",
     "@t3tools/source-control-definitions": "workspace:*",
     "effect": "catalog:",
-    "gt-i18n": "1.0.45",
+    "gt-i18n": "1.0.47",
     "jszip": "3.10.2",
     "three": "0.187.0",
-    "unbash": "^6.0.2"
+    "unbash": "^6.0.6"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

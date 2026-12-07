@@ -110,6 +110,10 @@ function makeHandle(input: {
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(input.pid),
     exitCode: input.exitCode ?? Effect.never,
+    exitStatus: Effect.map(input.exitCode ?? Effect.never, (code) => ({
+      _tag: "Exited" as const,
+      code,
+    })),
     isRunning: Effect.sync(() => input.isRunning?.() ?? true),
     kill: () =>
       Effect.sync(() => {

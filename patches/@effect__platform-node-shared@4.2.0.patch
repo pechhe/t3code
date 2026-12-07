@@ -1,5 +1,5 @@
 diff --git a/dist/NodeChildProcessSpawner.d.ts b/dist/NodeChildProcessSpawner.d.ts
-index ac7b044..0ad793f 100644
+index 8d4fbd9..cebce91 100644
 --- a/dist/NodeChildProcessSpawner.d.ts
 +++ b/dist/NodeChildProcessSpawner.d.ts
 @@ -35,6 +35,8 @@
@@ -32,10 +32,10 @@ index ac7b044..0ad793f 100644
      readonly currentPid: Effect.Effect<Option.Option<ProcessId>>;
  }>;
 diff --git a/dist/NodeChildProcessSpawner.js b/dist/NodeChildProcessSpawner.js
-index ebae69a..6d20ede 100644
+index 3f8f1f1..af748be 100644
 --- a/dist/NodeChildProcessSpawner.js
 +++ b/dist/NodeChildProcessSpawner.js
-@@ -88,14 +88,30 @@ const isProcessAlive = (command, childProcess) => {
+@@ -103,14 +103,30 @@ const isProcessAlive = (command, childProcess) => {
      return isUnsignallableProcessGroup(error);
    }
  };
@@ -69,16 +69,16 @@ index ebae69a..6d20ede 100644
  };
  const spawnDirect = (command, args, options, halfOpen) => {
    const childProcess = NodeChildProcess.spawn(command, args, options);
-@@ -108,7 +124,7 @@ const spawnDirect = (command, args, options, halfOpen) => {
+@@ -123,7 +139,7 @@ const spawnDirect = (command, args, options, halfOpen) => {
  // Returns the function that launches a command. The proxy process layer waits
  // here, interruptibly, for a proxy process that is ready, since the launch
  // itself cannot be interrupted.
--const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn) {
-+const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn, spawnTaskkill) {
+-const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn, supportsInheritedFds) {
++const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn, supportsInheritedFds, spawnTaskkill) {
    const fs = yield* FileSystem.FileSystem;
    const path = yield* Path.Path;
    const resolveWorkingDirectory = Effect.fnUntraced(function* (options) {
-@@ -381,7 +397,7 @@ const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn) {
+@@ -424,7 +440,7 @@ const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn, support
            } else {
              resume(Effect.void);
            }
@@ -87,10 +87,11 @@ index ebae69a..6d20ede 100644
        });
      }
      return Effect.try({
-@@ -700,6 +716,14 @@ const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn) {
+@@ -730,6 +746,15 @@ const makeWith = /*#__PURE__*/Effect.fnUntraced(function* (prepareSpawn, support
   * @since 4.0.0
   */
- export const layer = /*#__PURE__*/Layer.effect(ChildProcessSpawner, /*#__PURE__*/makeWith(/*#__PURE__*/Effect.succeed(spawnDirect)));
+ export const layer = /*#__PURE__*/Layer.effect(ChildProcessSpawner, /*#__PURE__*/makeWith(/*#__PURE__*/Effect.succeed(spawnDirect), true));
++// An injected spawner may launch elsewhere, where this process's descriptors do not exist, so numeric fds stay unsupported.
 +export const layerWithSpawn = spawnProcess => Layer.effect(ChildProcessSpawner, makeWith(Effect.succeed((command, args, options, halfOpen) => {
 +  const childProcess = spawnProcess(command, args, options);
 +  for (const fd of halfOpen) {
@@ -98,7 +99,7 @@ index ebae69a..6d20ede 100644
 +    if (stream && "allowHalfOpen" in stream) stream.allowHalfOpen = true;
 +  }
 +  return childProcess;
-+}), spawnProcess));
++}), false, spawnProcess));
  /**
   * Service that reports the proxy process started by {@link layerProxyProcess}.
   *

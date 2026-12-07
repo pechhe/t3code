@@ -66,6 +66,10 @@ const makeFakePi = (
           // Outside the valid pid range, so PiRpc's process-group kill never lands.
           pid: ChildProcessSpawner.ProcessId(999_999_999),
           exitCode: versionProbe ? Effect.succeed(ChildProcessSpawner.ExitCode(0)) : Effect.never,
+          exitStatus: Effect.map(
+            versionProbe ? Effect.succeed(ChildProcessSpawner.ExitCode(0)) : Effect.never,
+            (code) => ({ _tag: "Exited" as const, code }),
+          ),
           isRunning: Effect.succeed(true),
           kill: () => Effect.void,
           unref: Effect.succeed(Effect.void),
@@ -234,6 +238,7 @@ it.effect("retries the extensions relaunch with --no-approve when it exits befor
           ChildProcessSpawner.makeHandle({
             pid: ChildProcessSpawner.ProcessId(999_999_999),
             exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+            exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
             isRunning: Effect.succeed(false),
             kill: () => Effect.void,
             unref: Effect.succeed(Effect.void),

@@ -70,7 +70,7 @@ export function isThreadHygieneEligible(input: ThreadHygieneEligibilityInput): b
   );
 }
 
-export function isHumanUserMessage(item: ThreadHygieneTurnItem): boolean {
+function isHumanUserMessage(item: ThreadHygieneTurnItem): boolean {
   if (item.type !== "user_message") return false;
   if (item.createdBy !== undefined && item.createdBy !== "user") return false;
   if (item.scheduledTaskId !== undefined) return false;

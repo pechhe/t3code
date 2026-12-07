@@ -131,6 +131,10 @@ function stdoutSpawner(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(exitCodeOf(args))),
+        exitStatus: Effect.succeed({
+          _tag: "Exited",
+          code: ChildProcessSpawner.ExitCode(exitCodeOf(args)),
+        }),
         isRunning: Effect.succeed(false),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -192,6 +196,10 @@ function miseSpawner(
       ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1),
         exitCode: hang ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+        exitStatus: Effect.map(
+          hang ? Effect.never : Effect.succeed(ChildProcessSpawner.ExitCode(exitCode)),
+          (code) => ({ _tag: "Exited" as const, code }),
+        ),
         isRunning: Effect.succeed(hang),
         kill: () => Effect.void,
         unref: Effect.succeed(Effect.void),
@@ -458,6 +466,10 @@ it.layer(
             return ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(spawns),
               exitCode: Deferred.await(download).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+              exitStatus: Effect.map(
+                Deferred.await(download).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+                (code) => ({ _tag: "Exited" as const, code }),
+              ),
               isRunning: Effect.succeed(true),
               kill: () =>
                 Effect.sync(() => {
@@ -614,6 +626,7 @@ it.layer(
             ChildProcessSpawner.makeHandle({
               pid: ChildProcessSpawner.ProcessId(1),
               exitCode: Effect.never,
+              exitStatus: Effect.never,
               isRunning: Effect.succeed(true),
               kill: () => Effect.void,
               unref: Effect.succeed(Effect.void),

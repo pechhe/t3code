@@ -184,6 +184,8 @@ import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
 import * as RunSetupReportHttp from "./RunSetupReportHttp.ts";
 
+const isInputRequired = Schema.is(McpSchema.InputRequired);
+
 const mcpResourceMetadataUrl = (request: HttpServerRequest.HttpServerRequest) =>
   requestUrl(request).pipe(
     Option.map((url) => `${url.origin}/.well-known/oauth-protected-resource/mcp`),
@@ -1323,7 +1325,7 @@ const withToolAnalytics =
                 Effect.onExit((exit) => {
                   const result = exit._tag === "Success" ? exit.value : undefined;
                   // A call that asks for input is retried with it, and that call is the one counted.
-                  if (result instanceof McpSchema.InputRequired) return Effect.void;
+                  if (isInputRequired(result)) return Effect.void;
                   // Handoff tools look up threads to record; the response must not wait on them.
                   return Clock.currentTimeMillis.pipe(
                     Effect.flatMap((endedAt) =>
@@ -1377,7 +1379,7 @@ const withToolResultCapture = Effect.fn("McpHttpServer.withToolResultCapture")(f
           return yield* options.handle(payload).pipe(
             Effect.onExit((exit) => {
               if (thread === undefined) return Effect.void;
-              if (exit._tag === "Success" && exit.value instanceof McpSchema.InputRequired) {
+              if (exit._tag === "Success" && isInputRequired(exit.value)) {
                 return Effect.void;
               }
               if (exit._tag === "Failure" && Cause.hasInterruptsOnly(exit.cause)) {
