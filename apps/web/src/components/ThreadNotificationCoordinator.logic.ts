@@ -28,6 +28,8 @@ export interface ThreadNotificationObservation {
   readonly standing?: ThreadStandingState | undefined;
   /** Why the standing needs the owner; a long or overdue wait notifies once when it is flagged. */
   readonly standingReason?: OrchestrationV2ThreadStanding["reason"] | undefined;
+  /** Timestamp stamped once when an unanswered owner wait crosses its reminder age threshold. */
+  readonly ownerWaitRemindedAt?: string | null | undefined;
 }
 
 /** What a thread shell says about whether its finished run has anything to report. */
@@ -146,7 +148,7 @@ export function createThreadNotificationGate<Key>(
     key: Key,
     prior: ThreadNotificationObservation | undefined,
     next: ThreadNotificationObservation,
-    options: { readonly archived: boolean; readonly quiet: boolean },
+    options: { readonly archived: boolean; readonly quiet: boolean; readonly snoozed: boolean },
     fresh: boolean,
   ) => {
     const standing = next.standing!;
@@ -168,7 +170,14 @@ export function createThreadNotificationGate<Key>(
           next.standingReason === "wait_gave_up" ||
           next.standingReason === "wait_target_blocked") &&
         prior.standingReason !== next.standingReason;
-      if (prior.standing !== standing || fresh || waitFlagged) notify(key, "input");
+      const ownerWaitReminded =
+        !options.snoozed &&
+        next.standingReason === "question" &&
+        next.ownerWaitRemindedAt != null &&
+        next.ownerWaitRemindedAt !== prior.ownerWaitRemindedAt;
+      if (prior.standing !== standing || fresh || waitFlagged || ownerWaitReminded) {
+        notify(key, "input");
+      }
       return;
     }
     if (fresh) {

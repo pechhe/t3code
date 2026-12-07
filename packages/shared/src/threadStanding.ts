@@ -1,5 +1,6 @@
 import type {
   OrchestrationV2InferredOwnerAttention,
+  OrchestrationV2OwnerWait,
   OrchestrationV2ParkedWait,
   OrchestrationV2ParkedWaitGaveUp,
   OrchestrationV2ThreadShell,
@@ -16,6 +17,21 @@ export const THREAD_STALLED_AFTER_MS = 30 * 60 * 1000;
 const LONG_WAIT_REVIEW_MS = 2 * 60 * 60 * 1000;
 /** How long a finished thread may sit in working without a live own or child run before watchdog intervention. */
 export const STUCK_WORKING_AFTER_MS = 2 * 60 * 1000;
+/** How long an unanswered owner wait may sit before its one-shot age reminder fires. */
+export const OWNER_WAIT_REMINDER_AFTER_MS = 15 * 60 * 1000;
+
+/**
+ * Epoch ms when an unanswered `ownerWait` earns its one-shot reminder, or undefined when
+ * absent, already reminded, or missing a parseable `startedAt`.
+ */
+export function ownerWaitReminderDueAt(
+  ownerWait: Pick<OrchestrationV2OwnerWait, "startedAt" | "remindedAt"> | undefined,
+): number | undefined {
+  if (ownerWait === undefined || ownerWait.remindedAt !== undefined) return undefined;
+  const startedMs = Date.parse(ownerWait.startedAt);
+  if (Number.isNaN(startedMs)) return undefined;
+  return startedMs + OWNER_WAIT_REMINDER_AFTER_MS;
+}
 
 const OWN_RUN_ACTIVE = new Set<OrchestrationV2ThreadShell["status"]>([
   "preparing",

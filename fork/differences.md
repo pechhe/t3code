@@ -2082,3 +2082,23 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Proof:** `apps/web/src/components/chat/threadHygiene.logic.test.ts`; headless `test-t3-app` desktop + mobile screenshot pass.
 - **Upstream:** no equivalent.
 - **Retire when:** upstream ships a built-in long-thread / fresh-handoff composer reminder.
+
+### owner-wait-age-reminder
+
+- **Kind:** fork workflow extension
+- **Why:** A thread waiting on its owner (`watch { kind: "owner" }`) can sit silently if the initial notification was suppressed on an active window or missed while away from the desk, whereas repeating nags create noise.
+- **Requirements:** Stamp an additive optional `remindedAt` timestamp on `OrchestrationV2OwnerWait` strictly once after `OWNER_WAIT_REMINDER_AFTER_MS` (15 minutes) while the thread is idle (not deleted, archived, or running an active run). Defer while a run is active and fire once the run ends. Reset the clock when the owner replies or a fresh owner wait starts. Desktop/web notifications fire one `Needs you` alert on the `remindedAt` transition (suppressed when snoozed, archived, or already reminded on initial load).
+- **Integration points:** Additive optional `remindedAt` / `ownerWaitRemindedAt` fields in `packages/contracts/src/orchestrationV2.ts`; fork-owned helpers in `packages/shared/src/threadStanding.ts`, `apps/server/src/orchestration-v2/parkedWait.ts`, `threadWatch.ts`, and `ThreadWatchReactor.ts`; thin dispatch hook in `Orchestrator.ts` and observation field in `ThreadNotificationCoordinator.logic.ts` / `.tsx`.
+- **Proof:** `packages/shared/src/threadStanding.test.ts`, `apps/server/src/orchestration-v2/ThreadWatch.test.ts`, `apps/web/src/components/ThreadNotificationCoordinator.ownerWait.test.ts`, `apps/server/src/shippedClientCompatibility.test.ts`.
+- **Upstream:** no equivalent (`ownerWait` is fork-owned).
+- **Retire when:** upstream introduces an equivalent owner-wait reminder mechanism.
+
+### fork-touchpoint-ratchet
+
+- **Kind:** fork hygiene guard (test-only)
+- **Why:** `fork/README.md` relies on prose to keep fork logic out of upstream's busiest files and fork tests out of upstream test files, allowing accidental rebase bloat to accumulate between weekly updates.
+- **Requirements:** `scripts/fork-touchpoint-ratchet.test.ts` measures changed lines (added + deleted) against `fork/upstream-receipt.json`'s `upstream.target.sha` for every file listed in `fork/upstream-touchpoints.json`, failing on budget overruns and failing when debt drops below the ratchet slack so ceilings tighten downward. Works in both Git and non-colocated SlipJay JJ workspaces.
+- **Integration points:** Fork-owned `fork/upstream-touchpoints.json` and `scripts/fork-touchpoint-ratchet.test.ts`; mapped in `scripts/lib/test-landing-inputs.ts`.
+- **Proof:** `scripts/fork-touchpoint-ratchet.test.ts`, `scripts/test-landing.test.ts`.
+- **Upstream:** fork-only maintenance guard.
+- **Retire when:** fork is retired.

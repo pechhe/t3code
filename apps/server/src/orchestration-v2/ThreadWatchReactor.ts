@@ -5,6 +5,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { ownerWaitReminderDueAt } from "@t3tools/shared/threadStanding";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
@@ -22,8 +23,17 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { forkParked } from "../serverActivation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import { parkedWaitDueAt, threadsWithWaits } from "./parkedWait.ts";
-import { decideThreadWatch, watchedThreadRecords } from "./threadWatch.ts";
+import {
+  parkedWaitDueAt,
+  threadsWithUnremindedOwnerWaits,
+  threadsWithWaits,
+} from "./parkedWait.ts";
+import {
+  decideThreadWatch,
+  isRunEnded,
+  OWNER_WAIT_WATCH_ID,
+  watchedThreadRecords,
+} from "./threadWatch.ts";
 
 /**
  * Events catch nearly every change; the sweep catches one an event filter missed, and watches
@@ -38,12 +48,13 @@ interface Watching {
   readonly watchedThreadId: ThreadId;
 }
 
-/** When a wait must wake on its own: at its time, or when it gives up. */
+/** When a wait must wake on its own: at its time, when it gives up, or on owner-wait reminder. */
 interface Deadline {
   readonly threadId: ThreadId;
   readonly watchId: string;
   readonly dueAt: number;
   readonly overdue?: true;
+  readonly ownerWaitReminder?: true;
 }
 
 function threadTargetsOf(watcher: OrchestrationV2AppThread): ReadonlyArray<Watching> {
@@ -128,6 +139,8 @@ const make = Effect.gen(function* () {
   const byWatched = new Map<ThreadId, ReadonlyArray<Watching>>();
   /** Keyed by thread and wait id. Rebuilt the same way, and on startup by the first sweep. */
   const deadlines = new Map<string, Deadline>();
+  /** Threads with an unreminded ownerWait, so a finishing run re-checks any deferred reminder. */
+  const ownerWaitThreads = new Set<ThreadId>();
   const timer = yield* FiberHandle.make();
 
   const index = (watcher: OrchestrationV2AppThread) => {
@@ -136,6 +149,7 @@ const make = Effect.gen(function* () {
       if (kept.length === 0) byWatched.delete(watchedId);
       else if (kept.length !== entries.length) byWatched.set(watchedId, kept);
     }
+    ownerWaitThreads.delete(watcher.id);
     let changed = false;
     for (const [key, deadline] of deadlines) {
       if (deadline.threadId !== watcher.id) continue;
@@ -143,6 +157,19 @@ const make = Effect.gen(function* () {
       changed = true;
     }
     if (watcher.deletedAt !== null) return changed;
+    if (watcher.archivedAt === null) {
+      const ownerDueAt = ownerWaitReminderDueAt(watcher.ownerWait);
+      if (ownerDueAt !== undefined) {
+        ownerWaitThreads.add(watcher.id);
+        deadlines.set(`${watcher.id}\u0000owner-wait`, {
+          threadId: watcher.id,
+          watchId: OWNER_WAIT_WATCH_ID,
+          dueAt: ownerDueAt,
+          ownerWaitReminder: true,
+        });
+        changed = true;
+      }
+    }
     for (const entry of threadTargetsOf(watcher)) {
       byWatched.set(entry.watchedThreadId, [
         ...(byWatched.get(entry.watchedThreadId) ?? []),
@@ -185,6 +212,16 @@ const make = Effect.gen(function* () {
       ([, deadline]) =>
         Effect.gen(function* () {
           const uuid = yield* crypto.uuidV4();
+          if (deadline.ownerWaitReminder) {
+            yield* engine.dispatch({
+              type: "thread.thread-watch.update-status",
+              commandId: CommandId.make(`server:owner-wait-remind:${deadline.threadId}:${uuid}`),
+              threadId: deadline.threadId,
+              watchId: deadline.watchId,
+              ownerWaitRemindedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+            });
+            return;
+          }
           if (deadline.overdue) {
             yield* engine.dispatch({
               type: "thread.thread-watch.update-status",
@@ -269,6 +306,14 @@ const make = Effect.gen(function* () {
             yield* Effect.forEach(threadTargetsOf(thread), evaluate, { discard: true });
           }
         }
+        if (
+          event.type === "run.updated" &&
+          ownerWaitThreads.has(event.threadId) &&
+          isRunEnded(event.payload.status)
+        ) {
+          const ownerThread = yield* projections.getThread(event.threadId).pipe(Effect.option);
+          if (Option.isSome(ownerThread) && index(ownerThread.value)) yield* rearm;
+        }
         const watching = byWatched.get(event.threadId);
         if (watching === undefined || !canSettleWatchedThread(event)) return;
         yield* Effect.forEach(watching, evaluate, { discard: true });
@@ -277,10 +322,20 @@ const make = Effect.gen(function* () {
 
   const sweep = serial.withPermits(1)(
     Effect.gen(function* () {
-      const rows = yield* threadsWithWaits(sql);
+      const [parkedRows, ownerRows] = yield* Effect.all([
+        threadsWithWaits(sql),
+        threadsWithUnremindedOwnerWaits(sql),
+      ]);
+      const threadIds = new Set([
+        ...parkedRows.map((row) => row.thread_id),
+        ...ownerRows.map((row) => row.thread_id),
+      ]);
       byWatched.clear();
       deadlines.clear();
-      for (const row of rows) index(yield* projections.getThread(ThreadId.make(row.thread_id)));
+      ownerWaitThreads.clear();
+      for (const threadId of threadIds) {
+        index(yield* projections.getThread(ThreadId.make(threadId)));
+      }
       yield* rearm;
       yield* Effect.forEach([...byWatched.values()].flat(), evaluate, { discard: true });
     }).pipe(

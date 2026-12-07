@@ -4385,4 +4385,160 @@ it.layer(layerTest)("parked waits", (it) => {
         assert.equal((yield* orchestrator.getThreadShell(giveUp))?.arcRun?.state, "active");
       }),
   );
+
+  it.effect(
+    "reminds an unanswered ownerWait once after 15 minutes, defers active runs, and resets on reply",
+    () =>
+      Effect.gen(function* () {
+        const engine = yield* Orchestrator.OrchestratorV2;
+        const reactor = yield* ThreadWatchReactor.ThreadWatchReactor;
+        const thread = yield* createThread("owner-wait-reminder");
+        const archived = yield* createThread("owner-wait-archived");
+
+        const askOwner = (threadId: ThreadId, id: string, question: string) =>
+          engine.dispatch({
+            type: "thread.thread-watch",
+            commandId: CommandId.make(`command:owner-remind-ask:${id}`),
+            threadId,
+            target: { kind: "owner", question },
+            watching: true,
+          });
+
+        yield* askOwner(thread, "first", "Approve the migration?");
+        yield* askOwner(archived, "archived", "Should we archive this?");
+        yield* engine.dispatch({
+          type: "thread.archive",
+          commandId: CommandId.make("command:owner-remind-archive"),
+          threadId: archived,
+        });
+
+        // Early manual dispatch is a no-op before the 15-minute threshold.
+        const early = yield* engine.dispatch({
+          type: "thread.thread-watch.update-status",
+          commandId: CommandId.make("command:owner-remind-early"),
+          threadId: thread,
+          watchId: "owner",
+          ownerWaitRemindedAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        assert.lengthOf(early.storedEvents, 0);
+        assert.isUndefined((yield* engine.getThreadShell(thread))?.ownerWait?.remindedAt);
+
+        const reminded = yield* engine.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.threadId === thread &&
+              event.type === "thread.metadata-updated" &&
+              event.payload.ownerWait?.remindedAt !== undefined,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* reactor.sweep;
+        yield* TestClock.adjust("15 minutes");
+        yield* Fiber.join(reminded);
+
+        const firstRemindedAt = (yield* engine.getThreadShell(thread))?.ownerWait?.remindedAt;
+        assert.isDefined(firstRemindedAt);
+        // Archived threads never remind.
+        assert.isUndefined((yield* engine.getThreadShell(archived))?.ownerWait?.remindedAt);
+
+        // Repeat dispatch and sweep stay strictly one-shot.
+        const repeat = yield* engine.dispatch({
+          type: "thread.thread-watch.update-status",
+          commandId: CommandId.make("command:owner-remind-repeat"),
+          threadId: thread,
+          watchId: "owner",
+          ownerWaitRemindedAt: DateTime.formatIso(yield* DateTime.now),
+        });
+        assert.lengthOf(repeat.storedEvents, 0);
+        yield* reactor.sweep;
+        yield* TestClock.adjust("15 minutes");
+        assert.equal(
+          (yield* engine.getThreadShell(thread))?.ownerWait?.remindedAt,
+          firstRemindedAt,
+        );
+
+        // Owner reply clears ownerWait; once the reply run finishes, a new ownerWait gets a fresh 15-minute clock.
+        const reply = yield* engine.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make("command:owner-remind-reply"),
+          threadId: thread,
+          messageId: MessageId.make("message:owner-remind-reply"),
+          text: "Go ahead.",
+          attachments: [],
+          dispatchMode: { type: "queue_after_active" },
+        });
+        assert.isUndefined((yield* engine.getThreadShell(thread))?.ownerWait);
+        const replyRunCreated = reply.storedEvents.find((s) => s.event.type === "run.created");
+        assert.isDefined(replyRunCreated);
+        if (replyRunCreated?.event.type === "run.created") {
+          const doneAt = yield* DateTime.now;
+          yield* (yield* EventSink.EventSinkV2).write({
+            commandId: CommandId.make("command:owner-remind-reply-done"),
+            events: [
+              {
+                id: EventId.make("event:owner-remind-reply-done"),
+                type: "run.updated",
+                threadId: thread,
+                runId: replyRunCreated.event.payload.id,
+                nodeId: rootNodeId,
+                providerInstanceId: replyRunCreated.event.providerInstanceId,
+                occurredAt: doneAt,
+                payload: {
+                  ...replyRunCreated.event.payload,
+                  status: "completed",
+                  completedAt: doneAt,
+                },
+              },
+            ],
+          });
+        }
+
+        yield* askOwner(thread, "second", "Deploy now?");
+        const secondReminded = yield* engine.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.threadId === thread &&
+              event.type === "thread.metadata-updated" &&
+              event.payload.ownerWait?.remindedAt !== undefined,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* reactor.sweep;
+        yield* TestClock.adjust("15 minutes");
+        yield* Fiber.join(secondReminded);
+        const secondRemindedAt = (yield* engine.getThreadShell(thread))?.ownerWait?.remindedAt;
+        assert.isDefined(secondRemindedAt);
+        assert.notEqual(secondRemindedAt, firstRemindedAt);
+
+        // While a run is active, an overdue reminder is deferred until the run ends.
+        const busy = yield* createThread("owner-wait-busy");
+        yield* seedRun(busy, { status: "running" });
+        yield* askOwner(busy, "busy", "Keep waiting while run finishes?");
+        yield* reactor.sweep;
+        yield* TestClock.adjust("15 minutes");
+        assert.isUndefined((yield* engine.getThreadShell(busy))?.ownerWait?.remindedAt);
+
+        const busyReminded = yield* engine.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.threadId === busy &&
+              event.type === "thread.metadata-updated" &&
+              event.payload.ownerWait?.remindedAt !== undefined,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+          Effect.forkScoped,
+        );
+        yield* Effect.yieldNow;
+        yield* observe(yield* seedRun(busy, { status: "completed" }));
+        yield* Fiber.join(busyReminded);
+        assert.isDefined((yield* engine.getThreadShell(busy))?.ownerWait?.remindedAt);
+      }),
+  );
 });

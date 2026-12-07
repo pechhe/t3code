@@ -4,6 +4,8 @@ import { RunId, RuntimeRequestId, type ThreadId } from "@t3tools/contracts";
 import {
   deriveThreadStanding,
   isLandingWait,
+  OWNER_WAIT_REMINDER_AFTER_MS,
+  ownerWaitReminderDueAt,
   parkedWaitReviewFlaggedAt,
   type ThreadStandingInput,
 } from "./threadStanding.ts";
@@ -492,5 +494,16 @@ describe("deriveThreadStanding", () => {
       reason: "long_wait",
       endsAt: "2026-11-10T15:00:00.000Z",
     });
+  });
+
+  it("computes one-shot ownerWait reminder deadline once until reminded", () => {
+    expect(ownerWaitReminderDueAt(undefined)).toBeUndefined();
+    expect(ownerWaitReminderDueAt(ownerWait)).toBe(
+      Date.parse(ownerWait.startedAt) + OWNER_WAIT_REMINDER_AFTER_MS,
+    );
+    expect(
+      ownerWaitReminderDueAt({ ...ownerWait, remindedAt: "2026-11-10T09:45:00.000Z" }),
+    ).toBeUndefined();
+    expect(ownerWaitReminderDueAt({ startedAt: "not-a-date" })).toBeUndefined();
   });
 });

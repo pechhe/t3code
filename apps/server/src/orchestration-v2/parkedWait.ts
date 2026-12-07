@@ -251,3 +251,11 @@ export const threadsWithWaits = (sql: SqlClient.SqlClient) =>
       INDEXED BY orchestration_v2_projection_threads_parked_idx
     WHERE deleted_at IS NULL
       AND json_array_length(payload_json, '$.parkedWaits') > 0`;
+
+export const threadsWithUnremindedOwnerWaits = (sql: SqlClient.SqlClient) =>
+  sql<{ thread_id: string }>`
+    SELECT thread_id FROM orchestration_v2_projection_threads
+    WHERE deleted_at IS NULL
+      AND archived_at IS NULL
+      AND json_extract(payload_json, '$.ownerWait.startedAt') IS NOT NULL
+      AND json_extract(payload_json, '$.ownerWait.remindedAt') IS NULL`;

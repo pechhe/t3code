@@ -269,6 +269,7 @@ import {
   queuedThreadWatchWakes,
   requestPrompt,
   sameWaitsOnPerson,
+  nextOwnerWaitAfterReminder,
   threadWatchRefusal,
   threadWatchWake,
   wakeDecisionOf,
@@ -4964,6 +4965,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
         ),
       );
+    if (command.ownerWaitRemindedAt !== undefined) {
+      const { runs } = yield* projectionStore
+        .getThreadRecords(command.threadId, ["runs"])
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const now = yield* DateTime.now;
+      const ownerWait = nextOwnerWaitAfterReminder(
+        thread,
+        runs,
+        command.ownerWaitRemindedAt,
+        now.epochMilliseconds,
+      );
+      if (ownerWait === undefined) return;
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        providerInstanceId: thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...thread, ownerWait },
+      });
+      return;
+    }
     const waits = thread.parkedWaits ?? [];
     const wait = waits.find((candidate) => candidate.id === command.watchId);
     if (wait === undefined) return;

@@ -17,6 +17,7 @@ import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentPro
 import { delegatedTaskProgressTurnItems } from "@t3tools/provider-core/server/delegatedTaskHold";
 import { reportLabel } from "@t3tools/provider-core/server/notification";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { ownerWaitReminderDueAt } from "@t3tools/shared/threadStanding";
 import * as DateTime from "effect/DateTime";
 
 import { runOutcome } from "./RestartBackgroundNote.ts";
@@ -524,4 +525,30 @@ export function landingVerdictReachesRun(
         item.status === "running" ||
         item.status === "waiting"),
   );
+}
+
+/** Synthetic watchId for the thread's owner-wait reminder update. */
+export const OWNER_WAIT_WATCH_ID = "owner";
+
+export function isRunEnded(status: OrchestrationV2Run["status"]): boolean {
+  return RUN_ENDED.has(status);
+}
+
+/**
+ * Stamps `remindedAt` on an unanswered `ownerWait` at most once, only after the reminder
+ * threshold has passed and while no run is active on the thread.
+ */
+export function nextOwnerWaitAfterReminder(
+  thread: Pick<OrchestrationV2AppThread, "deletedAt" | "archivedAt" | "ownerWait">,
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "status">>,
+  remindedAt: NonNullable<OrchestrationV2AppThread["ownerWait"]>["remindedAt"],
+  nowMs: number,
+): OrchestrationV2AppThread["ownerWait"] | undefined {
+  if (remindedAt === undefined) return undefined;
+  if (thread.deletedAt !== null || thread.archivedAt !== null) return undefined;
+  const ownerWait = thread.ownerWait;
+  const dueAt = ownerWaitReminderDueAt(ownerWait);
+  if (ownerWait === undefined || dueAt === undefined || nowMs < dueAt) return undefined;
+  if (runs.some((run) => !RUN_ENDED.has(run.status))) return undefined;
+  return { ...ownerWait, remindedAt };
 }

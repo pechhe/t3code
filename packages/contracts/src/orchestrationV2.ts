@@ -735,6 +735,7 @@ export const OrchestrationV2OwnerWait = Schema.Struct({
   question: TrimmedNonEmptyString.check(Schema.isMaxLength(500)),
   startedAt: IsoDateTime,
   setWhileAway: Schema.optional(Schema.Boolean),
+  remindedAt: Schema.optional(IsoDateTime),
 });
 export type OrchestrationV2OwnerWait = typeof OrchestrationV2OwnerWait.Type;
 
@@ -4986,13 +4987,14 @@ const OrchestrationV2InternalCommand = Schema.Union([
     watchId: TrimmedNonEmptyString,
     waitsOnPerson: Schema.optional(OrchestrationV2WatchWaitsOnPerson),
   }),
-  /** Updates non-firing wait metadata (overdue flag or live SlipJay landing stage). */
+  /** Updates non-firing wait metadata (overdue flag, owner-wait reminder, or live SlipJay landing stage). */
   Schema.Struct({
     type: Schema.Literal("thread.thread-watch.update-status"),
     commandId: CommandId,
     threadId: ThreadId,
     watchId: TrimmedNonEmptyString,
     overdueAt: Schema.optional(IsoDateTime),
+    ownerWaitRemindedAt: Schema.optional(IsoDateTime),
     landingStage: Schema.optional(TrimmedNonEmptyString),
   }),
   /** Marks the thread as waiting on a stalled delegated child, or clears the mark. */

@@ -160,6 +160,11 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "test greps every tracked file for the legacy product name outside its allowlist",
   },
   {
+    when: /^fork\/(?:upstream-touchpoints|upstream-receipt)\.json$|^apps\/server\/src\/(?:orchestration-v2\/(?:Orchestrator\.ts|ProjectionStore\.ts|Adapters\/ClaudeAdapterV2\.test\.ts|ThreadLaunchService\.test\.ts|ProviderTurnStartService\.test\.ts)|ws\.ts|mcp\/OrchestratorMcpService(?:\.test)?\.ts)$|^packages\/contracts\/src\/orchestrationV2\.ts$|^apps\/web\/src\/components\/(?:ChatView|Sidebar)\.tsx$/,
+    select: ["scripts/fork-touchpoint-ratchet.test.ts"],
+    reason: "test enforces ratcheted fork diff ceilings on upstream hotspot files",
+  },
+  {
     when: /^apps\/server\/scripts\//,
     select: ACP_AGENT_SPAWNERS,
     reason: "ACP mock and replay agents spawned in a child process",

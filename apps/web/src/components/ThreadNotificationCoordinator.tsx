@@ -168,7 +168,9 @@ export function startThreadNotifications(
                     ? m(msg("Check wait"))
                     : state.standingReason === "wait_gave_up"
                       ? m(msg("Wait gave up"))
-                      : state.waitsOn !== null || state.standingReason === "inferred"
+                      : state.waitsOn !== null ||
+                          state.standingReason === "inferred" ||
+                          (state.standingReason === "question" && state.ownerWaitRemindedAt != null)
                         ? m(msg("Needs you"))
                         : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
@@ -324,6 +326,7 @@ export function startThreadNotifications(
         ...(standing === undefined
           ? {}
           : { standing: standing.state, standingReason: standing.reason }),
+        ownerWaitRemindedAt: rawThread.ownerWait?.remindedAt ?? null,
         waitsOn,
         backgroundWake: rawThread.latestRunBackgroundWake === true,
       };
