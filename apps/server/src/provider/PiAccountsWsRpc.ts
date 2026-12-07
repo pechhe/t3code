@@ -1,13 +1,14 @@
 import { WS_METHODS, WsPiAccountsRpcGroup } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import * as PiAccounts from "./PiAccountsService.ts";
+import { layerWsPiVccHybridRpc } from "./PiVccHybridWsRpc.ts";
 
 const ServerWsPiAccountsRpcGroup = WsPiAccountsRpcGroup.middleware(RpcInstrumentation);
 
-/** Settings → Accounts for Pi (fork/differences.md `pi-accounts`), one handler per method. */
-export const layerWsPiAccountsRpc = ServerWsPiAccountsRpcGroup.toLayer(
+const layerWsPiAccountsOnlyRpc = ServerWsPiAccountsRpcGroup.toLayer(
   Effect.gen(function* () {
     const accounts = yield* PiAccounts.PiAccountsService;
     return ServerWsPiAccountsRpcGroup.of({
@@ -22,3 +23,6 @@ export const layerWsPiAccountsRpc = ServerWsPiAccountsRpcGroup.toLayer(
     });
   }),
 );
+
+/** Settings → Accounts and Hybrid VCC RPCs for Pi (fork/differences.md `pi-accounts`, `pi-vcc-hybrid-settings`). */
+export const layerWsPiAccountsRpc = Layer.mergeAll(layerWsPiAccountsOnlyRpc, layerWsPiVccHybridRpc);

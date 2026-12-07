@@ -155,6 +155,17 @@ export const AGENT_BROWSER_BACKEND_SETTINGS_SEARCH_ITEMS = [
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
+export const PI_VCC_HYBRID_SETTINGS_SEARCH_ITEMS = [
+  {
+    id: "pi-vcc-hybrid",
+    title: msg("Hybrid VCC"),
+    to: "/settings/providers",
+    scope: "environment",
+    environmentOnly: true,
+    searchTerms: ["pi vcc-hybrid vccHybrid compaction model effort thinking recall rerank jev"],
+  },
+] as const satisfies ReadonlyArray<SettingsSearchItem>;
+
 export const VERSION_CONTROL_SETTINGS_SEARCH_ITEMS = [
   {
     id: "version-control-preference",

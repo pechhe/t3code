@@ -106,6 +106,7 @@ export * from "./decisions.ts";
 export * from "./decisionRouting.ts";
 export * from "./champions.ts";
 export * from "./piAccounts.ts";
+export * from "./piVccHybrid.ts";
 export * from "./threadUsage.ts";
 export * from "./championLearnings.ts";
 export * from "./screenRecording.ts";

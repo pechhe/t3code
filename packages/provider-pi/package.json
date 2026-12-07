@@ -22,6 +22,10 @@
     "./server/accounts": {
       "types": "./src/server/accountsApi.ts",
       "import": "./src/server/accountsApi.ts"
+    },
+    "./server/vccHybrid": {
+      "types": "./src/server/vccHybrid.ts",
+      "import": "./src/server/vccHybrid.ts"
     }
   },
   "scripts": {

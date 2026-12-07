@@ -83,6 +83,11 @@ describe("RPC authorization scopes", () => {
     }
   });
 
+  it("keeps reading Hybrid VCC settings to readers and writing them to provider managers", () => {
+    expect(requiredScopeForRpcMethod(WS_METHODS.piVccHybridGet)).toBe(AuthOrchestrationReadScope);
+    expect(requiredScopeForRpcMethod(WS_METHODS.piVccHybridUpdate)).toBe(AuthProvidersManageScope);
+  });
+
   it("lets readers watch account availability, and only provider managers clear a block", () => {
     expect(requiredScopeForRpcMethod(WS_METHODS.accountRoutingSubscribe)).toBe(
       AuthOrchestrationReadScope,

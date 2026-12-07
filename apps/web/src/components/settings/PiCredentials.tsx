@@ -1,8 +1,4 @@
 import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
-import {
   AuthProvidersManageScope,
   type AccountId,
   type EnvironmentId,
@@ -34,6 +30,10 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import {
+  atomCommandFailureText as failureText,
+  SILENT_ATOM_COMMAND as SILENT,
+} from "./atomCommandFailure";
+import {
   groupPiAccounts,
   hasBudget,
   isSignInFamily,
@@ -46,15 +46,6 @@ import {
 } from "./PiCredentials.logic";
 import { AccountReserveControl } from "./AccountReserveControl";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
-
-const SILENT = { reportFailure: false, reportDefect: false } as const;
-
-function failureText(result: { readonly _tag: string }, fallback: string): string | null {
-  if (result._tag !== "Failure") return null;
-  if (isAtomCommandInterrupted(result as never)) return null;
-  const failure = squashAtomCommandFailure(result as never);
-  return failure instanceof Error && failure.message ? failure.message : fallback;
-}
 
 /** Settings → Accounts: every Pi credential of each Pi instance here, with its reserve. */
 export function PiCredentials({

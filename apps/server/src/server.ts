@@ -12,6 +12,7 @@ import * as ExternalWork from "./agents/ExternalAgentWorkService.ts";
 import * as ManagedAgent from "./agents/ManagedAgentService.ts";
 import * as AgentPolicySettings from "./agents/AgentPolicySettingsService.ts";
 import * as PiAccounts from "./provider/PiAccountsService.ts";
+import * as PiVccHybrid from "./provider/PiVccHybridService.ts";
 import * as ExperimentService from "./experiments/ExperimentService.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
@@ -967,7 +968,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
         Layer.provide(ProjectionStoreV2.layer),
       ),
     ),
-    Layer.provideMerge(Layer.mergeAll(AgentPolicySettings.layer, PiAccounts.layer)),
+    Layer.provideMerge(
+      Layer.mergeAll(AgentPolicySettings.layer, PiAccounts.layer, PiVccHybrid.layer),
+    ),
     Layer.provideMerge(ProviderRegistry.layer),
     Layer.provideMerge(
       ProviderInstanceRegistryHydration.layer.pipe(Layer.provide(SqlitePersistence.layerConfig)),

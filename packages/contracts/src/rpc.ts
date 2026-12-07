@@ -82,6 +82,7 @@ import {
 } from "./agentPolicyRpc.ts";
 import { CHAMPIONS_WS_METHODS, WsChampionsRpcs } from "./championsRpc.ts";
 import { PI_ACCOUNTS_WS_METHODS, WsPiAccountsRpcs } from "./piAccounts.ts";
+import { PI_VCC_HYBRID_WS_METHODS, WsPiVccHybridRpcs } from "./piVccHybrid.ts";
 import { ACCOUNT_ROUTING_WS_METHODS, WsAccountRoutingRpcs } from "./accountPools.ts";
 import { THREAD_USAGE_WS_METHODS, WsThreadUsageRpcs } from "./threadUsage.ts";
 import {
@@ -816,6 +817,7 @@ export const WS_METHODS = {
 
   ...CHAMPIONS_WS_METHODS,
   ...PI_ACCOUNTS_WS_METHODS,
+  ...PI_VCC_HYBRID_WS_METHODS,
   ...ACCOUNT_ROUTING_WS_METHODS,
   ...THREAD_USAGE_WS_METHODS,
   scheduledTasksList: "scheduledTasks.list",
@@ -3359,6 +3361,7 @@ export const WsThreadControlRpcGroup = RpcGroup.make(
 ).middleware(RpcScopeAuthorization);
 export const WsChampionsRpcGroup = WsChampionsRpcs.middleware(RpcScopeAuthorization);
 export const WsPiAccountsRpcGroup = WsPiAccountsRpcs.middleware(RpcScopeAuthorization);
+export const WsPiVccHybridRpcGroup = WsPiVccHybridRpcs.middleware(RpcScopeAuthorization);
 export const WsThreadUsageRpcGroup = WsThreadUsageRpcs.middleware(RpcScopeAuthorization);
 export const WsAccountRoutingRpcGroup = WsAccountRoutingRpcs.middleware(RpcScopeAuthorization);
 export const WsIssuesRpcGroup = RpcGroup.make(
@@ -3390,6 +3393,7 @@ export const WsRpcGroup = WsCoreRpcGroup.merge(WsVcsRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsChampionsRpcGroup)
   .merge(WsPiAccountsRpcGroup)
+  .merge(WsPiVccHybridRpcGroup)
   .merge(WsThreadUsageRpcGroup)
   .merge(WsAccountRoutingRpcGroup)
   .merge(WsServerOperationsRpcGroup)

@@ -70,6 +70,7 @@ import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { AcpSessionManagementSection } from "./AcpSessionManagementSection";
+import { PiVccHybridSection } from "./PiVccHybridSection";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import {
@@ -1521,6 +1522,14 @@ export function ProviderInstanceCard({
         >
           {runtimeFields}
         </SettingsSection>
+      ) : null}
+
+      {environmentId !== undefined && instance.driver === "pi" ? (
+        <PiVccHybridSection
+          environmentId={environmentId}
+          instanceId={instanceId}
+          readOnly={readOnly}
+        />
       ) : null}
 
       <SettingsSection

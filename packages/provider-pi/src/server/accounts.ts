@@ -766,6 +766,13 @@ export const movePiSettingsProvider = Effect.fn("PiAccounts.moveSettingsProvider
           ),
         };
       }
+      const vccHybrid = root["vccHybrid"];
+      if (isRecord(vccHybrid) && typeof vccHybrid["model"] === "string") {
+        root["vccHybrid"] = {
+          ...vccHybrid,
+          model: rewriteSlug(vccHybrid["model"], from, to),
+        };
+      }
       const next = serializeSettings(root);
       if (next === text) return false;
       return yield* writeFile(file, next);

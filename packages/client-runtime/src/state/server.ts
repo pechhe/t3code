@@ -53,6 +53,7 @@ import {
 } from "./runtime.ts";
 import { createDelegationEnvironmentAtoms } from "./delegationEnvironmentAtoms.ts";
 import { createPiAccountsEnvironmentAtoms } from "./piAccountsAtoms.ts";
+import { createPiVccHybridEnvironmentAtoms } from "./piVccHybridAtoms.ts";
 import { createAccountRoutingEnvironmentAtoms } from "./accountRoutingAtoms.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -1701,6 +1702,7 @@ export function createServerEnvironmentAtoms<R, E>(
     }),
     ...delegation,
     ...createPiAccountsEnvironmentAtoms(runtime),
+    ...createPiVccHybridEnvironmentAtoms(runtime),
     ...createAccountRoutingEnvironmentAtoms(runtime),
     workflowsLive,
     workflowsLiveAcross,

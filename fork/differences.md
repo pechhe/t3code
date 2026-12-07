@@ -768,6 +768,16 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Retire when:** upstream manages Pi credentials per provider ID.
 - **Owner:** T3-868.
 
+### pi-vcc-hybrid-settings
+
+- **Kind:** durable extension
+- **Why:** Pi runs the `vcc-hybrid` compaction extension configured through `vccHybrid` in Pi's `settings.json`; editing JSON by hand to swap compaction models (for instance when a quota-limited model runs low), adjust writer effort or toggle Jev recall reranking is error-prone from T3's UI.
+- **Requirements:** Settings → Providers shows a **Hybrid VCC** section on a Pi provider card only when `vcc-hybrid` is enabled in Pi's `packages` or `extensions`. It reads and writes `vccHybrid` directly in the Pi instance's `settings.json` under T3's shared Pi settings lock (`.t3-compaction.lock`) with no duplicate copy in T3 settings: compaction model (Pi model picker plus reset to session model), compaction effort (`Session effort` or `off`–`max`) and recall reranking (`recallRerank !== false`). Unrelated `settings.json` keys and low-level `vccHybrid` tuning fields (`budgetTokens`, `toolResultMaxChars`, `toolCallMaxChars`, `deltaUpdates`) are preserved verbatim, and invalid `settings.json` is left untouched. Separating a Pi account via `movePiSettingsProvider` rewrites `vccHybrid.model` if it named the retired provider ID. `piVccHybrid.get` requires `orchestration:read`; `piVccHybrid.update` requires `providers:manage`.
+- **Integration points:** fork files contracts `piVccHybrid.ts`, provider-pi `vccHybrid.ts` (`./server/vccHybrid`), server `provider/PiVccHybridService.ts` and `PiVccHybridWsRpc.ts`, client-runtime `state/piVccHybridAtoms.ts`, web `settings/PiVccHybridSection.tsx` and `PiVccHybridSection.logic.ts`. In upstream files: `WsPiVccHybridRpcGroup` in contracts `rpc.ts` and scopes in `clientRpcPermissions.ts`/`RpcAuthorization.ts`; `layerWsPiVccHybridRpc` merged into `PiAccountsWsRpc.ts`, `PiVccHybrid.layer` in `server.ts`; `movePiSettingsProvider` in provider-pi `accounts.ts`; the Pi-only mount in `ProviderInstanceCard.tsx` and the `pi-vcc-hybrid` search entry.
+- **Proof:** provider-pi `vccHybrid.test.ts` (package/extension detection, decode defaults, locked partial updates preserving low-level tuning and unrelated keys, clearing keys back to defaults, rejecting malformed model or corrupted JSON, `movePiSettingsProvider` rewrite); server `PiVccHybridService.test.ts` and `RpcAuthorization.test.ts`; web `PiVccHybridSection.logic.test.ts`.
+- **Upstream:** upstream has no UI for Pi extension settings in `settings.json`.
+- **Retire when:** upstream adds native Pi extension settings UI covering `vccHybrid` or `vcc-hybrid` is dropped.
+
 ### phi-browser-backend
 
 - **Decision:** `adapt` (v0.1.11-nightly.20261118.4903, 2026-11-19): Adopt upstream's staged snapshot tracking, overlap guard and metadata-only snapshot (no pixels) in `ServerBrowserPage`, and optional screenshots over MCP. The fork's secret refusal, locator scope, CSS-width image sizing and saved screenshots are kept. Evidence: ServerBrowserPage.test.ts; McpHttpServer.test.ts.
