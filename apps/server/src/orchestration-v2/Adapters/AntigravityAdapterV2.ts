@@ -113,6 +113,8 @@ export interface AntigravityAdapterV2Options {
   readonly continuationRequests?: Parameters<typeof makeAcpAdapterV2>[0]["continuationRequests"];
   /** The agent's GEMINI_HOME. Its session logs show turns that ended on an upstream error. */
   readonly profileDirectory?: string;
+  /** Provider-level "Auto-compact after" setting (tokens as string), used when the thread/model has none. */
+  readonly autoCompactWindow?: string | undefined;
 }
 
 /**
@@ -145,17 +147,36 @@ const extractAntigravitySubagentUpdate: NonNullable<AcpAdapterV2Flavor["extractS
   };
 };
 
-/** The thread's compact point (Blackhole's backstop when T3 compacts it) becomes agy's own. */
+const parseAntigravityAutoCompactWindow = (value: string | undefined): number | undefined => {
+  const trimmed = value?.trim() ?? "";
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number.parseInt(trimmed, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+};
+
+const antigravityAutoCompactAt = (
+  policy: AcpAdapterV2RuntimeInput["runtimePolicy"],
+  autoCompactWindow: string | undefined,
+): number | undefined => {
+  const compactAt = policy.compactAt;
+  if (compactAt != null && Number.isFinite(compactAt) && compactAt > 0) {
+    return Math.floor(compactAt);
+  }
+  return parseAntigravityAutoCompactWindow(autoCompactWindow);
+};
+
+/** The thread's, model's, or instance's compact point becomes agy's own auto-compact override. */
 const antigravityCompactEnvironment = (
   input: Pick<AcpAdapterV2RuntimeInput, "processEnvironment" | "runtimePolicy">,
+  autoCompactWindow: string | undefined,
 ): { readonly processEnvironment?: NodeJS.ProcessEnv } => {
-  const compactAt = input.runtimePolicy.compactAt;
-  return compactAt == null
+  const compactAt = antigravityAutoCompactAt(input.runtimePolicy, autoCompactWindow);
+  return compactAt === undefined
     ? {}
     : {
         processEnvironment: {
           ...input.processEnvironment,
-          AGY_CLI_AUTO_COMPACT_OVERRIDE: String(Math.floor(compactAt)),
+          AGY_CLI_AUTO_COMPACT_OVERRIDE: String(compactAt),
         },
       };
 };
@@ -181,7 +202,7 @@ export function makeAntigravityAcpAdapterFlavor(
           Scope.close(scope, Exit.void),
           options.makeRuntime({
             ...input,
-            ...antigravityCompactEnvironment(input),
+            ...antigravityCompactEnvironment(input, options.autoCompactWindow),
             clientFileReads: true,
             ...(input.pullRequestLinking === false
               ? {}
@@ -339,6 +360,8 @@ export function makeAntigravityAcpAdapterFlavor(
     promptInactivityTimeout: "15 minutes",
     reportsPerTurnPromptUsage: true,
     geminiPromptUsage: true,
+    autoCompactThresholdForPolicy: (policy) =>
+      antigravityAutoCompactAt(policy, options.autoCompactWindow),
     ...(profileDirectory === undefined
       ? {}
       : {

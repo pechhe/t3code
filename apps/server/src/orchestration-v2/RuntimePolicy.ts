@@ -1,6 +1,5 @@
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { blackholeCompactPolicy } from "../blackhole/blackholeRuntimePolicy.ts";
 import {
   isRuntimeModeAbove,
   managedRuntimeModeCeilingMessage,
@@ -8,7 +7,6 @@ import {
   OrchestrationV2AppThread,
   ProjectId,
   ProviderInstanceId,
-  type ServerSettings as ServerSettingsValue,
   isLeafAgentTask,
   RuntimeMode,
   ThreadId,
@@ -21,7 +19,6 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -227,16 +224,8 @@ export const layerFromProjectStore: Layer.Layer<
         );
         // The point set for this thread's model in the server settings.
         const modelCompactAt = serverSettings?.modelCompactAt[input.modelSelection.model] ?? null;
-        const utilityModel = serverSettings === null ? undefined : utilityModelOf(serverSettings);
-        // The thread's own point, else the one set for its model in the server settings; on a
-        // thread Blackhole compacts, the native point is its backstop (fork: T3-916).
-        const compactAt = blackholeCompactPolicy({
-          blackhole: serverSettings?.blackhole,
-          driver: instance?.driverKind,
-          compactAt: input.thread.compactAt ?? modelCompactAt,
-          windowTokens: snapshot?.models?.find((model) => model.slug === input.modelSelection.model)
-            ?.contextWindowTokens,
-        });
+        // The thread's own point, else the one set for its model in the server settings.
+        const compactAt = input.thread.compactAt ?? modelCompactAt;
         // A Spec lead runs under a top-level thread's policy; its role was admitted at dispatch.
         if (input.thread.agentTask !== undefined && isLeafAgentTask(input.thread.agentTask))
           return yield* ManagedRuntimePolicy.resolve({
@@ -249,7 +238,6 @@ export const layerFromProjectStore: Layer.Layer<
             sandboxTempRootFor,
             compactAt,
             modelCompactAt,
-            utilityModel,
             fail: (cause) =>
               new RuntimePolicyResolveError({
                 projectId: input.thread.projectId,
@@ -263,7 +251,6 @@ export const layerFromProjectStore: Layer.Layer<
           cwd,
           ...(compactAt == null ? {} : { compactAt }),
           ...(modelCompactAt == null ? {} : { modelCompactAt }),
-          ...(utilityModel === undefined ? {} : { utilityModel }),
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
           ...(workspace === undefined || workspace.folders.length === 0 ? {} : { workspace }),
         });
@@ -271,19 +258,6 @@ export const layerFromProjectStore: Layer.Layer<
     });
   }),
 );
-
-function utilityModelOf(settings: ServerSettingsValue) {
-  const selection = settings.textGenerationModelSelection;
-  const instance = Object.hasOwn(settings.providerInstances, selection.instanceId)
-    ? settings.providerInstances[selection.instanceId]
-    : undefined;
-  const thinking = getModelSelectionStringOptionValue(selection, "thinking");
-  return {
-    driver: instance?.driver ?? selection.instanceId,
-    model: selection.model,
-    ...(thinking === undefined ? {} : { thinking }),
-  };
-}
 
 export function layerWithOverride(
   override: RuntimePolicyV2Override,

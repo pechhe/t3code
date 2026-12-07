@@ -1586,8 +1586,16 @@ export function ProviderInstanceCard({
               hiddenModels={hiddenModels}
               favoriteModels={favoriteModels}
               modelOrder={modelOrder}
-              compactAtByModel={driverKind === "claudeAgent" ? modelCompactAt : undefined}
-              onCompactAtChange={driverKind === "claudeAgent" ? updateModelCompactAt : undefined}
+              compactAtByModel={
+                driverKind === "claudeAgent" || driverKind === "antigravity"
+                  ? modelCompactAt
+                  : undefined
+              }
+              onCompactAtChange={
+                driverKind === "claudeAgent" || driverKind === "antigravity"
+                  ? updateModelCompactAt
+                  : undefined
+              }
               onChange={updateCustomModels}
               onHiddenModelsChange={onHiddenModelsChange}
               onFavoriteModelsChange={onFavoriteModelsChange}

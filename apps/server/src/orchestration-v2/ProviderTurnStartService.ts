@@ -79,8 +79,6 @@ import type * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
-import * as BlackholeCompactionTurnStart from "../blackhole/BlackholeCompactionTurnStart.ts";
-import * as BlackholeService from "../blackhole/BlackholeService.ts";
 import * as ClaudeCompactionTurnStart from "./ClaudeCompactionTurnStart.ts";
 import { reopenWithCanonicalCatalogue } from "./agentMcpCatalogueReopen.ts";
 import { canForkBusySourceNatively, isActiveRun } from "./CommandPolicy.ts";
@@ -513,18 +511,6 @@ export const layer: Layer.Layer<
     const runtimePolicy = yield* RuntimePolicy.RuntimePolicyV2;
     const videoFramesService = yield* VideoFrames.VideoFrames;
     const claudeCompaction = yield* ClaudeCompactionTurnStart.make;
-    // Optional: a layer without Blackhole leaves `/compact` to the harness (fork: T3-916).
-    const blackholeCompaction = yield* Effect.serviceOption(BlackholeService.BlackholeService).pipe(
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.undefined,
-          onSome: (service) =>
-            BlackholeCompactionTurnStart.make.pipe(
-              Effect.provideService(BlackholeService.BlackholeService, service),
-            ),
-        }),
-      ),
-    );
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
@@ -1337,14 +1323,6 @@ export const layer: Layer.Layer<
       }
       const resolvedRuntimePolicy = resolvedPolicy.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
-      const blackholeSettle =
-        blackholeCompaction === undefined
-          ? undefined
-          : yield* blackholeCompaction({ projection, providerThread, run, message });
-      if (blackholeSettle !== undefined) {
-        yield* settleRunStartup(blackholeSettle);
-        return;
-      }
       const plannedCompaction = yield* claudeCompaction.plan({
         projection,
         providerThread,

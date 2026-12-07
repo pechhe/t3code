@@ -198,7 +198,6 @@ it.effect.each([
         launchArgs: "",
         customModels: [],
         autoCompactWindow: "",
-        memoryModel: "",
       },
       environment: {},
     }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));

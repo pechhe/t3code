@@ -1,5 +1,3 @@
-import { blackholeCompactPoint } from "@t3tools/shared/blackholeCompactPoint";
-
 export type BlackholeWorkerPhase = "observer" | "reflector" | "dropper" | "compact";
 
 export type BlackholeWorkerState =
@@ -72,16 +70,14 @@ export function summarizeThreadCompactionSavings(
 }
 
 /**
- * Pi Blackhole is installed where its Pi instance lists the extension's `/blackhole` command;
- * every other harness has it when T3 compacts its threads with Blackhole (the server's
- * `blackhole.compaction`). Either way the glyph stays while no session reports a status.
+ * Pi Blackhole is installed where its Pi instance lists the extension's `/blackhole` command.
  */
 export type CompactionGlyphMode = "memory" | "compaction" | null;
 
 /**
  * Memory mode renders the full observational-memory popover when Blackhole status is live or
  * installed; compaction mode keeps the black hole glyph and a minimal Compaction popover on
- * any compactable thread (such as Pi without pi-blackhole).
+ * any compactable thread.
  */
 export function resolveCompactionGlyphMode(input: {
   readonly hasBlackholeStatus: boolean;
@@ -101,29 +97,9 @@ export function resolveCompactionGlyphMode(input: {
 export function providerHasBlackhole(
   driver: string | null | undefined,
   slashCommands: ReadonlyArray<{ readonly name: string }>,
-  serverBlackhole: boolean,
 ): boolean {
   if (driver === "pi") return slashCommands.some((command) => command.name === "blackhole");
-  return serverBlackhole && driver !== null && driver !== undefined;
-}
-
-/**
- * Where a thread compacts, for the context bar's line: on a harness T3 compacts with Blackhole the
- * harness reports its own backstop, so the line shows Blackhole's point instead.
- */
-export function blackholeCompactLineThreshold(input: {
-  readonly driver: string | null | undefined;
-  readonly serverBlackhole: boolean;
-  readonly compactAt: number | null;
-  readonly windowTokens: number | null | undefined;
-  readonly reported: number | null | undefined;
-}): number | null | undefined {
-  if (input.driver === "pi" || !providerHasBlackhole(input.driver, [], input.serverBlackhole))
-    return input.reported;
-  return (
-    blackholeCompactPoint({ compactAt: input.compactAt, windowTokens: input.windowTokens }) ??
-    input.reported
-  );
+  return false;
 }
 
 function stripAnsi(text: string): string {

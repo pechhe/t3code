@@ -278,7 +278,7 @@ function withModelReserve(
   return root;
 }
 
-export function parseSettingsRoot(text: string | undefined): Record<string, unknown> {
+function parseSettingsRoot(text: string | undefined): Record<string, unknown> {
   if (text === undefined) return {};
   try {
     const parsed: unknown = JSON.parse(text);

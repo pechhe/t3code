@@ -579,7 +579,6 @@ const makeAdapter = Effect.fnUntraced(function* (
         launchArgs,
         customModels: [],
         autoCompactWindow: "",
-        memoryModel: "",
       },
     }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
@@ -598,7 +597,6 @@ const makeAdapter = Effect.fnUntraced(function* (
       launchArgs,
       customModels: [],
       autoCompactWindow: "",
-      memoryModel: "",
     },
     environment: {},
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));

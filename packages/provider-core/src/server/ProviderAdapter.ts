@@ -83,8 +83,7 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
   /**
    * The thread's own compact-at point, in context tokens; absent or null follows the provider
    * instance's "Auto-compact after" setting. Claude, Codex and Antigravity compact natively and
-   * read it; every other adapter ignores it. On a thread T3 compacts with Blackhole it is the
-   * harness's later backstop, not the thread's point.
+   * read it; every other adapter ignores it.
    */
   compactAt: Schema.optional(Schema.NullOr(Schema.Number)),
   /**
@@ -93,17 +92,6 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
    * to its own settings rather than accepting one per session.
    */
   modelCompactAt: Schema.optional(Schema.NullOr(Schema.Number)),
-  /**
-   * The environment's Utility model, with the driver that runs it. Pi hands it to its memory
-   * worker when it is a Pi model, since that worker can only call models Pi itself knows.
-   */
-  utilityModel: Schema.optional(
-    Schema.Struct({
-      driver: Schema.String,
-      model: Schema.String,
-      thinking: Schema.optional(Schema.String),
-    }),
-  ),
   /**
    * The administrator's ceiling, when a managed policy sets one. `runtimeMode` is already under
    * it; adapters use it to refuse native mode choices a user makes beside T3 Code's own.

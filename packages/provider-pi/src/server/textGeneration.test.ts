@@ -102,7 +102,6 @@ it.effect("runs Pi offline, since the process is stopped as soon as it answers",
         launchArgs: "",
         customModels: [],
         autoCompactWindow: "",
-        memoryModel: "",
       },
       {},
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
@@ -129,7 +128,6 @@ const piSettings = {
   launchArgs: "",
   customModels: [],
   autoCompactWindow: "",
-  memoryModel: "",
 } as const;
 
 // Routes each launch to its own fake process: the no-extensions fast path or the relaunch.
@@ -299,7 +297,6 @@ it.effect("selects the provider and id Pi reported when the provider contains a 
         launchArgs: "",
         customModels: [],
         autoCompactWindow: "",
-        memoryModel: "",
       },
       {},
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, pi.spawner));
@@ -339,7 +336,6 @@ const generateCommitMessage = (turnEvents: ReadonlyArray<Record<string, unknown>
         launchArgs: "",
         customModels: [],
         autoCompactWindow: "",
-        memoryModel: "",
       },
       {},
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, pi.spawner));
@@ -447,7 +443,6 @@ it.effect.each([
           launchArgs: "",
           customModels: [],
           autoCompactWindow: "",
-          memoryModel: "",
         },
         {},
         (_driver, detected) =>
@@ -516,7 +511,6 @@ it.effect("generates at Pi's default level when Pi rejects the saved thinking le
         launchArgs: "",
         customModels: [],
         autoCompactWindow: "",
-        memoryModel: "",
       },
       {},
     ).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, pi.spawner));

@@ -8,6 +8,7 @@ import {
   ProviderInstanceId,
 } from "./providerInstance.ts";
 import {
+  AntigravitySettings,
   ClientSettingsSchema,
   ClientSettingsPatch,
   ClientServerSettingsPatch,
@@ -306,6 +307,29 @@ describe("CodexSettings auto-compaction", () => {
 
   it.each(["99999", "1000001", "300k"])("rejects an unsupported threshold: %s", (value) => {
     expect(() => decodeCodexSettings({ autoCompactWindow: value })).toThrow();
+  });
+});
+
+describe("AntigravitySettings auto-compaction", () => {
+  const decodeAntigravitySettings = Schema.decodeUnknownSync(AntigravitySettings);
+
+  it("uses Antigravity's default threshold when no override is configured", () => {
+    expect(decodeAntigravitySettings({}).autoCompactWindow).toBe("");
+  });
+
+  it.each(["100000", "220000", "1000000"])("accepts a supported threshold: %s", (value) => {
+    expect(decodeAntigravitySettings({ autoCompactWindow: value }).autoCompactWindow).toBe(value);
+  });
+
+  it.each(["99999", "1000001", "220k"])("rejects an unsupported threshold: %s", (value) => {
+    expect(() => decodeAntigravitySettings({ autoCompactWindow: value })).toThrow();
+  });
+
+  it("ignores legacy blackhole settings on decode", () => {
+    const decoded = decodeServerSettings({
+      blackhole: { compaction: true, memory: true, memoryOffDrivers: [] },
+    });
+    expect("blackhole" in decoded).toBe(false);
   });
 });
 

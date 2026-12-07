@@ -37,15 +37,19 @@ const CUSTOM_MODEL_PLACEHOLDER_BY_KIND: Partial<Record<ProviderDriverKind, strin
 const FILTER_THRESHOLD = 8;
 
 // The floor depends on the provider, not the model's window; any positive window yields it.
-const CLAUDE_COMPACT_AT_MIN = compactAtBounds("claudeAgent", 1_000_000)?.min ?? 67_000;
+function minCompactAtForDriver(driverKind: ProviderDriverKind | null): number {
+  return (driverKind === null ? null : compactAtBounds(driverKind, 1_000_000)?.min) ?? 100_000;
+}
 
 function CompactAtInput({
   model,
+  minCompactAt,
   compactAt,
   disabled,
   onCommit,
 }: {
   readonly model: ServerProviderModel;
+  readonly minCompactAt: number;
   readonly compactAt: number | null;
   readonly disabled: boolean;
   readonly onCommit: (compactAt: number | null) => void;
@@ -61,7 +65,7 @@ function CompactAtInput({
       if (compactAt !== null) onCommit(null);
       return;
     }
-    const next = Math.max(CLAUDE_COMPACT_AT_MIN, thousands * 1000);
+    const next = Math.max(minCompactAt, thousands * 1000);
     if (next !== compactAt) onCommit(next);
   };
   return (
@@ -87,7 +91,7 @@ function CompactAtInput({
       <TooltipPopup side="top">
         <T>
           Compact at this many thousand tokens, for threads on this model. Lowest{" "}
-          <Var>{CLAUDE_COMPACT_AT_MIN / 1000}</Var>k. A thread's own point overrides it.
+          <Var>{minCompactAt / 1000}</Var>k. A thread's own point overrides it.
         </T>
       </TooltipPopup>
     </Tooltip>
@@ -799,6 +803,7 @@ const ProviderModelRow = memo(function ProviderModelRow({
       {onCompactAtChange ? (
         <CompactAtInput
           model={model}
+          minCompactAt={minCompactAtForDriver(driverKind)}
           compactAt={compactAt}
           disabled={!canWritePreferences}
           onCommit={(next) => onCompactAtChange(model.slug, next)}

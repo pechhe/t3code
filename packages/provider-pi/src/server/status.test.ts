@@ -159,7 +159,6 @@ const settings = {
   launchArgs: "",
   customModels: [],
   autoCompactWindow: "",
-  memoryModel: "",
 } as const;
 
 const BROKEN_ADVISORY = {

@@ -35,12 +35,11 @@ export const resolve = Effect.fn("RuntimePolicyV2.resolveManaged")(function* <E>
   readonly sandboxTempRootFor: (thread: { readonly id: string }) => Effect.Effect<string, E>;
   readonly compactAt: number | null | undefined;
   readonly modelCompactAt: number | null;
-  readonly utilityModel: ProviderAdapter.ProviderAdapterV2RuntimePolicy["utilityModel"];
   readonly fail: (cause?: unknown) => RuntimePolicyResolveError;
 }) {
   const { thread, agentTask, modelSelection, instance, cwd, projects, sandboxTempRootFor, fail } =
     input;
-  const { compactAt, modelCompactAt, utilityModel } = input;
+  const { compactAt, modelCompactAt } = input;
   const managed = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
   if (Option.isNone(managed) || instance === undefined) return yield* fail();
   const owner = agentTask.externalOwner;
@@ -127,7 +126,6 @@ export const resolve = Effect.fn("RuntimePolicyV2.resolveManaged")(function* <E>
     ...(sandboxTempRoot === undefined ? {} : { sandboxTempRoot }),
     ...(compactAt == null ? {} : { compactAt }),
     ...(modelCompactAt == null ? {} : { modelCompactAt }),
-    ...(utilityModel === undefined ? {} : { utilityModel }),
     ...(agentTask.toolProfile === "web-research" ? { webResearch: true } : {}),
     ...(agentTask.sourceAccess === "read-only" &&
     (agentTask.toolProfile === "source-reader" || agentTask.toolProfile === "web-research")

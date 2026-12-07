@@ -1005,25 +1005,9 @@ export const SETTINGS_SEARCH_ITEMS = [
     scope: "project-defaults",
     searchTerms: [
       msg(
-        "text generation model generated thread titles source control content default provider pi blackhole memory worker background",
+        "text generation model generated thread titles source control content default provider background",
       ),
     ],
-  },
-  {
-    id: "blackhole-compaction",
-    title: msg("Blackhole compaction"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
-    searchTerms: [
-      msg("compact context summary fresh session claude codex antigravity auto compact"),
-    ],
-  },
-  {
-    id: "blackhole-memory",
-    title: msg("Blackhole memory"),
-    to: "/settings/threads",
-    scope: "environment-defaults",
-    searchTerms: [msg("observational memory observer reflector dropper recall utility model")],
   },
   {
     id: "thread-title-instructions",

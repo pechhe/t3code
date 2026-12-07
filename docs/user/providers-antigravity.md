@@ -90,11 +90,9 @@ Antigravity. Antigravity cannot rewind its own conversation, so the next turn
 starts a fresh Antigravity session and T3 Code sends it the kept conversation,
 without the turns you removed.
 
-T3 Code compacts Antigravity threads with
-[Blackhole](./composer.md#blackhole-compaction-and-memory), and `/compact` runs it at any time.
-Antigravity's own auto-compaction is set to start later, as a backstop. With Blackhole
-compaction off in **Settings → Threads**, `/compact` asks Antigravity to summarize when your
-runtime offers that command.
+Send `/compact` to ask Antigravity to summarize when your runtime offers that command. Set
+**Auto-compact after** in the Antigravity provider settings, a per-model point under **Models**,
+or drag the compact line on a thread to pass `AGY_CLI_AUTO_COMPACT_OVERRIDE` when a session starts.
 
 ### Skills and attachments
 
