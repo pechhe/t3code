@@ -58,25 +58,27 @@ describe("ProviderSettingsForm helpers", () => {
     const keysFor = (value?: unknown) =>
       deriveProviderSettingsFields(antigravity!, value).map((field) => field.key);
 
-    expect(keysFor({})).toEqual(["authMethod", "binaryPath", "agent"]);
+    expect(keysFor({})).toEqual(["authMethod", "binaryPath", "autoCompactWindow", "agent"]);
     expect(
       keysFor({
         authMethod: "oauth-personal",
         apiKey: { provider: "vault", reference: "antigravity" },
         gcpLocation: "us-central1",
       }),
-    ).toEqual(["authMethod", "apiKey", "gcpLocation", "binaryPath", "agent"]);
+    ).toEqual(["authMethod", "apiKey", "gcpLocation", "binaryPath", "autoCompactWindow", "agent"]);
     expect(keysFor({ authMethod: "oauth-business" })).toEqual([
       "authMethod",
       "gcpProject",
       "gcpLocation",
       "binaryPath",
+      "autoCompactWindow",
       "agent",
     ]);
     expect(keysFor({ authMethod: "gemini-api-key" })).toEqual([
       "authMethod",
       "apiKey",
       "binaryPath",
+      "autoCompactWindow",
       "agent",
     ]);
     expect(keysFor({ authMethod: "agent-platform" })).toEqual([
@@ -85,6 +87,7 @@ describe("ProviderSettingsForm helpers", () => {
       "gcpProject",
       "gcpLocation",
       "binaryPath",
+      "autoCompactWindow",
       "agent",
     ]);
     expect(keysFor()).toEqual([
@@ -93,6 +96,7 @@ describe("ProviderSettingsForm helpers", () => {
       "gcpProject",
       "gcpLocation",
       "binaryPath",
+      "autoCompactWindow",
       "agent",
     ]);
   });

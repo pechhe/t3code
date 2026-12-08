@@ -3639,6 +3639,8 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         Effect.forkChild,
       );
       yield* Deferred.await(waiterRegistered);
+      // The forked waiter reaches its row read only once this fiber yields.
+      yield* Effect.yieldNow;
 
       // Padding enqueues keep the waiter running so its row read lands before
       // the cancel: registration is synchronous and the read dispatches first.
