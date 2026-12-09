@@ -1,18 +1,17 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   DEFAULT_SERVER_SETTINGS,
-  type ScheduledTask,
   type ServerConfig,
   ProviderInstanceId,
   ProjectId,
   ScheduledTaskId,
+  type ScheduledTask,
 } from "@t3tools/contracts";
 import {
   changeDraftProject,
   editDraft,
   scheduledTaskDefaultModel,
   DEFAULT_SCHEDULE,
-  hasScheduledTaskDraftChanges,
   scheduleDraftForTask,
   scheduleFromDraft,
 } from "./scheduledTaskDraft";
@@ -46,29 +45,6 @@ describe("scheduleDraftForTask", () => {
     expect(
       scheduleFromDraft({ ...draft, filters: [{ id: "f1", path: "", op: "exists", value: "" }] }),
     ).toBeNull();
-  });
-});
-
-describe("editDraft", () => {
-  it("reads a task's label, and relabelling counts as a change to save", () => {
-    const task = {
-      projectId: ProjectId.make("project"),
-      schedule: { type: "fixed_time", timeOfDay: "09:00" },
-      workspaceStrategy: { type: "root" },
-      purpose: "check_back",
-      modelSelection: {
-        instanceId: ProviderInstanceId.make("claudeAgent"),
-        model: "claude-opus-5-5",
-      },
-    } as ScheduledTask;
-    const draft = editDraft(task);
-    expect(draft.purpose).toBe("check_back");
-    expect(editDraft({ ...task, purpose: undefined }).purpose).toBe("long_running");
-    expect(hasScheduledTaskDraftChanges(draft, draft)).toBe(false);
-    expect(hasScheduledTaskDraftChanges(draft, { ...draft, purpose: "long_running" })).toBe(true);
-    const explicit = editDraft({ ...task, agentRole: null });
-    expect(explicit.agentRole).toBeNull();
-    expect({ ...explicit, title: "Weekly review" }.modelSelection).toEqual(task.modelSelection);
   });
 });
 

@@ -1,4 +1,3 @@
-import { useAway } from "../../../state/away";
 import { useGT } from "gt-react-native";
 import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
@@ -16,7 +15,6 @@ import {
 } from "./WorkspaceListHeader.types";
 
 export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
-  const away = useAway();
   const gt = useGT();
   const navigation = useNavigation();
   const workspace = useWorkspaceTabControls();
@@ -91,20 +89,6 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         onSubmit: () => searchHistory.remember(search.value),
         onClear: () => searchHistory.remember(search.value),
       }}
-      actions={[
-        {
-          accessibilityLabel:
-            away.state === "mixed"
-              ? gt`Away on for ${{ on: away.on }} of ${{ total: away.total }}`
-              : away.state === "on"
-                ? gt`Away on`
-                : gt`Away off`,
-          icon: "moon",
-          selected: away.state !== "off",
-          disabled: away.total === 0,
-          onPress: away.toggle,
-        },
-      ]}
       menus={
         connectionState.hasConnections
           ? [

@@ -53,11 +53,11 @@ const PREVIEW_ASSETS = {
   appIcon: fromRepoRoot(BRAND_ASSET_PATHS.nightlyIosIconPng),
   iosIcon: fromRepoRoot(BRAND_ASSET_PATHS.nightlyIconComposerProject),
   androidAdaptiveForeground,
-  androidAdaptiveBackgroundColor: "#1F2125",
+  androidAdaptiveBackgroundColor: "#111533",
   androidAdaptiveBackgroundImage: "./assets/android-icon-background-nightly.png",
   androidMonochromeIcon: "./assets/android-icon-mark.png",
   androidNotificationIcon: "./assets/android-notification-icon.png",
-  androidNotificationColor: "#F39B6A",
+  androidNotificationColor: "#7565C7",
 } as const;
 
 const RELEASE_ASSETS = {

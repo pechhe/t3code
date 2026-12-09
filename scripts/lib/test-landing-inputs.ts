@@ -1,5 +1,7 @@
 // What the import graph cannot see between workspaces and tests; see the landing gate in
 // scripts/test-landing.ts. test-landing.test.ts fails when either table falls behind the code.
+// @effect-diagnostics nodeBuiltinImport:off - Reads the fork's touchpoint manifest for its rule.
+import * as NodeFS from "node:fs";
 
 /**
  * Workspace edges the manifests do not declare: one imports the other by relative path.
@@ -8,10 +10,13 @@
 export const EXTRA_EDGES: ReadonlyArray<readonly [from: string, to: string]> = [
   ["apps/desktop", "scripts"],
   ["apps/mobile", "scripts"],
+  ["apps/mobile-nitro", "apps/mobile"],
   ["apps/server", "packages/client-runtime"],
   ["apps/server", "scripts"],
   ["evals", "apps/server"],
   ["evals", "packages/client-runtime"],
+  ["evals", "packages/provider-opencode"],
+  ["evals", "packages/provider-testing"],
   ["oxlint-plugin-t3code", "packages/client-runtime"],
   ["oxlint-plugin-t3code", "packages/shared"],
   ["packages/provider-pi", "packages/client-runtime"],
@@ -46,11 +51,10 @@ const serverTest = (...names: ReadonlyArray<string>) =>
 // The spawned program's imports are invisible to the importing test's graph.
 const SOURCE_SPAWNERS = [
   ...serverTest(
-    "cliCompileCache.test.ts",
     "outboundHttp.test.ts",
     "processRunner.test.ts",
-    // Spawns apps/server/src/bin.ts to check the CLI keeps log warnings out of JSON output.
-    "binCli.test.ts",
+    // Spawns apps/server/src/bin.ts to check the entrypoint matches through symlinks.
+    "entrypoint.test.ts",
     // Spawns apps/server/src/bin.ts to drive the managed runtime's CLI.
     "provider/CodexManagedRuntime.test.ts",
     // Spawns apps/server/src/bin.ts to run `t3 triage`.
@@ -59,12 +63,18 @@ const SOURCE_SPAWNERS = [
     "provider/ProviderOrchestrationAdapterInfrastructure.test.ts",
   ),
 ];
+// The ratchet measures every upstream test file and the source hotspots its manifest lists.
+const TOUCHPOINT_SOURCES = (
+  JSON.parse(
+    NodeFS.readFileSync(new URL("../../fork/upstream-touchpoints.json", import.meta.url), "utf8"),
+  ) as { readonly files: ReadonlyArray<{ readonly path: string }> }
+).files.map((entry) => entry.path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 const FIXTURE_DIRECTORY_READERS = serverTest(
   "provider/ProviderInstanceRegistry.test.ts",
   "provider/ClaudeCapabilitiesProbe.test.ts",
-  "textGeneration/GrokTextGeneration.test.ts",
   "textGeneration/ClaudeTextGeneration.test.ts",
   "vcs/GitVcsDriverCore.test.ts",
+  "provider/CodexCliAuth.test.ts",
 );
 const REPLAY_TRANSCRIPT_READERS = [
   "apps/server/src/orchestration-v2/testkit/fixtures/index.ts",
@@ -87,26 +97,21 @@ const REPLAY_TRANSCRIPT_READERS = [
     "orchestration-v2/testkit/ThreadMergeBack.integration.test.ts",
     "provider/OpenCode2Client.events.test.ts",
   ),
-  // The dev replay agent reads its transcripts from disk when spawned.
-  "apps/server/scripts/dev-replay-agent.test.ts",
 ];
 const ACP_AGENT_SPAWNERS = [
   // The testkits spawn acp-replay-agent.ts; the tests that import them are found from here.
   ...serverTest(
     "orchestration-v2/Adapters/AcpRegistryAdapterV2.testkit.ts",
-    "orchestration-v2/Adapters/GrokAdapterV2.testkit.ts",
     "orchestration-v2/Adapters/AcpAdapterV2.test.ts",
     "orchestration-v2/Adapters/AcpAdapterV2.fork.test.ts",
     "orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts",
     "orchestration-v2/Adapters/AntigravityAdapterV2.test.ts",
     "orchestration-v2/Adapters/AntigravityAdapterV2.fork.test.ts",
     "orchestration-v2/Adapters/FxAdapterV2.test.ts",
-    "orchestration-v2/Adapters/GrokAdapterV2.test.ts",
     "orchestration-v2/Adapters/KiroAdapterV2.test.ts",
     "provider/AcpRegistryProbe.test.ts",
     "provider/Drivers/AntigravityDriver.test.ts",
-    "provider/GrokProvider.test.ts",
-    "provider/GrokProvider.fork.test.ts",
+    "provider/Drivers/AntigravityRuntimeHealth.test.ts",
     "provider/acp/AcpJsonRpcConnection.test.ts",
     "provider/acp/AcpSessionRuntime.processTree.test.ts",
     // Spawns scripts/acp-mock-agent.ts as the rebound workspace's agent.
@@ -119,11 +124,6 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     when: /^apps\/web\/src\/.*\.(?:tsx?|css)$/,
     select: ["apps/web/src/themeCssHooks.test.ts"],
     reason: "test scans the web source tree for theme CSS hooks",
-  },
-  {
-    when: /^apps\/mobile\/(?:plugins\/|app\.config\.ts$)/,
-    select: ["apps/mobile/plugins/withAndroidWindowDisplayMetrics.test.mjs"],
-    reason: "test loads the app config and its plugins from disk to prebuild MainActivity",
   },
   {
     when: /^apps\/mobile\/modules\/t3-highlights\/(?:cpp|tests)\//,
@@ -161,9 +161,11 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "test greps every tracked file for the legacy product name outside its allowlist",
   },
   {
-    when: /^fork\/(?:upstream-touchpoints|upstream-receipt)\.json$|^apps\/server\/src\/(?:orchestration-v2\/(?:Orchestrator\.ts|ProjectionStore\.ts|Adapters\/ClaudeAdapterV2\.test\.ts|ThreadLaunchService\.test\.ts|ProviderTurnStartService\.test\.ts)|ws\.ts|mcp\/OrchestratorMcpService(?:\.test)?\.ts)$|^packages\/contracts\/src\/orchestrationV2\.ts$|^apps\/web\/src\/components\/(?:ChatView|Sidebar)\.tsx$/,
+    when: new RegExp(
+      `^fork/upstream-(?:test-touchpoints|touchpoints|receipt)\\.json$|^(?!\\.repos/|apps/mobile/).*(?<!\\.fork)\\.test\\.tsx?$|^(?:${TOUCHPOINT_SOURCES.join("|")})$`,
+    ),
     select: ["scripts/fork-touchpoint-ratchet.test.ts"],
-    reason: "test enforces ratcheted fork diff ceilings on upstream hotspot files",
+    reason: "test enforces ratcheted fork diff ceilings on upstream hotspot and test files",
   },
   {
     when: /^apps\/server\/scripts\//,
@@ -196,11 +198,6 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "the bundled playbook must equal the repository copy",
   },
   {
-    when: /^apps\/server\/scripts\/dev-replay\//,
-    select: ["apps/server/scripts/dev-replay-agent.test.ts"],
-    reason: "transcripts read from disk",
-  },
-  {
     when: /^apps\/server\/src\/persistence\/Migrations\//,
     select: ["apps/server/src/persistence/Migrations.test.ts"],
     reason: "test reads every migration file's name from disk",
@@ -216,9 +213,9 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "test compiles the layout with Babel from disk",
   },
   {
-    when: /^packages\/provider-grok\/src\/server\/testFixtures\//,
-    select: ["packages/provider-grok/src/server/adapter.test.ts"],
-    reason: "mock Grok agent loaded from disk and spawned by the adapter test",
+    when: /^apps\/web\/test\/fixtures\/disk-images\//,
+    select: ["apps/web/src/components/files/diskImage.test.ts"],
+    reason: "test reads the disk image fixture from disk",
   },
   {
     when: /^infra\/relay\/migrations\/postgres\//,
@@ -226,17 +223,8 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "test applies the Postgres migrations from disk",
   },
   {
-    when: /^infra\/task-cache\/vendor\//,
-    select: ["infra/task-cache/src/Cleanup.test.ts"],
-    reason: "test applies the vendored cache migration from disk",
-  },
-  {
     when: /^(?:scripts\/check-changed(?:-command)?\.ts|\.github\/scripts\/ci-changes\.cjs)$/,
-    select: [
-      "scripts/check-changed.test.ts",
-      "scripts/check-changed-command.test.ts",
-      "scripts/fork-reconcile.test.ts",
-    ],
+    select: ["scripts/check-changed.test.ts", "scripts/fork-reconcile.test.ts"],
     reason: "tests copy or spawn the checker and its CI entry from disk",
   },
   {
@@ -258,11 +246,6 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     when: /^scripts\/prepare-server-compile-cache\.cjs$/,
     select: ["scripts/lib/server-compile-cache.test.ts"],
     reason: "test requires the prepare script",
-  },
-  {
-    when: /^scripts\/profile-startup\.mjs$/,
-    select: ["scripts/profile-startup.test.ts"],
-    reason: "test runs the profiling preload",
   },
   {
     when: /^docs\/user\/t3-connect-troubleshooting\.md$/,
@@ -315,11 +298,6 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "test runs the script",
   },
   {
-    when: /^scripts\/knip-schemas\.ts$/,
-    select: ["scripts/knip-schemas.test.ts"],
-    reason: "test runs knip with the preprocessor",
-  },
-  {
     when: /^oxlint-plugin-t3code\//,
     workspaces: ["oxlint-plugin-t3code"],
     reason: "the rule tests lint with the plugin in a child process",
@@ -341,11 +319,6 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     when: /^packages\/provider-acp-registry\/src\/server\/testing\//,
     select: ["packages/provider-acp-registry/src/server/AcpRegistrySupport.test.ts"],
     reason: "fixture scripts run by the test",
-  },
-  {
-    when: /^apps\/mobile\/(?:global\.css$|scripts\/)/,
-    select: ["apps/mobile/scripts/generate-uniwind-themes.test.ts"],
-    reason: "test reads global.css and the generator",
   },
   {
     when: /^apps\/mobile\/(?:src|scripts)\//,
@@ -413,7 +386,6 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
   {
     when: /^infra\/task-cache\//,
     select: [
-      "infra/task-cache/src/Savings.test.ts",
       "infra/task-cache/src/WriterRegistry.test.ts",
       "infra/task-cache/src/nativeHook.test.ts",
       "infra/task-cache/src/runHook.test.ts",

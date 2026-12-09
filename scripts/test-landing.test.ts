@@ -258,8 +258,8 @@ describe("tests the import graph cannot see", () => {
       "apps/server/src/provider/acp/AcpJsonRpcConnection.test.ts",
     );
     assert.include(
-      files("packages/provider-grok/src/server/testFixtures/grok-model-selection-agent.mjs"),
-      "packages/provider-grok/src/server/adapter.test.ts",
+      files("apps/server/src/provider/testFixtures/codexLoginMockPeer.mjs"),
+      "apps/server/src/provider/CodexCliAuth.test.ts",
     );
   });
 
@@ -311,35 +311,22 @@ describe("tests the import graph cannot see", () => {
       "import.meta.url is used only by a generated temporary child script; no repository path is read",
     "apps/desktop/scripts/electron-launcher.test.mjs":
       "passes its own URL to the launcher under test",
-    "apps/desktop/src/snapShot/LinuxSnapShot.dbus.test.ts":
-      "reads gnome-extension/, mapped by the extension rule",
-    "apps/mobile/scripts/network-module.test.ts":
-      "reads node_modules, which only a lockfile change moves",
-    "apps/mobile/src/lib/uniwind-dev-refresh.test.ts":
-      "reads node_modules, which only a lockfile change moves",
     "apps/server/src/provider/acp/AcpSessionRuntime.processTree.test.ts":
       "compiles scripts/acp-thread-spawn-helper.c, mapped by the scripts rule",
     "apps/server/src/peer/PeerLinks.test.ts":
       "reads its own fixtures/ TLS material beside the test",
-    "apps/server/src/resourceTelemetry/ResourceMonitorBinary.test.ts":
-      "compares its own directory against the candidate paths, reading no repository file",
-    "apps/web/src/components/diffs/codeViewSearch.test.ts":
-      "reads node_modules, which only a lockfile change moves",
-    "scripts/apply-web-brand-assets.test.ts":
-      "lists the repository root for conflicting brand icon names",
     "scripts/build-desktop-artifact.test.ts": "checks the repository root for a tarball",
     "scripts/clean.test.ts": "copies clean.ts into a temporary tree and runs it there",
     "scripts/dev-runner.test.ts": "runs the dev runner in a temporary directory",
-    "scripts/legend-list-initial-reveal.test.ts":
-      "reads node_modules, which only a lockfile change moves",
     "scripts/lib/cached-tests.test.ts":
       "resolves paths against the checkout root, reading no repository file",
     "scripts/lib/sharded-tests.test.ts": "reads node_modules, which only a lockfile change moves",
     "scripts/test-landing.test.ts": "contains the pattern as text",
+    "apps/desktop/src/electron/ElectronProtocol.test.ts":
+      "contains the pattern as text in a served response body",
+    "apps/web/src/composer-rich-text-doc.test.ts": "contains the pattern as typed editor text",
     "apps/desktop/src/backend/DesktopBackendRecovery.test.ts":
       "spawns a child that imports DesktopBackendRecovery.ts, a module the test also imports",
-    "apps/mobile/src/i18n/native-locale.test.ts":
-      "runs a child in apps/mobile that loads the GT store from node_modules, which only a lockfile change moves",
     "apps/server/src/workflows/WorkflowRuntime.test.ts":
       "spawns a child that imports WorkflowRuntime.ts, a module the test also imports",
     "evals/workflow-authoring/run.test.ts": "reads its own fixtures/ beside the test",

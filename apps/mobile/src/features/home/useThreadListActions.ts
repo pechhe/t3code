@@ -5,10 +5,6 @@ import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
-import {
-  backgroundWorkName,
-  ownBackgroundWork,
-} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
 import { msg, part, plural } from "gt-react-native";
@@ -163,13 +159,9 @@ function useThreadActionExecutor(
     action: ThreadListAction,
     thread: EnvironmentThreadShell,
     onStarted?: () => void,
-    options: {
-      readonly stopBackgroundWork?: true;
-      readonly restoreUnsettledAt?: string | null;
-      readonly onSucceeded?: (value: unknown) => void;
-    } = {},
+    restoreUnsettledAt?: string | null,
+    onSucceeded?: (value: unknown) => void,
   ) => {
-    const { onSucceeded, ...commandOptions } = options;
     const triage = action === "settle" || action === "unsettle";
     if (!checkThreadOperationPermission(thread, actionFailureTitle(action), triage)) return false;
     const key = scopedThreadKey(thread.environmentId, thread.id);
@@ -216,9 +208,7 @@ function useThreadActionExecutor(
                 input: {
                   threadId: thread.id,
                   reason: "user",
-                  ...(options.restoreUnsettledAt === undefined
-                    ? {}
-                    : { restoreUnsettledAt: options.restoreUnsettledAt }),
+                  ...(restoreUnsettledAt === undefined ? {} : { restoreUnsettledAt }),
                 },
               })
             : await (
@@ -231,7 +221,7 @@ function useThreadActionExecutor(
                       : deleteMutation
               )({
                 environmentId: thread.environmentId,
-                input: { threadId: thread.id, ...commandOptions },
+                input: { threadId: thread.id },
               }),
         (result) => result._tag === "Success",
       );
@@ -486,38 +476,15 @@ export function useThreadListActions(): {
     });
   };
   const settleThread = async (thread: EnvironmentThreadShell) => {
-    // Settling ends the provider session, so the person is told which work stops with it.
-    const work = ownBackgroundWork(thread.pendingBackgroundTasks ?? []);
-    const confirmed =
-      work.length === 0 ||
-      (await new Promise<boolean>((resolve) => {
-        Dialog.confirm({
-          title: m(msg("Settle thread?")),
-          message: [
-            m(msg`Settling “${{ title: thread.title }}” stops its background work:`),
-            ...work.map((task) => `• ${backgroundWorkName(task)}`),
-          ].join("\n"),
-          confirmText: m(msg({ context: "verb, confirms settling a thread" })`Settle`),
-          destructive: true,
-          onConfirm: () => resolve(true),
-          onCancel: () => resolve(false),
-        });
-      }));
-    if (!confirmed) return false;
     const key = scopedThreadKey(thread.environmentId, thread.id);
     const plan = ThreadUndo.planThreadUndo("settle", thread);
     const sequence = ThreadUndo.nextSequence();
     let claim: ReturnType<typeof ThreadUndo.begin> | undefined;
-    const succeeded = await executeAction(
-      "settle",
-      thread,
-      () => {
-        ThreadUndo.invalidate("pin", key);
-        ThreadUndo.invalidate("snooze", key);
-        claim = ThreadUndo.begin("settle", key);
-      },
-      work.length === 0 ? {} : { stopBackgroundWork: true },
-    );
+    const succeeded = await executeAction("settle", thread, () => {
+      ThreadUndo.invalidate("pin", key);
+      ThreadUndo.invalidate("snooze", key);
+      claim = ThreadUndo.begin("settle", key);
+    });
     if (claim) {
       if (succeeded) offerUndo(thread, "Settled", claim, plan, sequence);
       else claim.finish();
@@ -648,8 +615,7 @@ export function useThreadListActions(): {
     restoreUnsettledAt?: string | null,
     onSucceeded?: (value: unknown) => void,
   ) =>
-    (await executeAction("unsettle", thread, undefined, { restoreUnsettledAt, onSucceeded })) ===
-    true;
+    (await executeAction("unsettle", thread, undefined, restoreUnsettledAt, onSucceeded)) === true;
   const pinThread = async (thread: EnvironmentThreadShell, restoreOrderKey?: string | null) => {
     if (!checkThreadOperationPermission(thread, m(msg("Could not pin thread")))) return false;
     if (!environmentConfigLoaded(thread.environmentId)) {

@@ -44,7 +44,6 @@ import {
   ThreadStatusLine,
   type ThreadStatusLineModel,
 } from "./thread-context-divider";
-import { ReleaseApprovalCard } from "./ReleaseApprovalCard";
 import {
   ThreadHandoffDivider,
   ThreadMovedDivider,
@@ -98,7 +97,6 @@ import {
 } from "@t3tools/contracts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import { forgeItemNumberFromUrl } from "@t3tools/shared/forgeLinks";
 import {
   hasThreadLinks,
   hostedThreadLink,
@@ -275,7 +273,6 @@ import {
   threadFeedRunIsUnsettled,
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
-  isReleaseApprovalActivityGroup,
   isLinkRequestActivityGroup,
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
@@ -347,7 +344,6 @@ import {
   useQuietThreadShell,
   useThreadChipIcons,
 } from "../../state/entities";
-import { useLiveForgeMentions, useThreadForgeOrigin } from "./useForgeMentions";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { useThreadSelection } from "../../state/use-thread-selection";
 import { useEnvironmentQuery } from "../../state/query";
@@ -1437,7 +1433,6 @@ function ArtifactTemplateCard(props: {
 const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly markdown: string;
   readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
   readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
   readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
   readonly markdownStyles: MarkdownStyleSet;
@@ -1452,18 +1447,13 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
   readonly readAloudReadable?: boolean;
 }) {
   const gt = useGT();
-  const models = useModelMentions(props.environmentId, props.markdown);
-  const liveMarkdown = useLiveForgeMentions(
-    useLiveThreadLinkLabels(
-      props.markdown,
-      props.environmentId,
-      useLinkedEnvironments(
-        hasThreadLinks(props.markdown) ? props.environmentId : null,
-        linkedThreadEnvironmentIds(props.markdown, props.environmentId),
-      ),
-    ),
+  const liveMarkdown = useLiveThreadLinkLabels(
+    props.markdown,
     props.environmentId,
-    props.threadId,
+    useLinkedEnvironments(
+      hasThreadLinks(props.markdown) ? props.environmentId : null,
+      linkedThreadEnvironmentIds(props.markdown, props.environmentId),
+    ),
   );
   const [quoteSelection, setQuoteSelection] = useState<{
     markdown: string;
@@ -1481,6 +1471,7 @@ const AssistantMarkdownContent = memo(function AssistantMarkdownContent(props: {
       ...selector,
     });
   };
+  const models = useModelMentions(props.environmentId, props.markdown);
   const threadIcons = useThreadChipIcons(props.environmentId, liveMarkdown);
   const withGallery = useFilePreviewGallery();
   const onImagePress = props.linkHandlers.onImagePress;
@@ -1845,28 +1836,9 @@ function OpenSenderThreadButton(props: {
   );
 }
 
-/** The prompt an agent queued for itself after moving its thread, kept to one line until opened. */
-function ThreadContinuationRow(props: { readonly text: string }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Pressable
-      className="mb-5 gap-1 px-1"
-      accessibilityRole="button"
-      accessibilityState={{ expanded: open }}
-      onPress={() => setOpen((current) => !current)}
-    >
-      <Text className="font-t3-medium text-xs text-foreground-muted">
-        <T>Continued after the move</T>
-      </Text>
-      {open ? <Text className="text-xs text-foreground-muted">{props.text}</Text> : null}
-    </Pressable>
-  );
-}
-
 /** Automation prompts are long, repeated runbooks; a folded bubble keeps them out of the way. */
 function ThreadAutomationMessageRow(props: {
   readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
   readonly text: string;
   readonly context?: OrchestrationMessageContext;
   readonly scheduledTaskId: ScheduledTaskId | undefined;
@@ -1944,7 +1916,6 @@ function ThreadAutomationMessageRow(props: {
               <UserMessageContent
                 text={props.text}
                 environmentId={props.environmentId}
-                threadId={props.threadId}
                 context={props.context}
                 markdownStyles={props.markdownStyles}
                 reviewCommentColors={props.reviewCommentColors}
@@ -2155,7 +2126,7 @@ function renderFeedEntry(
     readonly onCancelPendingWorkRowCopy: () => void;
     readonly onCopyWorkRow: (request: WorkRowCopyRequest) => void;
     readonly onToggleWorkGroup: (groupId: string, anchorKey: string) => void;
-    readonly onToggleWorkRow: (rowId: string, anchorKey: string, initiallyExpanded?: boolean) => void;
+    readonly onToggleWorkRow: (rowId: string, anchorKey: string) => void;
     readonly onToggleToolRow: (rowId: string, anchorKey: string, groupId?: string) => void;
     readonly onToggleUserMessage: (rowId: string, anchorKey: string) => void;
     readonly onToggleTurnFold: (runId: RunId) => void;
@@ -2288,7 +2259,6 @@ function renderFeedEntry(
           <AssistantMarkdownContent
             markdown={entry.text}
             environmentId={props.environmentId}
-            threadId={props.threadId}
             markdownStyles={markdownStyles.assistant}
             linkHandlers={props.markdownLinkHandlers}
             onUseArtifactTemplate={props.onUseArtifactTemplate}
@@ -2373,16 +2343,6 @@ function renderFeedEntry(
     );
   }
 
-  if (entry.type === "activity-group" && isReleaseApprovalActivityGroup(entry)) {
-    return (
-      <ReleaseApprovalCard
-        environmentId={props.environmentId}
-        projectedItem={entry.activities[0]!.projectedItem}
-        iconColor={iconSubtleColor}
-      />
-    );
-  }
-
   if (entry.type === "activity-group" && isSecretRequestActivityGroup(entry)) {
     return (
       <SecretRequestCard
@@ -2455,10 +2415,7 @@ function renderFeedEntry(
   if (entry.type === "message") {
     const { message } = entry;
     const isUser = message.role === "user";
-    const presentation = resolveUserMessagePresentation({
-      ...message,
-      threadId: message.sourceThreadId,
-    });
+    const presentation = resolveUserMessagePresentation(message);
     const renderedText = presentation.text;
     const styles = isUser ? markdownStyles.user : markdownStyles.assistant;
     const attachments = message.attachments ?? [];
@@ -2493,9 +2450,6 @@ function renderFeedEntry(
         />
       );
     }
-    if (isUser && presentation.attribution === "continuation") {
-      return <ThreadContinuationRow text={presentation.text} />;
-    }
     if (isCompactionCommandFeedEntry(entry)) {
       // Stands in for the compaction item until the provider reports it.
       const active = props.unsettledTurnId !== null && message.runId === props.unsettledTurnId;
@@ -2520,7 +2474,6 @@ function renderFeedEntry(
       return (
         <ThreadAutomationMessageRow
           environmentId={props.environmentId}
-          threadId={props.threadId}
           text={presentation.text}
           context={message.context}
           scheduledTaskId={presentation.scheduledTaskId}
@@ -2549,12 +2502,7 @@ function renderFeedEntry(
         (message.senderThreadId
           ? scopeThreadRef(props.environmentId, message.senderThreadId)
           : null);
-      const initiallyExpanded =
-        message.creationSource === "mcp" &&
-        senderRef === null &&
-        attachments.some(isImageAttachment);
-      const foldExpanded =
-        foldRowId !== null && (props.expandedWorkRows[foldRowId] ?? initiallyExpanded);
+      const foldExpanded = foldRowId !== null && (props.expandedWorkRows[foldRowId] ?? false);
       const bubbleBodyVisible = foldRowId === null || foldExpanded;
       const intentBadge = props.userMessageGrouping.continuesSteer
         ? null
@@ -2687,7 +2635,7 @@ function renderFeedEntry(
                       ?.trim() ?? "",
                   ).trim()}
                   expanded={foldExpanded}
-                  onToggle={() => props.onToggleWorkRow(foldRowId, entry.id, initiallyExpanded)}
+                  onToggle={() => props.onToggleWorkRow(foldRowId, entry.id)}
                   iconSubtleColor={iconSubtleColor}
                 />
               ) : null}
@@ -2779,7 +2727,6 @@ function renderFeedEntry(
                         <UserMessageContent
                           text={renderedText}
                           environmentId={props.environmentId}
-                          threadId={props.threadId}
                           context={message.context}
                           markdownStyles={styles}
                           reviewCommentColors={props.reviewCommentColors}
@@ -2896,7 +2843,6 @@ function renderFeedEntry(
             <AssistantMarkdownContent
               markdown={renderedText}
               environmentId={props.environmentId}
-              threadId={props.threadId}
               citationSource={{ threadId: props.threadId, messageId: message.id }}
               onCiteAssistantText={props.onCiteAssistantText}
               markdownStyles={styles}
@@ -2983,7 +2929,6 @@ function renderFeedEntry(
 type UserMessageContentProps = {
   readonly text: string;
   readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
   readonly context?: OrchestrationMessageContext;
   readonly markdownStyles: MarkdownStyleSet;
   readonly reviewCommentColors: ReviewCommentColors;
@@ -3001,17 +2946,13 @@ function UserMessageContent(props: UserMessageContentProps) {
   const navigation = useNavigation();
   const openThreadLink = useOpenThreadLink(props.environmentId);
   const { selectedThread } = useThreadSelection();
-  const liveText = useLiveForgeMentions(
-    useLiveThreadLinkLabels(
-      props.text,
-      props.environmentId,
-      useLinkedEnvironments(
-        hasThreadLinks(props.text) ? props.environmentId : null,
-        linkedThreadEnvironmentIds(props.text, props.environmentId),
-      ),
-    ),
+  const liveText = useLiveThreadLinkLabels(
+    props.text,
     props.environmentId,
-    props.threadId,
+    useLinkedEnvironments(
+      hasThreadLinks(props.text) ? props.environmentId : null,
+      linkedThreadEnvironmentIds(props.text, props.environmentId),
+    ),
   );
   const threadIcons = useThreadChipIcons(props.environmentId, liveText, props.context?.records);
   const displayLabel = (label: string, contextId: string) => {
@@ -3571,7 +3512,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   );
   const screenColor = theme["--color-screen"];
   const userBubbleColor = theme["--color-user-bubble"];
-  const buildOrigin = useThreadForgeOrigin(props.environmentId, props.threadId);
   const openSkillInstructions = (path: string) => {
     void Haptics.selectionAsync();
     navigation.navigate("ThreadFile", {
@@ -3580,7 +3520,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
       path: fileRoutePathSegments(path),
     });
   };
-  // Qualified links must not resolve in a different environment.
   const resolveLinkedThread = (href: string) => {
     const link = parseThreadLinkHref(href);
     if (!link) return null;
@@ -3712,17 +3651,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     markdownLinkRequest.current?.abort();
     const request = new AbortController();
     markdownLinkRequest.current = request;
-    const buildNumber = buildOrigin === null ? null : forgeItemNumberFromUrl(href, buildOrigin);
-    if (buildNumber !== null) {
-      void Haptics.selectionAsync();
-      navigation.navigate("ThreadForgeItem", {
-        environmentId: props.environmentId,
-        threadId: props.threadId,
-        number: buildNumber,
-        url: href,
-      });
-      return;
-    }
     const skill = enrichedSkillReference(href, props.skills);
     if (skill) {
       const instructionsPath = enrichedSkillInstructionsPath(skill);
@@ -4078,7 +4006,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     <AssistantMarkdownContent
       markdown={text}
       environmentId={props.environmentId}
-      threadId={props.threadId}
       {...(sourceId
         ? {
             citationSource: { threadId: props.threadId, messageId: sourceId },
@@ -4285,14 +4212,14 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const landJump = useEffectEvent((index: number) => {
     const list = listRef.current;
     if (!list) return;
-    const cancellation = { cancelled: false };
+    let cancelled = false;
     const positioning =
       index === -1 ? undefined : list.scrollToIndex({ index, viewPosition: 0.2, animated: false });
     void Promise.resolve(positioning).then(() => {
-      if (!cancellation.cancelled && listRef.current === list) props.onJumpedToMessage?.();
+      if (!cancelled && listRef.current === list) props.onJumpedToMessage?.();
     });
     return () => {
-      cancellation.cancelled = true;
+      cancelled = true;
     };
   });
   // A jump can unfold a run; keep end maintenance off until its position settles.
@@ -4735,9 +4662,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   };
 
   // Lone rows share their group's disclosure state so opened details survive a second call joining.
-  const toggleWorkRow = (rowId: string, groupId?: string, initiallyExpanded = false) => {
+  const toggleWorkRow = (rowId: string, groupId?: string) => {
     setInteractionState((current) => {
-      const expanded = !(current.expandedWorkRows[rowId] ?? initiallyExpanded);
+      const expanded = !(current.expandedWorkRows[rowId] ?? false);
       return {
         ...current,
         expandedWorkRows: { ...current.expandedWorkRows, [rowId]: expanded },
@@ -4748,9 +4675,9 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     });
   };
 
-  const onToggleWorkRow = (rowId: string, anchorKey: string, initiallyExpanded?: boolean) => {
+  const onToggleWorkRow = (rowId: string, anchorKey: string) => {
     preserveDisclosurePosition(anchorKey);
-    toggleWorkRow(rowId, undefined, initiallyExpanded);
+    toggleWorkRow(rowId);
   };
 
   const onToggleToolRow = (rowId: string, anchorKey: string, groupId?: string) => {

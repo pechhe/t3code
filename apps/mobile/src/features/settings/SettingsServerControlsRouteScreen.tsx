@@ -25,10 +25,6 @@ import {
 import { SettingsScreen } from "./components/SettingsScreen";
 import { useSettingsEnvironmentMenu } from "./components/SettingsEnvironmentFilterHeader";
 import { BranchNamingSettings } from "./components/BranchNamingSettings";
-import {
-  AGENT_BROWSER_BACKEND_CHOICES,
-  agentBrowserBackendChoiceId,
-} from "@t3tools/shared/browserBackend";
 import { DatabaseStorageNotice } from "./components/DatabaseStorageNotice";
 import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "./components/SettingsSection";
@@ -65,7 +61,6 @@ const PAGE_PROJECT_KEYS: Record<SettingsPage, readonly ProjectScopedServerSettin
     "defaultRuntimeMode",
     "responseStreamingMode",
     "enableAgentBrowserAccess",
-    "agentBrowserBackends",
     "sidebarAutoSettleOnMerge",
     "sidebarAutoSettleAfterDays",
   ],
@@ -138,11 +133,6 @@ const STREAMING_CHOICES: ReadonlyArray<{
     mode: "turn",
     label: msg("After the turn"),
     description: msg("Show the answer when the agent finishes."),
-  },
-  {
-    mode: "live",
-    label: "As it's written",
-    description: "Show text as the agent writes it.",
   },
   {
     mode: "paragraph",
@@ -229,14 +219,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
   const isMixed = (key: keyof ServerSettings) =>
     reference === null ||
     displayTargets.some((entry) => entry.settings[key] !== reference.settings[key]);
-  // The pair is an object, so targets are compared by the choice it maps to.
-  const browserBackendChoice = reference
-    ? agentBrowserBackendChoiceId(reference.settings.agentBrowserBackends)
-    : null;
-  const browserBackendsMixed = displayTargets.some(
-    (entry) =>
-      agentBrowserBackendChoiceId(entry.settings.agentBrowserBackends) !== browserBackendChoice,
-  );
   const writeSettings = useSettingsWriter();
   const write = (patch: ServerSettingsPatch) => {
     if (writeInFlight.current) {
@@ -424,17 +406,6 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     disabled={disabledFor("enableAgentBrowserAccess")}
                     onValueChange={(value) => write({ enableAgentBrowserAccess: value })}
                   />
-                  {AGENT_BROWSER_BACKEND_CHOICES.map((choice) => (
-                    <SettingsChoiceRow
-                      key={choice.id}
-                      label={choice.label}
-                      description={choice.description}
-                      selected={!browserBackendsMixed && browserBackendChoice === choice.id}
-                      separated
-                      disabled={disabledFor("agentBrowserBackends")}
-                      onPress={() => write({ agentBrowserBackends: choice.value })}
-                    />
-                  ))}
                 </SettingsSection>
                 <AutoSettleSettingsRows write={write} pending={pendingWrites > 0} />
               </>

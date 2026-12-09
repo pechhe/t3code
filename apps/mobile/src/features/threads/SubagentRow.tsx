@@ -1,7 +1,6 @@
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   normalizeProviderAccentColor,
-  providerAnswersTo,
   resolveProviderInstanceDisplayName,
   shouldShowInstanceBadge,
 } from "@t3tools/client-runtime/state/provider-instance-display";
@@ -33,11 +32,9 @@ type SubagentRowSubagent = Pick<
   | "title"
   | "prompt"
   | "status"
-  | "pausedByParentStop"
   | "progress"
   | "result"
   | "remoteChild"
-  | "detailRemoved"
 > & {
   readonly driver?: OrchestrationV2Subagent["driver"] | undefined;
 };
@@ -110,9 +107,6 @@ export function SubagentRow(props: {
             {detail}
           </Text>
         ) : null}
-        {presentation.removed ? (
-          <Text className="text-xs text-foreground-muted">{presentation.removed}</Text>
-        ) : null}
       </View>
     </View>
   );
@@ -140,8 +134,8 @@ function SubagentMetadata(props: {
       acpRegistryAgentId: typeof agentId === "string" ? agentId.trim() || undefined : undefined,
     };
   });
-  const provider = providers.find((candidate) =>
-    providerAnswersTo(candidate, subagent.providerInstanceId),
+  const provider = providers.find(
+    (candidate) => candidate.instanceId === subagent.providerInstanceId,
   );
   const showBadge = provider !== undefined && shouldShowInstanceBadge(provider, providers);
   // A remote task's own driver is only a "remote" label.
@@ -175,7 +169,6 @@ function SubagentMetadata(props: {
       {showBadge ? (
         <ProviderInstanceIcon
           provider={provider.driver}
-          model={modelSlug ?? subagent.model}
           iconUrl={provider.iconUrl}
           size={12}
           displayName={resolveProviderInstanceDisplayName(provider)}
@@ -185,12 +178,7 @@ function SubagentMetadata(props: {
       ) : driver === undefined ? (
         <SymbolView name="robot" size={11} tintColorClassName="accent-icon-muted" />
       ) : (
-        <ProviderIcon
-          provider={driver}
-          model={modelSlug ?? subagent.model}
-          iconUrl={provider?.iconUrl}
-          size={12}
-        />
+        <ProviderIcon provider={driver} iconUrl={provider?.iconUrl} size={12} />
       )}
       <Text className="min-w-0 shrink text-xs text-foreground-muted" numberOfLines={1}>
         {provider ? `${resolveProviderInstanceDisplayName(provider)} · ` : ""}

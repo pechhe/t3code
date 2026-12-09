@@ -129,7 +129,6 @@ import {
   visibleCatalogModels,
 } from "./thread-settings-sheet-state";
 import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/providerUpdateRequiredModels";
-import { providerAnswersTo } from "@t3tools/client-runtime/state/provider-instance-display";
 import type { MessageResolver } from "../../i18n/messages";
 
 const PRIMARY_PROVIDER_DRIVERS: ReadonlySet<string> = new Set([
@@ -1080,8 +1079,7 @@ function ThreadSettingsOptionsItem(props: {
   const selectedProvider = session.environmentId
     ? (configs
         .get(session.environmentId)
-        ?.providers.find((provider) => providerAnswersTo(provider, session.providerInstanceId)) ??
-      null)
+        ?.providers.find((provider) => provider.instanceId === session.providerInstanceId) ?? null)
     : null;
 
   return (

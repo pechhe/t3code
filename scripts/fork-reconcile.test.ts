@@ -7,6 +7,7 @@ import { expect, it } from "vite-plus/test";
 import {
   conflictFiles,
   dropUpstreamRemovals,
+  prepareMerge,
   reconciliationFiles,
   requireRepositoryNode,
 } from "./fork-reconcile.ts";
@@ -156,6 +157,80 @@ it("deletes a restored upstream path, and its test file, once the fork dropped t
   );
   expect(removedPathFiles(f.dir, ["apps/web/src/components/Kept.browser.test.tsx"])).toEqual([]);
   expect(dropUpstreamRemovals(f.dir, ["apps/web/test/render.tsx"])).toEqual([]);
+});
+
+it("settles removed, vendored, lockfile and catalog conflicts mid-merge, leaving source conflicts", () => {
+  using f = fixture();
+  const catalog = "apps/web/src/i18n/translations/de.json";
+  const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+  const read = (file: string) => NodeFS.readFileSync(NodePath.join(f.dir, file), "utf8");
+  const side = (name: string, catalogValue: unknown, brokenCatalog: string) => {
+    for (const file of ["conflict.ts", ".repos/lib/a.ts", "pnpm-lock.yaml"])
+      f.write(file, `${name}\n`);
+    f.write("apps/marketing/src/i18n/de.ts", `export default "${name}";\n`);
+    f.write(catalog, json(catalogValue));
+    f.write("apps/mobile/src/i18n/translations/de.json", brokenCatalog);
+  };
+  f.write("fork/removed-upstream-paths.json", json({ paths: ["apps/web/test/render.tsx"] }));
+  f.write("apps/web/test/render.tsx", "base\n");
+  f.write(".repos/lib/gone.ts", "base\n");
+  f.write(".repos/lib/clean.ts", "base\n");
+  side("base", { a: "A", b: "B", c: "C", d: "D" }, json({ x: "X" }));
+  const base = f.commit();
+  f.write("apps/web/test/render.tsx", "upstream\n");
+  NodeFS.rmSync(NodePath.join(f.dir, ".repos/lib/gone.ts"));
+  side("upstream", { a: "A-up", b: "B", d: "D-up", e: "E-up" }, "{ not json\n");
+  const upstream = f.commit();
+  f.git("checkout", "--quiet", "--detach", base);
+  NodeFS.rmSync(NodePath.join(f.dir, "apps/web/test/render.tsx"));
+  f.write(".repos/lib/gone.ts", "fork\n");
+  f.write(".repos/lib/clean.ts", "fork\n");
+  side("fork", { a: "A-fork", b: "B-fork", c: "C", d: "D", f: "F-fork" }, json({ x: "Y" }));
+  f.commit();
+  expect(() => f.git("merge", "--no-edit", upstream)).toThrow();
+
+  expect(prepareMerge(f.dir)).toEqual({
+    dropped: ["apps/web/test/render.tsx"],
+    upstream,
+    upstreamSide: [".repos/lib/a.ts", ".repos/lib/gone.ts", "pnpm-lock.yaml"],
+    mergedCatalogs: [catalog],
+    unmergedCatalogs: ["apps/mobile/src/i18n/translations/de.json"],
+  });
+  expect(f.git("diff", "--name-only", "--diff-filter=U").split("\n")).toEqual([
+    "apps/marketing/src/i18n/de.ts",
+    "apps/mobile/src/i18n/translations/de.json",
+    "conflict.ts",
+  ]);
+  expect([read(".repos/lib/a.ts"), read("pnpm-lock.yaml"), read(".repos/lib/clean.ts")]).toEqual([
+    "upstream\n",
+    "upstream\n",
+    "fork\n",
+  ]);
+  expect(read(catalog)).toBe(json({ a: "A-up", b: "B-fork", d: "D-up", e: "E-up", f: "F-fork" }));
+  for (const gone of [".repos/lib/gone.ts", "apps/web/test/render.tsx"]) {
+    expect(NodeFS.existsSync(NodePath.join(f.dir, gone))).toBe(false);
+    expect(f.git("ls-files", "--", gone)).toBe("");
+  }
+  expect(f.git("diff", "--cached", "--name-status", "--", ".repos", catalog)).toBe(
+    ["M\t.repos/lib/a.ts", "D\t.repos/lib/gone.ts", `M\t${catalog}`].join("\n"),
+  );
+});
+
+it("drops removed paths but resets nothing outside a merge", () => {
+  using f = fixture();
+  f.write("fork/removed-upstream-paths.json", JSON.stringify({ paths: ["apps/web/test/*.tsx"] }));
+  f.write("apps/web/test/render.tsx", "restored\n");
+  f.write("pnpm-lock.yaml", "fork\n");
+  f.commit();
+  const result = NodeChildProcess.spawnSync(
+    process.execPath,
+    [NodePath.join(import.meta.dirname, "fork-reconcile.ts"), "prepare-merge", f.dir],
+    { encoding: "utf8" },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout).toBe("dropped apps/web/test/render.tsx\n");
+  expect(result.stderr).toContain("No Git merge in progress");
+  expect(f.git("status", "--porcelain")).toBe("D  apps/web/test/render.tsx");
 });
 
 it("keeps the mobile unit-run browser test file, and reports a kept upstream path", () => {

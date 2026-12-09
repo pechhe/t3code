@@ -263,7 +263,6 @@
   "apps/mobile/src/features/threads/floating-working-status.test.ts": 2.7,
   "apps/mobile/src/features/threads/git/git-overview-navigation.test.ts": 2.7,
   "apps/mobile/src/features/threads/git/GitBranchesSheet.test.tsx": 2.7,
-  "apps/mobile/src/features/threads/git/jujutsuCheckout.test.ts": 2.7,
   "apps/mobile/src/features/threads/markdownImageSize.test.ts": 2.7,
   "apps/mobile/src/features/threads/mcpAppSizing.test.ts": 2.7,
   "apps/mobile/src/features/threads/new-task-context-presentation.test.ts": 2.7,

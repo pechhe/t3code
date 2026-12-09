@@ -16,16 +16,12 @@ import { cn } from "../lib/cn";
 import {
   elevenLabsIcon,
   getProviderClient,
-  MODEL_MAKER_ICONS,
   openRouterIcon,
-  resolveModelIconMaker,
   xaiIcon,
 } from "@t3tools/client-runtime/provider-clients";
 
 type ProviderIconProps = {
   readonly provider: string | null | undefined;
-  readonly model?: string | null | undefined;
-  readonly subProvider?: string | null | undefined;
   readonly iconUrl?: string | null | undefined;
   readonly size?: number;
 };
@@ -85,28 +81,8 @@ export function ProviderIcon(props: ProviderIconProps) {
   const gradientId = useId();
   const size = props.size ?? 16;
   const mono = isDarkMode ? "#e5e5e5" : "#171717";
-  const modelMaker = resolveModelIconMaker({
-    driverKind: props.provider,
-    model: props.model,
-    subProvider: props.subProvider,
-  });
-  const effectiveProvider =
-    modelMaker === "openai"
-      ? "codex"
-      : modelMaker === "anthropic"
-        ? "claudeAgent"
-        : modelMaker === "xai"
-          ? "grok"
-          : props.provider;
-  const makerPackageIcon =
-    modelMaker !== null &&
-    modelMaker !== "openai" &&
-    modelMaker !== "anthropic" &&
-    modelMaker !== "xai"
-      ? MODEL_MAKER_ICONS[modelMaker]
-      : undefined;
 
-  if (!makerPackageIcon && effectiveProvider?.trim().toLowerCase() === "antigravity") {
+  if (props.provider?.trim().toLowerCase() === "antigravity") {
     return (
       <Image
         source={require("../../assets/antigravity.png")}
@@ -115,11 +91,11 @@ export function ProviderIcon(props: ProviderIconProps) {
       />
     );
   }
-  if (!makerPackageIcon && effectiveProvider === "acpRegistry") {
+  if (props.provider === "acpRegistry") {
     return <AcpRegistryProviderIcon color={mono} iconUrl={props.iconUrl} size={size} />;
   }
 
-  if (!makerPackageIcon && effectiveProvider === "claudeAgent") {
+  if (props.provider === "claudeAgent") {
     return (
       <Svg width={size} height={size} viewBox="0 0 256 257" fill="none">
         <Path
@@ -131,14 +107,13 @@ export function ProviderIcon(props: ProviderIconProps) {
   }
 
   const packageIcon =
-    makerPackageIcon ??
-    (effectiveProvider === "openrouter"
+    props.provider === "openrouter"
       ? openRouterIcon
-      : effectiveProvider === "xai"
+      : props.provider === "xai"
         ? xaiIcon
-        : effectiveProvider === "elevenlabs"
+        : props.provider === "elevenlabs"
           ? elevenLabsIcon
-          : getProviderClient(effectiveProvider)?.icon);
+          : getProviderClient(props.provider)?.icon;
   if (packageIcon) {
     const themeFill = (fill: { readonly light: string; readonly dark: string }) =>
       isDarkMode ? fill.dark : fill.light;
@@ -194,8 +169,6 @@ export function ProviderIcon(props: ProviderIconProps) {
 export function ProviderInstanceIcon(props: {
   readonly iconUrl?: string | null;
   readonly provider: string | null | undefined;
-  readonly model?: string | null | undefined;
-  readonly subProvider?: string | null | undefined;
   readonly size?: number;
   readonly displayName: string;
   readonly accentColor?: string;
@@ -207,13 +180,7 @@ export function ProviderInstanceIcon(props: {
   return (
     <View style={{ position: "relative" }}>
       <View style={{ opacity: 0.6 }}>
-        <ProviderIcon
-          iconUrl={props.iconUrl}
-          provider={props.provider}
-          model={props.model}
-          subProvider={props.subProvider}
-          size={props.size}
-        />
+        <ProviderIcon iconUrl={props.iconUrl} provider={props.provider} size={props.size} />
       </View>
       {props.showBadge ? (
         // An absolute badge alone is capped at icon width and clips initials.

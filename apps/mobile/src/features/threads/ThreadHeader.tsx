@@ -12,7 +12,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 
 import { AppBar } from "../../components/ui/AppBar";
 import type { AppBarAction, AppBarMenu } from "../../components/ui/AppBar.types";
-import type { ReactNode } from "react";
 import {
   useAdaptiveWorkspaceLayout,
   useWorkspacePaneState,
@@ -28,7 +27,6 @@ import {
 export function ThreadHeader(props: {
   readonly title: string;
   readonly subtitle: string;
-  readonly titleContent?: ReactNode;
   readonly subtitleAccent?: boolean;
   readonly gitControls: ThreadGitControlsProps;
   readonly onReturnToThread?: () => void;
@@ -99,7 +97,6 @@ export function ThreadHeader(props: {
     <AppBar
       title={props.title}
       subtitle={props.subtitle}
-      titleContent={props.titleContent}
       subtitleAccent={props.subtitleAccent}
       onBackToList={goBack}
       backInSplitView={

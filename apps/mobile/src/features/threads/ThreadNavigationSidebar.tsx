@@ -602,7 +602,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
                 : resolvedSnoozePresets.get(thread.environmentId)
             }
             snoozeWakeLabelText={item.snoozeWakeLabelText}
-            parkedSubtitle={item.parkedSubtitle}
             timeLabel={item.timeLabel}
             project={projectByKey.get(scopeKey) ?? null}
             projectIconFallbacks={projectIconFallbacksByKey.get(scopeKey)}

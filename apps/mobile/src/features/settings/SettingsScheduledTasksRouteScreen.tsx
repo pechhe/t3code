@@ -3,8 +3,6 @@ import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtomValue } from "@effect/atom-react";
 import {
-  AGENT_ROLE_TITLE_LABEL,
-  AgentRole,
   AuthOrchestrationOperateScope,
   clampManagedRuntimeMode,
   resolveProjectProviderInstanceEnabled,
@@ -66,6 +64,8 @@ import { ThemedSwitch } from "../../components/ui/ThemedSwitch";
 import { webhookAddress } from "@t3tools/client-runtime/webhook-address";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { usePreparedConnection } from "../../state/session";
+import { buildModelOptions } from "../../lib/modelOptions";
+import { withImplicitFastModeSelection } from "../../lib/providerOptions";
 import { useProjects, useEnvironmentServerConfig } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { usePaginatedBranches } from "../../state/queries";
@@ -88,7 +88,11 @@ import {
   type ScheduledTaskDraft as Draft,
 } from "./scheduledTaskDraft";
 import { settingsTargetsForProject } from "./settings-environment-filter.logic";
-import { useScheduledTaskDestinationLabel, useScheduledTaskEditor } from "./scheduled-task-editor";
+import {
+  useScheduledTaskDestinationLabel,
+  useScheduledTaskEditor,
+  useScheduledTaskThread,
+} from "./scheduled-task-editor";
 import {
   discardScheduledTaskEditor,
   markScheduledTaskEditorSaved,
@@ -101,6 +105,7 @@ import {
 type ScheduledTaskRoutes = {
   SettingsScheduledTaskNew: undefined;
   SettingsScheduledTaskEdit: undefined;
+  SettingsScheduledTaskModel: undefined;
   SettingsScheduledTaskBranch: undefined;
   SettingsScheduledTaskThread: undefined;
 };
@@ -762,6 +767,11 @@ function TaskForm({
     automaticBaseRefs.error === null;
   const config = useEnvironmentServerConfig(environmentId);
   const destinationLabel = useScheduledTaskDestinationLabel(environmentId, draft.threadId);
+  const boundThread = useScheduledTaskThread(environmentId, draft.threadId);
+  // Bound runs use the thread's current model, so the locked row shows that one.
+  const shownSelection =
+    draft.threadId === null ? draft.modelSelection : (boundThread?.modelSelection ?? null);
+  const modelOptions = buildModelOptions(config, null, undefined, draft.projectId);
   // Existing webhook tasks keep the option so they can still switch to a timer.
   const webhookDenial = managedCapabilityDenial(config?.managedPolicy, "webhookTasks", m);
   const canOperate = useAtomValue(
@@ -847,12 +857,13 @@ function TaskForm({
       !draft.title.trim() ||
       !draft.prompt.trim() ||
       !draft.projectId ||
+      !draft.modelSelection ||
       !schedule ||
       (draft.workspace === "existing_worktree" && !draft.checkoutPath.trim())
     ) {
       Dialog.alert(
         gt`Incomplete task`,
-        gt`Add a name, prompt, project, valid schedule, and checkout path if needed.`,
+        gt`Add a name, prompt, project, model, valid schedule, and checkout path if needed.`,
       );
       return;
     }
@@ -865,12 +876,10 @@ function TaskForm({
       title: draft.title.trim(),
       prompt: draft.prompt.trim(),
       projectId: draft.projectId,
-      modelSelection: draft.modelSelection ?? undefined,
-      agentRole: draft.agentRole,
+      modelSelection: withImplicitFastModeSelection(draft.modelSelection, config?.providers ?? []),
       schedule,
       enabled: draft.enabled,
       threadId: draft.threadId,
-      purpose: draft.purpose,
       ...(draft.threadId === null && draft.task?.threadId != null ? { unbindThread: true } : {}),
       ...(offersThreadModes ? { threadMode: draft.threadMode } : {}),
       workspaceStrategy:
@@ -996,30 +1005,23 @@ function TaskForm({
               });
             }}
           />
-          {/* A bound run posts into its thread, so the thread's model wins over the role. */}
-          <SelectRow
-            label={gt`Subagent role`}
+          <PickerRow
+            label={gt`Model`}
             borderTop
             value={
-              draft.task?.threadId != null
-                ? gt`This thread's model`
-                : draft.agentRole === null
-                  ? gt`Explicit model`
-                  : AGENT_ROLE_TITLE_LABEL[draft.agentRole]
+              modelOptions.find(
+                (option) =>
+                  option.selection.instanceId === shownSelection?.instanceId &&
+                  option.selection.model === shownSelection?.model,
+              )?.label ??
+              shownSelection?.model ??
+              (modelOptions.length ? gt`Choose model` : gt`No models available`)
             }
-            actions={
-              saving || dictationPending || environmentUnavailable || draft.task?.threadId != null
-                ? []
-                : AgentRole.literals.map((role) => ({
-                    id: role,
-                    title: AGENT_ROLE_TITLE_LABEL[role],
-                    state: role === draft.agentRole ? "on" : undefined,
-                  }))
+            onPress={() => navigation.navigate("SettingsScheduledTaskModel")}
+            // The saved selection only seeds new threads; bound runs ignore it.
+            disabled={
+              saving || dictationPending || environmentUnavailable || draft.threadId !== null
             }
-            onSelect={(id) => {
-              const role = AgentRole.literals.find((candidate) => candidate === id);
-              if (role) setDraft((current) => ({ ...current, agentRole: role }));
-            }}
           />
         </SettingsSection>
 

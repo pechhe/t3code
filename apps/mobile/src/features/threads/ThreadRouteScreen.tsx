@@ -29,7 +29,6 @@ import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 import { useAtomValue } from "@effect/atom-react";
 import {
-  isDelegatedTaskThread,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
@@ -109,7 +108,6 @@ import { useSelectedThreadRequests } from "../../state/use-selected-thread-reque
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
 import { useMissingWorkspace } from "./useThreadWorkspace";
 import { useThreadComposerState } from "../../state/use-thread-composer-state";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { resolveMergeBackTargetThreadId } from "@t3tools/client-runtime/state/thread-relationships";
 import { resolveProjectDisplayTitle } from "@t3tools/client-runtime/state/project-grouping";
 import {
@@ -145,10 +143,6 @@ import {
   type ThreadUnavailableReason,
 } from "./thread-route-hydration";
 import { ThreadHeader } from "./ThreadHeader";
-import { presentForgeWorkItem } from "@t3tools/client-runtime/state/forge-work-items";
-import { useThreadForgeWorkItem } from "../../state/forge-work-items";
-import { forgeWorkItemSubtitle } from "./build-work-item-subtitle";
-import { ThreadForgeHeaderTitle } from "./ThreadForgeHeaderTitle";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
 import {
   useAndroidWorkspaceBack,
@@ -677,28 +671,17 @@ function ThreadRouteHeader(
     readonly statusAccent: boolean;
     readonly environmentLabel: string | null;
     readonly originLabel: string | null;
-    /** A linked Build item replaces the project/environment subtitle. */
-    readonly forgeSubtitle: string | null;
   },
 ) {
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
-  const {
-    project,
-    statusLabel,
-    statusAccent,
-    environmentLabel,
-    originLabel,
-    forgeSubtitle,
-    ...headerProps
-  } = props;
+  const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
+    props;
   const projectTitle = project
     ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
     : null;
   const subtitle =
-    statusLabel ??
-    forgeSubtitle ??
-    [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
   return (
     <ThreadHeader
       {...headerProps}
@@ -910,7 +893,6 @@ function ThreadRouteContent(
     : null;
 
   const usesNativeHeaderGlass = NATIVE_LIQUID_GLASS_SUPPORTED;
-  const forgeWorkItem = useThreadForgeWorkItem(selectedThread);
   const delegatedFrom = selectedThread?.delegatedFrom ?? null;
   const delegatedFromRef =
     delegatedFrom === null
@@ -925,9 +907,6 @@ function ThreadRouteContent(
       : selectedThread?.linkOrigin
         ? gt`From ${{ origin: selectedThread.linkOrigin.label }}`
         : null;
-  const forgeSubtitle = forgeWorkItem
-    ? forgeWorkItemSubtitle(presentForgeWorkItem(forgeWorkItem))
-    : null;
   const gitStatus = useEnvironmentQuery(
     selectedThread !== null && selectedThreadCwd !== null
       ? vcsEnvironment.status({
@@ -1240,21 +1219,6 @@ function ThreadRouteContent(
       mergeBackTargetThreadId !== null && mergeBackRun !== null
         ? () => void handleMergeBack()
         : undefined,
-    onContinueOn:
-      selectedThread !== null &&
-      selectedThread !== undefined &&
-      canOperateThread &&
-      routeEnvironmentRuntime?.serverConfig?.environment.capabilities.peerLinks === true &&
-      !isDelegatedTaskThread(selectedThread) &&
-      (selectedThread.handoff === null || selectedThread.handoff.state === "failed") &&
-      // The server refuses to move a thread while any of its turns is live or queued.
-      !threadRuntimeIsActive(selectedThread.runtime)
-        ? () =>
-            navigation.navigate("ThreadHandoff", {
-              environmentId: selectedThread.environmentId,
-              threadId: selectedThread.id,
-            })
-        : undefined,
     currentBranch: selectedThread?.branch ?? null,
     tracksRepositories: (selectedThreadProject?.trackedFolders?.length ?? 0) > 0,
     gitStatus: gitStatus.data,
@@ -1545,24 +1509,6 @@ function ThreadRouteContent(
               statusAccent={syncingMessages}
               environmentLabel={selectedEnvironmentConnection?.environmentLabel ?? null}
               originLabel={headerOriginLabel}
-              forgeSubtitle={forgeSubtitle}
-              titleContent={
-                forgeWorkItem && forgeSubtitle !== null ? (
-                  <ThreadForgeHeaderTitle
-                    title={selectedThread.title}
-                    subtitle={forgeSubtitle}
-                    onOpenItem={() =>
-                      navigation.navigate("ThreadForgeItem", {
-                        environmentId: selectedThread.environmentId,
-                        threadId: selectedThread.id,
-                        itemId: forgeWorkItem.itemId,
-                        number: forgeWorkItem.number,
-                        url: forgeWorkItem.url,
-                      })
-                    }
-                  />
-                ) : undefined
-              }
               gitControls={threadGitControlProps}
               hasThreadCwd={selectedThreadCwd !== null}
               cwd={requiresWorktreePath ? selectedThreadWorktreePath : selectedThreadCwd}

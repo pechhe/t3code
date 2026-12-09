@@ -83,19 +83,4 @@ describe("Enriched link presentation", () => {
     ]);
     expect(threadChipTargets(here, "No links here.")).toEqual([]);
   });
-
-  it("stamps a qualified thread link with the environment it names", () => {
-    const here = "env-here" as EnvironmentId;
-    const there = "env-there" as EnvironmentId;
-    expect(
-      threadChipTargets(here, "See [B](t3-thread://v1/thread_b?environment=env-there)."),
-    ).toEqual([
-      {
-        href: "t3-thread://v1/thread_b?environment=env-there",
-        environmentId: there,
-        threadId: "thread_b",
-        link: true,
-      },
-    ]);
-  });
 });

@@ -1,5 +1,3 @@
-import { SettingsSecretsRouteScreen } from "./features/settings/SettingsSecretsRouteScreen";
-import { SettingsExperimentsRouteScreen } from "./features/settings/SettingsExperimentsRouteScreen";
 import { isDraftThreadRoute } from "./features/threads/thread-route-state";
 import { ComponentCatalogScreen } from "./features/development/ComponentCatalogScreen";
 import { PullRequestGuideStopScreen } from "./features/pull-requests/guide/PullRequestGuideScreen";
@@ -75,9 +73,8 @@ import { ThreadAgentsSheet } from "./features/threads/ThreadAgentsSheet";
 import { LinkedThreadSheet } from "./features/threads/LinkedThreadSheet";
 import { ThreadGuestShareSheet } from "./features/threads/ThreadGuestShareSheet";
 import { ThreadWorkspaceSheet } from "./features/threads/ThreadWorkspaceSheet";
-import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
-import { ThreadForgeItemSheet } from "./features/threads/ThreadForgeItemSheet";
 import { ThreadHandoffSheet } from "./features/threads/ThreadHandoffSheet";
+import { ThreadBackgroundWorkSheet } from "./features/threads/ThreadBackgroundWorkSheet";
 import { ThreadQueueSheet } from "./features/threads/ThreadQueueControl";
 import {
   FullscreenThreadRouteScreen,
@@ -133,10 +130,7 @@ import {
   SettingsScheduledTaskEditRouteScreen,
 } from "./features/settings/SettingsScheduledTasksRouteScreen";
 import {
-  SettingsChampionDetailRouteScreen,
-  SettingsChampionsRouteScreen,
-} from "./features/settings/SettingsChampionsRouteScreen";
-import {
+  ScheduledTaskModelPickerRouteScreen,
   ScheduledTaskBranchPickerRouteScreen,
   ScheduledTaskThreadPickerRouteScreen,
 } from "./features/settings/ScheduledTaskPickerScreens";
@@ -228,10 +222,6 @@ const ROUTE_TITLES: Readonly<Record<string, string | Msg>> = {
   ThreadFiles: msg("Files"),
   WorkflowRun: msg({ context: "noun, page title for one workflow run" })`Run`,
   SettingsLegal: msg("Legal"),
-  SettingsExperiments: msg("Experiments"),
-  SettingsSecrets: msg("Secrets"),
-  SettingsChampions: msg("Champions"),
-  SettingsChampionDetail: msg("Champion"),
   ConnectOnboarding: msg`Set up ${{ product: "T3 Connect" }}`,
   Connections: msg("Environments"),
   ConnectionsNew: msg("Add Environment"),
@@ -392,16 +382,6 @@ const SETTINGS_SCREENS = {
     linking: "settings/follow-ups",
     options: settingsPage(),
   }),
-  SettingsExperiments: createNativeStackScreen({
-    screen: SettingsExperimentsRouteScreen,
-    linking: "settings/experiments",
-    options: settingsPage(),
-  }),
-  SettingsSecrets: createNativeStackScreen({
-    screen: SettingsSecretsRouteScreen,
-    linking: "settings/secrets",
-    options: settingsPage(),
-  }),
   SettingsScheduledTasks: createNativeStackScreen({
     screen: SettingsScheduledTasksRouteScreen,
     linking: "settings/scheduled-tasks",
@@ -409,15 +389,6 @@ const SETTINGS_SCREENS = {
       ...settingsPage(),
       headerTitleStyle: { fontSize: 16, fontWeight: "800" },
     },
-  }),
-  SettingsChampions: createNativeStackScreen({
-    screen: SettingsChampionsRouteScreen,
-    linking: "settings/champions",
-    options: settingsPage(),
-  }),
-  SettingsChampionDetail: createNativeStackScreen({
-    screen: SettingsChampionDetailRouteScreen,
-    options: settingsPage(),
   }),
   SettingsScheduledTaskNew: createNativeStackScreen({
     screen: SettingsScheduledTaskNewRouteScreen,
@@ -435,6 +406,10 @@ const SETTINGS_SCREENS = {
   SettingsScheduledTaskThread: createNativeStackScreen({
     screen: ScheduledTaskThreadPickerRouteScreen,
     options: settingsPage(),
+  }),
+  SettingsScheduledTaskModel: createNativeStackScreen({
+    screen: ScheduledTaskModelPickerRouteScreen,
+    options: THREAD_SETTINGS_ROUTE,
   }),
   SettingsClientStorage: createNativeStackScreen({
     screen: SettingsClientStorageRouteScreen,
@@ -841,10 +816,6 @@ const RootStackConfig = createWorkspaceStackNavigator({
     ThreadAgents: createNativeStackScreen({
       screen: ThreadAgentsSheet,
       options: sheetRoute({ detent: 0.5, androidMaxDetent: 0.9 }),
-    }),
-    ThreadForgeItem: createNativeStackScreen({
-      screen: ThreadForgeItemSheet,
-      options: sheetRoute({ detent: 0.6, header: "none" }),
     }),
     LinkedThread: createNativeStackScreen({
       screen: LinkedThreadSheet,

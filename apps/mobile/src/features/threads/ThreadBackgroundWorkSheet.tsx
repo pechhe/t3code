@@ -20,8 +20,6 @@ import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useLinkedThreadReach } from "../../state/linkedThread";
-import { useLinkedEnvironments } from "../../state/peerLinks";
-import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { environmentThreadDetails, environmentThreadShells } from "../../state/threads";
 import { useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
@@ -60,8 +58,6 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
     return { item, childThreadId: item.childThreadId ?? null, remoteChild };
   });
   const reach = useLinkedThreadReach(target.environmentId, rows);
-  const linkedEnvironments = useLinkedEnvironments(target.environmentId);
-  const connectedEnvironmentIds = useAtomValue(connectedEnvironmentIdsAtom);
   const openThread = (child: SubagentThreadTarget, title: string) => {
     void Haptics.selectionAsync();
     if (child.linked !== undefined) {
@@ -99,15 +95,6 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
             <BackgroundWorkRow
               key={item.taskId}
               item={item}
-              // A watched thread in a linked environment is that environment's, never this one's.
-              environment={
-                item.watching?.kind === "thread" && item.watching.environmentId !== undefined
-                  ? {
-                      label: linkedEnvironments.get(item.watching.environmentId) ?? null,
-                      connected: connectedEnvironmentIds.includes(item.watching.environmentId),
-                    }
-                  : null
-              }
               openTarget={openTarget}
               onOpen={openThread}
             />
@@ -126,7 +113,6 @@ export function ThreadBackgroundWorkSheet({ route }: StaticScreenProps<Backgroun
 
 function BackgroundWorkRow(props: {
   readonly item: PendingBackgroundWorkItem;
-  readonly environment: { readonly label: string | null; readonly connected: boolean } | null;
   readonly openTarget: SubagentThreadTarget | null;
   readonly onOpen: (child: SubagentThreadTarget, title: string) => void;
 }) {
@@ -145,19 +131,7 @@ function BackgroundWorkRow(props: {
       />
       <View className="min-w-0 flex-1">
         <Text className="font-t3-medium text-sm text-foreground">{item.label}</Text>
-        <Text className="text-xs text-foreground-muted">
-          {[
-            m(KIND_LABELS[item.kind]),
-            props.environment?.label
-              ? gt`on ${{ environment: props.environment.label }}`
-              : null,
-            props.environment !== null && !props.environment.connected
-              ? gt`Waiting for connection`
-              : null,
-          ]
-            .filter((part) => part !== null)
-            .join(" · ")}
-        </Text>
+        <Text className="text-xs text-foreground-muted">{m(KIND_LABELS[item.kind])}</Text>
       </View>
       {openTarget === null ? null : (
         <SymbolView name="chevron.right" size={12} tintColorClassName="accent-icon-subtle" />

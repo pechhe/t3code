@@ -1,5 +1,4 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { providerAnswersTo } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isActiveSubagentStatus,
   type RuntimeSubagent,
@@ -57,8 +56,8 @@ export function ThreadWorkflowGroup(props: {
   const { group } = props;
   const gt = useGT();
   const m = useMessages();
-  const provider = useEnvironmentServerConfig(props.environmentId)?.providers.find((candidate) =>
-    providerAnswersTo(candidate, props.subagent.providerInstanceId),
+  const provider = useEnvironmentServerConfig(props.environmentId)?.providers.find(
+    (candidate) => candidate.instanceId === props.subagent.providerInstanceId,
   );
   const [selected, setSelected] = useState<string | null>(null);
   const rail = workflowRail(group, m);
@@ -198,7 +197,6 @@ function WorkflowMemberRow(props: {
       title: member.title,
       prompt: "",
       status: member.status,
-      pausedByParentStop: member.pausedByParentStop,
       result: null,
       childThreadId: threadId,
     },

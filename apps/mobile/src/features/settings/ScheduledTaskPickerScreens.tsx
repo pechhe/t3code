@@ -10,16 +10,23 @@ import {
 import { trimAsciiWhitespace } from "@t3tools/contracts";
 import { refSearchMatches } from "@t3tools/shared/git";
 import * as Haptics from "expo-haptics";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SelectionRow } from "../../components/ui/SelectionRow";
 import { useSearchToolbarInset } from "../../components/ui/useBarInset";
-import { useProjects, useVisibleThreadShells } from "../../state/entities";
+import { buildModelOptions, groupByProvider } from "../../lib/modelOptions";
+import { resolveProviderOptionDescriptors } from "../../lib/providerOptions";
+import {
+  useEnvironmentServerConfig,
+  useProjects,
+  useVisibleThreadShells,
+} from "../../state/entities";
 import { useDebouncedValue, usePaginatedBranches, useThreadSearch } from "../../state/queries";
 import { BranchPickerScreen } from "../threads/NewTaskContextPickerScreens";
+import { ThreadSettingsPickerScreen } from "../threads/ThreadSettingsSheet";
 import { SettingsScreen } from "./components/SettingsScreen";
 import {
   NEW_THREAD_DESTINATION_LABEL,
@@ -36,6 +43,91 @@ function MissingTaskDraft() {
         <T>Open a scheduled task form first.</T>
       </Text>
     </SettingsScreen>
+  );
+}
+
+export function ScheduledTaskModelPickerRouteScreen() {
+  const navigation = useNavigation();
+  const { editor, setEditor } = useScheduledTaskEditor();
+  const config = useEnvironmentServerConfig(editor?.environmentId ?? null);
+  const selectedModel = editor?.draft.modelSelection ?? null;
+  const projectId = editor?.draft.projectId ?? null;
+  const models = useMemo(
+    () => buildModelOptions(config, selectedModel, undefined, projectId),
+    [config, selectedModel, projectId],
+  );
+  const providerGroups = useMemo(() => groupByProvider(models), [models]);
+  const selectedOption = models.find(
+    (option) =>
+      option.selection.instanceId === selectedModel?.instanceId &&
+      option.selection.model === selectedModel.model,
+  );
+  const optionDescriptors = useMemo(
+    () =>
+      resolveProviderOptionDescriptors({
+        capabilities: selectedOption?.capabilities,
+        selections: selectedModel?.options,
+      }),
+    [selectedOption?.capabilities, selectedModel?.options],
+  );
+
+  if (!editor) return <MissingTaskDraft />;
+
+  return (
+    <ThreadSettingsPickerScreen
+      environmentId={editor.environmentId}
+      projectId={projectId}
+      cwd={null}
+      providerGroups={providerGroups}
+      selectedModel={selectedModel}
+      prompt={editor.draft.prompt}
+      onPromptChange={(prompt) =>
+        setEditor((current) =>
+          current ? { ...current, draft: { ...current.draft, prompt } } : current,
+        )
+      }
+      onSelectModel={(option) =>
+        setEditor((current) =>
+          current
+            ? {
+                ...current,
+                draft: {
+                  ...current.draft,
+                  modelSelection: option.selection,
+                  modelSelectionIsExplicit: true,
+                },
+              }
+            : current,
+        )
+      }
+      optionDescriptors={optionDescriptors}
+      onUpdateOptionSelections={(options) =>
+        setEditor((current) =>
+          current?.draft.modelSelection
+            ? {
+                ...current,
+                draft: {
+                  ...current.draft,
+                  modelSelection: { ...current.draft.modelSelection, options },
+                  modelSelectionIsExplicit: true,
+                },
+              }
+            : current,
+        )
+      }
+      runtimeMode={editor.draft.runtimeMode}
+      onUpdateRuntimeMode={(runtimeMode) =>
+        setEditor((current) =>
+          current
+            ? {
+                ...current,
+                draft: { ...current.draft, runtimeMode },
+              }
+            : current,
+        )
+      }
+      onClose={() => navigation.goBack()}
+    />
   );
 }
 

@@ -1,4 +1,3 @@
-import { useAway } from "../../../state/away";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../../state/active-new-task";
 import { Toolbar } from "../../../components/ui/Toolbar";
@@ -36,7 +35,6 @@ export function WorkspaceToolbar(props: {
   readonly onNewTask: () => void;
   readonly sidebar?: boolean;
 }) {
-  const away = useAway();
   const gt = useGT();
   const m = useMessages();
   const workspace = useWorkspaceTabs()!;
@@ -238,20 +236,6 @@ export function WorkspaceToolbar(props: {
         </Toolbar>
       ) : (
         <Toolbar placement="right">
-          {selectedTab === "threads" ? (
-            <Toolbar.Button
-              accessibilityLabel={
-                away.state === "mixed"
-                  ? gt`Away on for ${{ on: away.on }} of ${{ total: away.total }}`
-                  : away.state === "on"
-                    ? gt`Away on`
-                    : gt`Away off`
-              }
-              icon={away.state === "off" ? "moon" : "moon.fill"}
-              disabled={away.total === 0}
-              onPress={away.toggle}
-            />
-          ) : null}
           {searchButton}
           {nativeToolbarCompose && foldedSearch ? <Toolbar.Spacer width={8} /> : null}
           {selectedTab === "threads" && searchHistory.menu

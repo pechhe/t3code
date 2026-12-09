@@ -91,7 +91,6 @@ import {
   toolCallLines,
   turnItemOutputImages,
   turnItemOutputText,
-  turnItemRemovedDetailText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "../../state/queries";
 import {
@@ -1019,7 +1018,6 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const messages = useMessages();
   const serverIcon = useMcpServerIcon(row.workEntry.toolSource?.key);
   const openLinkedThread = useOpenLinkedThread();
-  const removedDetail = turnItemRemovedDetailText(row.projectedItem.item);
   const readTarget = threadReadTarget(row.projectedItem.item, props.environmentId);
   const readRef = readTarget?.ref ?? null;
   const remoteRead = readRef !== null && readRef.environmentId !== props.environmentId;
@@ -1061,8 +1059,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   );
   const streamsOutput =
     useCommandOutputStreaming(props.environmentId) &&
-    row.projectedItem.item.type === "command_execution" &&
-    removedDetail === null;
+    row.projectedItem.item.type === "command_execution";
   const fetchedDetail = useTurnItemDetail(
     expanded && row.fetchesDetail && !streamsOutput
       ? { environmentId: props.environmentId, row: row.projectedItem }
@@ -1232,24 +1229,22 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
   const fetchedOutput =
     !expanded || streamsOutput || reasoning !== null
       ? null
-      : removedDetail !== null
-        ? removedDetail
-        : shownItem.type === "file_search" || shownItem.type === "web_search"
-          ? turnItemOutputText(shownItem)
-          : fetchedItem
-            ? (turnItemOutputText(fetchedItem) ??
-              (fetchedItem.type === "notification"
-                ? fetchedItem.summary
-                : fullDetail || outputImages.length > 0 || viewedImagePath
-                  ? null
-                  : gt`No output.`))
-            : fetchedDetail.error
-              ? gt`Couldn't load output: ${{ error: fetchedDetail.error }}`
-              : row.fetchesDetail
-                ? fetchedDetail.data
-                  ? gt`Output is no longer available.`
-                  : gt`Loading output…`
-                : null;
+      : shownItem.type === "file_search" || shownItem.type === "web_search"
+        ? turnItemOutputText(shownItem)
+        : fetchedItem
+          ? (turnItemOutputText(fetchedItem) ??
+            (fetchedItem.type === "notification"
+              ? fetchedItem.summary
+              : fullDetail || outputImages.length > 0 || viewedImagePath
+                ? null
+                : gt`No output.`))
+          : fetchedDetail.error
+            ? gt`Couldn't load output: ${{ error: fetchedDetail.error }}`
+            : row.fetchesDetail
+              ? fetchedDetail.data
+                ? gt`Output is no longer available.`
+                : gt`Loading output…`
+              : null;
   const exitLine =
     failedExitCode === null ? null : (
       <Text className="mt-1.5 font-mono text-2xs leading-normal text-danger-foreground">

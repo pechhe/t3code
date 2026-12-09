@@ -6,13 +6,10 @@ import {
 } from "@t3tools/client-runtime/state/subagent-display";
 import {
   isActiveSubagentStatus,
-  isSubagentPausedByParentStop,
-  PAUSED_SUBAGENT_LABEL,
   promptTitle,
   type RuntimeSubagent,
   type SubagentWorkflowGroup,
 } from "@t3tools/client-runtime/state/subagentRuntime";
-import { removedDetailText } from "@t3tools/client-runtime/work-log/item-detail";
 import { REASONING_EFFORT_OPTION_IDS } from "@t3tools/client-runtime/state/thread-execution";
 import type { OrchestrationV2Subagent, ServerProvider } from "@t3tools/contracts";
 import { resolveSelectableModel } from "@t3tools/shared/model";
@@ -25,8 +22,6 @@ export type SubagentRowTone = "working" | "completed" | "failed" | "stopped";
 export interface SubagentRowPresentation {
   readonly title: string;
   readonly detail: string | null;
-  /** Its parent's detail expired: the result shown is the one line retention kept. */
-  readonly removed: string | null;
   readonly statusLabel: string;
   readonly tone: SubagentRowTone;
   readonly live: boolean;
@@ -55,7 +50,6 @@ function rowTone(status: OrchestrationV2Subagent["status"]): SubagentRowTone {
 
 function rowStatusLabel(
   status: OrchestrationV2Subagent["status"],
-  pausedByParentStop: boolean,
   resolve: MessageResolver,
 ): string {
   switch (status) {
@@ -73,24 +67,14 @@ function rowStatusLabel(
     case "cancelled":
       return resolve(msg({ context: "agent status" })`Cancelled`);
     case "interrupted":
-      return pausedByParentStop
-        ? PAUSED_SUBAGENT_LABEL
-        : resolve(msg({ context: "agent status" })`Interrupted`);
+      return resolve(msg({ context: "agent status" })`Interrupted`);
   }
 }
 
 export function resolveSubagentRowPresentation(
   subagent: Pick<
     OrchestrationV2Subagent,
-    | "title"
-    | "prompt"
-    | "status"
-    | "pausedByParentStop"
-    | "progress"
-    | "result"
-    | "childThreadId"
-    | "remoteChild"
-    | "detailRemoved"
+    "title" | "prompt" | "status" | "progress" | "result" | "childThreadId" | "remoteChild"
   >,
   canOpenRemote = false,
   resolve: MessageResolver = m,
@@ -99,8 +83,7 @@ export function resolveSubagentRowPresentation(
   return {
     title: rowTitle(subagent, resolve),
     detail: subagentDetailPreview(subagent),
-    removed: removedDetailText(subagent.detailRemoved),
-    statusLabel: rowStatusLabel(subagent.status, isSubagentPausedByParentStop(subagent), resolve),
+    statusLabel: rowStatusLabel(subagent.status, resolve),
     tone: rowTone(subagent.status),
     live,
     canOpenThread:

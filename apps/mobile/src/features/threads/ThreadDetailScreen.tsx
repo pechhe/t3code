@@ -18,7 +18,6 @@ import * as Dialog from "../../components/ui/Dialog";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { providerAnswersTo } from "@t3tools/client-runtime/state/provider-instance-display";
 import { createThreadVisitTracker } from "@t3tools/client-runtime/state/thread-visits";
 import {
   useChildThreadInputs,
@@ -1365,8 +1364,8 @@ function ThreadDetailBody(
       : isSplitLayout
         ? CHAT_CONTENT_MAX_WIDTH
         : undefined;
-  const providerSubagentProvider = props.serverConfig?.providers.find((provider) =>
-    providerAnswersTo(provider, props.selectedThread.modelSelection.instanceId),
+  const providerSubagentProvider = props.serverConfig?.providers.find(
+    (provider) => provider.instanceId === props.selectedThread.modelSelection.instanceId,
   );
   const providerSubagentModelSlug = providerSubagentProvider
     ? resolveSelectableModel(
@@ -1400,8 +1399,8 @@ function ThreadDetailBody(
       : { width: Math.max(0, columnWidth - controlInsets.left - controlInsets.right) };
   const selectedInstanceId = props.selectedThread.modelSelection.instanceId;
   const selectedProviderSkills = (() => {
-    const provider = props.serverConfig?.providers.find((candidate) =>
-      providerAnswersTo(candidate, selectedInstanceId),
+    const provider = props.serverConfig?.providers.find(
+      (candidate) => candidate.instanceId === selectedInstanceId,
     );
     return provider
       ? resolveProviderSkillsForCwd(provider, props.threadCwd ?? props.projectWorkspaceRoot)
@@ -1459,7 +1458,7 @@ function ThreadDetailBody(
             );
           }
         : undefined;
-    const keyboardDismissal = { current: false };
+    let dismissingKeyboard = false;
     const messageId = await props.onSendMessage(followUp, declineBeforeDispatch, () => {
       if (
         scope.aborted ||
@@ -1469,7 +1468,7 @@ function ThreadDetailBody(
       )
         return;
       setSendingWithKeyboard(true);
-      keyboardDismissal.current = true;
+      dismissingKeyboard = true;
     });
     if (messageId === null || scope.aborted) {
       return messageId;
@@ -1486,11 +1485,11 @@ function ThreadDetailBody(
       deliveryDeferred: props.connectionStateLabel !== "connected",
     });
     setAnchorMessageId(nextAnchorMessageId);
-    if (!keyboardDismissal.current) composerEditorRef.current?.blur();
+    if (!dismissingKeyboard) composerEditorRef.current?.blur();
     const followSubmission =
       contentPresentationKind === "ready" &&
-      (keyboardDismissal.current || nextAnchorMessageId === messageId);
-    if (keyboardDismissal.current || followSubmission) {
+      (dismissingKeyboard || nextAnchorMessageId === messageId);
+    if (dismissingKeyboard || followSubmission) {
       // Commit the optimistic row before UIKit chooses the closing scroll offset.
       requestAnimationFrame(() => {
         if (scope.aborted) return;
@@ -1949,11 +1948,10 @@ function ThreadDetailBody(
                         threadKey={selectedThreadKey}
                         threadRuntimeMode={props.selectedThread.runtimeMode}
                         supportedRuntimeModes={
-                          props.serverConfig?.providers.find((provider) =>
-                            providerAnswersTo(
-                              provider,
+                          props.serverConfig?.providers.find(
+                            (provider) =>
+                              provider.instanceId ===
                               props.selectedThread.modelSelection.instanceId,
-                            ),
                           )?.supportedRuntimeModes
                         }
                         policy={props.serverConfig?.managedPolicy}

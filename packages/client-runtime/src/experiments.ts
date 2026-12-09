@@ -12,7 +12,6 @@ import type {
   ExperimentAssignmentReport,
   ExperimentDefinition,
   ExperimentMeasure,
-  ExperimentOrchestrationControls,
   ExperimentOutcome,
   ExperimentOutcomeInput,
   ExperimentResults,
@@ -41,7 +40,7 @@ export const ALLOCATION_POLICY_LABELS: Readonly<Record<ExperimentAllocationPolic
   "delegate-earlier": "Delegate earlier",
 };
 
-export function describeModelSelection(selection: ModelSelection): string {
+function describeModelSelection(selection: ModelSelection): string {
   const options = (selection.options ?? []).map((option) => `${option.id} ${String(option.value)}`);
   return [selection.model, ...options].join(" · ");
 }
@@ -54,16 +53,6 @@ export function describeExperimentTreatment(variant: ExperimentVariant): string 
   if (variant.instructions)
     return `${variant.instructions.sourcePath} at ${variant.instructions.revision} (${variant.instructions.sha256.slice(0, 12)})`;
   return "Unspecified treatment";
-}
-
-export function describeOrchestrationControls(controls: ExperimentOrchestrationControls): string {
-  return [
-    `parent ${describeModelSelection(controls.orchestratorSelection)}`,
-    `agent policy ${controls.policyHash.slice(0, 12)}`,
-    `reviewer policy ${controls.reviewerPolicyRevision}`,
-    `verification ${controls.verificationRevision}`,
-    `up to ${controls.concurrency} concurrent managed task${controls.concurrency === 1 ? "" : "s"}`,
-  ].join(" · ");
 }
 
 export interface AssignmentUnitDescription {

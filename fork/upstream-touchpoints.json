@@ -1,73 +1,136 @@
 {
-  "description": "Ratcheted fork diff ceilings (added + deleted lines vs fork/upstream-receipt.json upstream.target.sha) for upstream's busiest files. Keep new fork logic in fork-owned modules and fork tests in *.fork.test.ts.",
+  "description": "Ratcheted fork diff ceilings (added + deleted lines vs fork/upstream-receipt.json upstream.target.sha) for upstream's busiest source files. Keep new fork logic in fork-owned modules; upstream test files are ratcheted in fork/upstream-test-touchpoints.json. After an upstream merge, re-measure with `node scripts/fork-touchpoint-ratchet.ts rebaseline`.",
   "sourceRatchetSlack": 25,
-  "testRatchetSlack": 0,
   "files": [
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
-      "kind": "source",
       "maxChangedLines": 6177,
       "reason": "Core upstream orchestration engine; keep new fork handlers in fork-owned modules with thin dispatch hooks."
     },
     {
       "path": "apps/server/src/ws.ts",
-      "kind": "source",
       "maxChangedLines": 3884,
       "reason": "Core upstream WebSocket RPC router; keep fork RPC implementations in dedicated server modules."
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
-      "kind": "source",
       "maxChangedLines": 1661,
       "reason": "Core upstream MCP server surface; route fork tools to fork-owned toolkit modules."
     },
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
-      "kind": "source",
       "maxChangedLines": 1305,
       "reason": "Core upstream SQLite projection store; keep derived fork logic in fork-owned helpers."
     },
     {
       "path": "packages/contracts/src/orchestrationV2.ts",
-      "kind": "source",
       "maxChangedLines": 1053,
       "reason": "Shared upstream wire schema; add only additive optional fields or fork-owned sub-modules."
     },
     {
       "path": "apps/web/src/components/ChatView.tsx",
-      "kind": "source",
       "maxChangedLines": 910,
       "reason": "Busiest upstream chat UI component; keep fork UI in sibling components and logic modules."
     },
     {
       "path": "apps/web/src/components/Sidebar.tsx",
-      "kind": "source",
       "maxChangedLines": 438,
       "reason": "Busiest upstream sidebar component; keep fork status/layout helpers in sidebar/ fork modules."
     },
     {
-      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
-      "kind": "test",
-      "maxChangedLines": 2429,
-      "reason": "Upstream test file; put new fork cases in a sibling *.fork.test.ts per fork/README.md."
+      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
+      "maxChangedLines": 1394,
+      "reason": "Upstream turn-start pipeline; keep fork turn options in fork-owned helpers with a thin hook here."
     },
     {
-      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
-      "kind": "test",
-      "maxChangedLines": 2563,
-      "reason": "Upstream test file; put new fork cases in a sibling *.fork.test.ts per fork/README.md."
+      "path": "apps/server/src/preview/ServerBrowser.ts",
+      "maxChangedLines": 1223,
+      "reason": "Upstream server-side browser host; keep fork browser features in sibling preview modules."
     },
     {
-      "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
-      "kind": "test",
-      "maxChangedLines": 1827,
-      "reason": "Upstream test file; put new fork cases in a sibling *.fork.test.ts per fork/README.md."
+      "path": "apps/server/src/mcp/McpHttpServer.ts",
+      "maxChangedLines": 1100,
+      "reason": "Upstream MCP HTTP transport; register fork tools and routes from fork-owned modules."
     },
     {
-      "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
-      "kind": "test",
-      "maxChangedLines": 1306,
-      "reason": "Upstream test file; put new fork cases in OrchestratorMcpService.fork.test.ts per fork/README.md."
+      "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
+      "maxChangedLines": 1094,
+      "reason": "Upstream thread launch service; keep fork launch options in fork-owned helpers."
+    },
+    {
+      "path": "packages/shared/src/themePalettes.ts",
+      "maxChangedLines": 1082,
+      "reason": "Upstream theme palette table; add fork palettes in a fork-owned module the table spreads in."
+    },
+    {
+      "path": "packages/provider-pi/src/server/adapter.ts",
+      "maxChangedLines": 953,
+      "reason": "Upstream Pi provider adapter; keep fork provider behaviour in sibling adapter modules."
+    },
+    {
+      "path": "apps/server/src/preview/ServerBrowserPage.ts",
+      "maxChangedLines": 953,
+      "reason": "Upstream preview page driver; keep fork browser actions in sibling preview modules."
+    },
+    {
+      "path": "packages/contracts/src/rpc.ts",
+      "maxChangedLines": 924,
+      "reason": "Shared upstream RPC contract; add fork methods in fork-owned contract modules."
+    },
+    {
+      "path": "apps/web/src/components/chat/useTimelineFollow.ts",
+      "maxChangedLines": 870,
+      "reason": "Upstream timeline scroll-follow hook; keep fork follow tweaks in a fork-owned helper."
+    },
+    {
+      "path": "apps/server/src/mcp/WorktreeMcpService.ts",
+      "maxChangedLines": 790,
+      "reason": "Upstream worktree MCP service; route fork tools to fork-owned toolkit modules."
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/ProjectionMaintenance.ts",
+      "maxChangedLines": 761,
+      "reason": "Upstream projection maintenance; keep fork maintenance jobs in fork-owned modules."
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
+      "maxChangedLines": 742,
+      "reason": "Upstream Claude adapter; keep fork adapter behaviour in sibling adapter modules."
+    },
+    {
+      "path": "apps/web/src/components/chat/ChatComposer.tsx",
+      "maxChangedLines": 691,
+      "reason": "Busiest upstream composer component; keep fork composer UI in sibling components and logic modules."
+    },
+    {
+      "path": "packages/shared/src/nodeSqliteClient.ts",
+      "maxChangedLines": 663,
+      "reason": "Upstream SQLite client; keep fork database helpers in fork-owned modules."
+    },
+    {
+      "path": "apps/web/src/components/chat/DraftHeroHeadline.tsx",
+      "maxChangedLines": 658,
+      "reason": "Upstream draft hero component; keep fork headline UI in sibling components."
+    },
+    {
+      "path": "apps/web/index.html",
+      "maxChangedLines": 658,
+      "reason": "Upstream web entry document; keep fork boot logic in fork-owned scripts it loads."
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelPickerContent.tsx",
+      "maxChangedLines": 634,
+      "reason": "Upstream model picker; keep fork picker sections in sibling components and logic modules."
+    },
+    {
+      "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
+      "maxChangedLines": 611,
+      "reason": "Upstream Codex adapter; keep fork adapter behaviour in sibling adapter modules."
+    },
+    {
+      "path": "apps/server/src/serverSettings.ts",
+      "maxChangedLines": 589,
+      "reason": "Upstream server settings service; keep fork settings in fork-owned modules with a thin hook here."
     }
   ]
 }

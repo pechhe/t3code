@@ -123,7 +123,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const CODE = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const WORKSPACE_MANIFEST =
-  /^(?:(?:apps|packages|infra)\/[^/]+\/|evals\/|scripts\/|oxlint-plugin-t3code\/)package\.json$/;
+  /^(?:(?:apps|packages|infra|apps\/mobile-nitro\/Modules)\/[^/]+\/|evals\/|scripts\/|oxlint-plugin-t3code\/)package\.json$/;
 // Non-code files only reach a test through the import graph from these directories.
 const GRAPH_DIRECTORIES = /^(?:src|test|tests|scripts|rules)\//;
 
@@ -144,7 +144,7 @@ const GLOBAL = new RegExp(
     String.raw`^packages\/shared\/src\/(?:testing\/longTempDir|devProxy|HostProcess)\.ts$`,
     // The root Vite config reads the task cache's URL helper, as a Vitest config import.
     String.raw`^infra\/task-cache\/src\/remoteCache\.ts$`,
-    String.raw`^scripts\/lib\/(?:public-config|cli-external-packages|desktop-external-packages|third-party-licenses)\.ts$`,
+    String.raw`^scripts\/lib\/(?:public-config|cli-external-packages|cli-assets|cli-test-files|desktop-external-packages|third-party-licenses)\.ts$`,
     String.raw`^scripts\/lib\/tagged-source-version\.ts$`,
     // Manifests, TypeScript and Vitest configuration, and setup files in any workspace.
     String.raw`(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|vite[^/]*\.config\.[cm]?[jt]s|vitest[^/]*\.[cm]?[jt]s|[^/]*\.setup\.[cm]?[jt]s)$`,
@@ -784,10 +784,11 @@ function checkoutWorkspaces() {
     "scripts/package.json",
     "evals/package.json",
     "oxlint-plugin-t3code/package.json",
-    ...["apps", "packages", "infra"].flatMap((directory) =>
-      NodeFS.readdirSync(NodePath.join(ROOT, directory)).map(
-        (name) => `${directory}/${name}/package.json`,
-      ),
+    ...["apps", "packages", "infra", "apps/mobile-nitro/Modules"].flatMap((directory) =>
+      (NodeFS.existsSync(NodePath.join(ROOT, directory))
+        ? NodeFS.readdirSync(NodePath.join(ROOT, directory))
+        : []
+      ).map((name) => `${directory}/${name}/package.json`),
     ),
   ].filter((file) => NodeFS.existsSync(NodePath.join(ROOT, file)));
   return readWorkspaces(manifests, (file) =>

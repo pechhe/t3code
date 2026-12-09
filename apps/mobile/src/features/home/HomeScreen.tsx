@@ -778,7 +778,6 @@ export function HomeScreen(props: HomeScreenProps) {
             : resolvedSnoozePresets.get(thread.environmentId)
         }
         snoozeWakeLabelText={item.snoozeWakeLabelText}
-        parkedSubtitle={item.parkedSubtitle}
         timeLabel={item.timeLabel}
         showTrailingDivider={item.showTrailingDivider}
         project={projectByKey.get(scopedProjectKey(thread.environmentId, thread.projectId)) ?? null}

@@ -91,7 +91,6 @@ import { useSwipeRowDormant } from "../home/swipe-row-activation";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
-import { useThreadForgeMenu } from "./useThreadForgeMenu";
 import { canTurnThreadIntoProject, turnThreadIntoProject } from "./turnThreadIntoProject";
 import { threadCanArchive } from "../home/threadArchive";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -1080,7 +1079,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   readonly pinned?: boolean;
   readonly wokeAt: string | null;
   readonly snoozeWakeLabelText?: string;
-  readonly parkedSubtitle?: string;
   readonly timeLabel: string;
   readonly snoozePresetMinute: string | undefined;
   readonly resolvedSnoozePresets: ReadonlyArray<SnoozePreset> | undefined;
@@ -1169,10 +1167,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     onStartMultiSelect,
     onToggleMultiSelect,
   } = props;
-  // A parked thread sits in the snoozed list, but its way out is not Wake.
-  const parkedRow = (thread.parkedWaits?.length ?? 0) > 0;
-  const snoozedRow = props.snoozed === true && !parkedRow;
-  const shelvedRow = props.snoozed === true;
+  const snoozedRow = props.snoozed === true;
   const pinnedRow = props.pinned === true;
   const selectionMode = props.selectionMode === true;
   const multiSelected = selectionMode && props.multiSelected === true;
@@ -1272,7 +1267,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       woke: !pendingSync && showsWoke,
       statusLabel: pendingSync ? undefined : (statusLabel?.label ?? undefined),
       timeLabel,
-      snoozeWakeLabel: shelvedRow && !pendingSync ? snoozeWakeLabelText : undefined,
+      snoozeWakeLabel: snoozedRow && !pendingSync ? snoozeWakeLabelText : undefined,
       providerNameLabel,
       hasQueuedMessages: props.hasQueuedMessages === true,
       regeneratingTitle: isRegeneratingTitle,
@@ -1475,7 +1470,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : [],
     [gt, props.autoSettleOptOutSupported, thread.autoSettleDisabledAt],
   );
-  const { items: buildMenuItems, handle: handleBuildMenu } = useThreadForgeMenu(thread);
   const canTurnIntoProject = canTurnThreadIntoProject(thread);
   const titleMenuItems = useMemo<MenuAction[]>(
     () => [
@@ -1494,7 +1488,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       ...(thread.latestRun?.completedAt != null && threadCanArchive(thread.runtime)
         ? [{ id: "mark-unread", title: gt`Mark unread`, image: "envelope.badge" }]
         : []),
-      ...buildMenuItems,
       ...(canTurnIntoProject
         ? [
             {
@@ -1507,7 +1500,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         : []),
     ],
     [
-      buildMenuItems,
       canTurnIntoProject,
       gt,
       m,
@@ -1683,7 +1675,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       if (nativeEvent.event === "move-down") handleMoveDown();
       if (nativeEvent.event === "archive") handleArchive();
       if (nativeEvent.event === "rename") handleRename();
-      if (handleBuildMenu(nativeEvent.event)) return;
       if (nativeEvent.event === "regenerate-title") handleRegenerateTitle();
       if (nativeEvent.event === "turn-into-project") void turnThreadIntoProject(thread);
       if (nativeEvent.event === "mark-unread") {
@@ -1753,7 +1744,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       thread,
       navigation,
       handleArchive,
-      handleBuildMenu,
       handleDelete,
       handleRegenerateTitle,
       handleRename,
@@ -2004,7 +1994,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         ) : (
           cardContent
         )}
-        {shelvedRow && snoozeWakeLabelText ? (
+        {snoozedRow && snoozeWakeLabelText ? (
           <Text className={cn("text-xs", rowItemContent.tone.text)}>{snoozeWakeLabelText}</Text>
         ) : null}
       </View>
@@ -2230,19 +2220,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
                 {providerNameLabel}
               </Text>
             ) : null}
-            {props.parkedSubtitle !== undefined ? (
-              <Text
-                className={cn(
-                  "text-xs",
-                  selected
-                    ? selectedThreadRowColors.mutedForegroundClassName
-                    : rowAppearance.tertiaryForegroundClassName,
-                )}
-                numberOfLines={1}
-              >
-                {props.parkedSubtitle}
-              </Text>
-            ) : null}
             {props.searchMatch ? (
               <ThreadSearchMatchExcerpt
                 sidebar={sidebarPane}
@@ -2282,7 +2259,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
             ) : (
               statusNode
             )
-          ) : !pendingSync && shelvedRow && snoozeWakeLabelText !== undefined ? (
+          ) : !pendingSync && snoozedRow && snoozeWakeLabelText !== undefined ? (
             <View className="flex-row items-center gap-1">
               <SymbolView
                 name="alarm"

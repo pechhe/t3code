@@ -2,6 +2,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { T, useGT, plural, part } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
 import { ProjectFavicon } from "../../components/ProjectFavicon";
 import * as Dialog from "../../components/ui/Dialog";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
@@ -16,7 +17,7 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useNavigation } from "@react-navigation/native";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Platform, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -302,11 +303,7 @@ function ProjectOverviewContent(props: {
   };
 
   const saveName = () => {
-    if (!canSave) {
-      // An empty or unchanged name goes back to the saved one.
-      if (!isSaving) setDraftName(null);
-      return;
-    }
+    if (!canSave) return;
     setIsSaving(true);
     void (async () => {
       const results = await Promise.all(
@@ -321,11 +318,6 @@ function ProjectOverviewContent(props: {
       if (results.every((result) => result._tag !== "Failure")) setDraftName(null);
     })();
   };
-
-  // Save on exit too: Android Back hides the keyboard without ending editing.
-  const saveNameOnLeave = useEffectEvent(saveName);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves an unsent project name when the screen unmounts
-  useEffect(() => () => saveNameOnLeave(), []);
 
   return (
     <>
@@ -359,15 +351,25 @@ function ProjectOverviewContent(props: {
           <Text className="text-sm font-t3-medium text-foreground-muted">
             <T>Name</T>
           </Text>
-          <AppTextInput
-            accessibilityLabel={gt`Project name`}
-            className="min-h-11 min-w-0 rounded-xl border-continuous bg-card px-3 text-base text-foreground"
-            value={draftName ?? displayName}
-            onChangeText={setDraftName}
-            onEndEditing={saveName}
-            returnKeyType="done"
-            editable={!isSaving}
-          />
+          <View className="flex-row items-center gap-3">
+            <AppTextInput
+              accessibilityLabel={gt`Project name`}
+              className="min-h-11 min-w-0 flex-1 rounded-xl border-continuous bg-card px-3 text-base text-foreground"
+              value={draftName ?? displayName}
+              onChangeText={setDraftName}
+              onSubmitEditing={saveName}
+              returnKeyType="done"
+              editable={!isSaving}
+            />
+            {canSave ? (
+              <Button
+                label={gt`Save`}
+                accessibilityHint={gt`Save project name`}
+                tone="secondary"
+                onPress={saveName}
+              />
+            ) : null}
+          </View>
         </View>
       </SettingsSection>
 

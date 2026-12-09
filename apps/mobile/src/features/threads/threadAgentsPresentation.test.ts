@@ -29,20 +29,6 @@ describe("resolveSubagentRowPresentation", () => {
     expect(row.tone).toBe("completed");
     expect(row.statusLabel).toBe("Completed");
   });
-
-  it("reads a task its parent's Stop interrupted as paused, not working", () => {
-    const paused = resolveSubagentRowPresentation({
-      ...base,
-      status: "interrupted",
-      pausedByParentStop: true,
-    });
-    const plain = resolveSubagentRowPresentation({ ...base, status: "interrupted" });
-
-    expect(paused.statusLabel).toBe("Paused");
-    expect(paused.live).toBe(false);
-    expect(paused.tone).toBe("stopped");
-    expect(plain.statusLabel).toBe("Interrupted");
-  });
 });
 
 type WorkflowAgent = OrchestrationV2SubagentWorkflow["agents"][number];

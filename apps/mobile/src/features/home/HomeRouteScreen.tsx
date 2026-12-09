@@ -161,14 +161,14 @@ export function HomeRouteScreen() {
         sortHomeProjectScopes({
           scopes: projectScopes,
           threads,
-          pendingTasks,
+          pendingTasks: [],
           projectSortOrder: "updated_at",
         }),
       ).map((scope) => ({
         key: scope.key,
         label: scope.title,
       })),
-    [projectScopes, pendingTasks, threads],
+    [projectScopes, threads],
   );
   const selectedProjectKey =
     resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;

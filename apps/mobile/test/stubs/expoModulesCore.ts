@@ -1,7 +1,4 @@
 /** Node stand-in for expo-modules-core: no native registry exists in a test process. */
-export class SharedObject {}
-export class SharedRef {}
-export class NativeModule {}
 export class EventEmitter {
   addListener(): { remove(): void } {
     return { remove: () => undefined };
@@ -9,6 +6,11 @@ export class EventEmitter {
   removeAllListeners(): void {}
   emit(): void {}
 }
+export class SharedObject extends EventEmitter {
+  release(): void {}
+}
+export class SharedRef extends SharedObject {}
+export class NativeModule extends EventEmitter {}
 export const requireNativeModule = (): unknown => ({});
 export const requireOptionalNativeModule = (): unknown => null;
 export const requireNativeView = (): unknown => () => null;
