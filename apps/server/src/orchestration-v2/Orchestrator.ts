@@ -20,7 +20,6 @@ import {
   withoutPausedMark,
 } from "./DelegatedTaskControl.ts";
 import * as CustodyPeer from "../workspace/custodyPeerProtocol.ts";
-import { makeWorkFocus } from "./ActiveWorkRadar.ts";
 import * as RunCustody from "./RunWorkspaceCustody.ts";
 import { isDelegatedTaskThread } from "@t3tools/contracts";
 import type {
@@ -6751,7 +6750,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 now,
               ),
               archivedAt: now,
-              workFocus: null,
               titleRegeneration: null,
               guestShare: null,
               pullRequests: thread.pullRequests?.map((link) =>
@@ -6773,7 +6771,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 now,
               ),
               settledOverride: "settled",
-              workFocus: null,
               settledAt: alreadySettled ? thread.settledAt : (command.settledAt ?? now),
               // Settled threads refuse recovery, so an armed resume would stay hidden until un-settled.
               limitRecovery: thread.limitRecovery
@@ -6997,9 +6994,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...(command.workspaceReplaced === undefined
                 ? {}
                 : { workspaceReplacedAt: now, workspaceReplacement: command.workspaceReplaced }),
-              ...(command.workFocus === undefined
-                ? {}
-                : { workFocus: makeWorkFocus(command.workFocus, now) }),
               ...(command.linkedPullRequest === undefined
                 ? {}
                 : {

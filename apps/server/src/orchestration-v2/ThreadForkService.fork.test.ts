@@ -143,7 +143,6 @@ it.effect(
       const linkOrigin = { sessionId: "mcp-session:fork-source", label: "Linked laptop" };
       const sourceThread: OrchestrationV2AppThread = {
         ...makeSourceThread(),
-        workFocus: { note: "Editing the source", updatedAt: snoozedAt },
         lastSnoozeWakeAt: snoozedAt,
         pinnedAt: snoozedAt,
         pinOrderKey: "a0",
@@ -171,7 +170,6 @@ it.effect(
         thread: sourceThread,
       });
 
-      assert.notProperty(result.targetThread, "workFocus");
       assert.isNull(result.targetThread.snoozedUntil);
       assert.isNull(result.targetThread.snoozedAt);
       assert.isNull(result.targetThread.lastSnoozeWakeAt);

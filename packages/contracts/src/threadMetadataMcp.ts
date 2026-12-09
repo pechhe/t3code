@@ -74,7 +74,6 @@ export const ThreadMetadataMcpAction = Schema.Literals([
   "link_work_item",
   "unlink_work_item",
   "arc_run",
-  "set_focus",
   "set_stance",
 ]).annotate({
   description: "Metadata mutation. Each action takes only its own fields.",
@@ -119,15 +118,12 @@ export const ThreadMetadataMcpUpdateInput = Schema.Struct({
     description:
       "Required only for arc_run, on your own thread. start names one of: arc (Forge Arc number, optional ref/specs/plan/current), spec (single Forge Spec number, optional ref), or label (open-ended task goal). checkpoint names phase and note (plus plan/current on Arc runs). decision logs one consequential assumption/decision ({decision,alternative,why,howToReverse,source?}) on any active run or top-level thread. pause holds the run; end finishes it and returns decisionLog.",
   }),
-  focus: Schema.optional(Schema.NullOr(Schema.String)),
   stance: Schema.optional(Schema.Literal("orchestrate")).annotate({
     description: "Required only for set_stance to switch this thread from Auto to Orchestrate.",
   }),
   clientRequestId: Schema.optional(ThreadMetadataClientRequestId),
 }).check(
   Schema.makeFilter((input) => {
-    if (input.action !== "set_focus" && input.focus !== undefined)
-      return `${input.action} does not accept focus.`;
     if (input.action === "set_stance") {
       return input.stance !== undefined &&
         input.title === undefined &&
@@ -185,7 +181,6 @@ export const ThreadMetadataMcpUpdateInput = Schema.Struct({
       case "regenerate_title":
       case "unlink_pull_request":
       case "unlink_work_item":
-      case "set_focus":
         return input.title === undefined && input.pullRequest === undefined
           ? true
           : `${input.action} does not accept title or pullRequest.`;

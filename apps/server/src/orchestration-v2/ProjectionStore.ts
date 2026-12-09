@@ -2511,7 +2511,6 @@ export function threadShellFromProjection(
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
     workItem: projection.thread.workItem ?? null,
-    workFocus: projection.thread.workFocus ?? null,
     compactAt: projection.thread.compactAt ?? null,
     deletedAt: projection.thread.deletedAt,
   };
@@ -2912,7 +2911,6 @@ function shellFromState(input: {
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
     workItem: input.state.thread.workItem ?? null,
-    workFocus: input.state.thread.workFocus ?? null,
     compactAt: input.state.thread.compactAt ?? null,
     deletedAt: input.state.thread.deletedAt,
   };

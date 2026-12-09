@@ -113,8 +113,6 @@ import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
-import { FleetToolkit } from "./toolkits/fleet/tools.ts";
-import * as FleetHandlers from "./toolkits/fleet/handlers.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { WorkspaceToolkit } from "./toolkits/workspace/tools.ts";
 import * as WorkspaceHandlers from "./toolkits/workspace/handlers.ts";
@@ -2059,9 +2057,6 @@ export const layerSessionToolkits = (families: ReadonlySet<ToolFamily>) =>
     families.has("workspace") ? layerAttachmentToolkit : Layer.empty,
     families.has("workspace") ? layerEnvironmentToolkit : Layer.empty,
     families.has("workspace")
-      ? toolkitRegistration(FleetToolkit, FleetHandlers.layer)
-      : Layer.empty,
-    families.has("workspace")
       ? toolkitRegistration(TerminalToolkit, TerminalHandlers.layer)
       : Layer.empty,
     families.has("workspace")
@@ -2383,7 +2378,6 @@ export const layerTools = Layer.mergeAll(
   layerProjectRegistration,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,
-  toolkitRegistration(FleetToolkit, FleetHandlers.layer),
   layerThemeToolkit,
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,

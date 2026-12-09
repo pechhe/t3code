@@ -621,18 +621,14 @@ describe("OrchestratorMcpService", () => {
     }).pipe(Effect.provide(Layer.mergeAll(Layer.mock(RemoteDelegation.RemoteDelegation)({})))),
   );
 
-  it.effect("lists only visible work focus and preserves the standing the server sent", () =>
+  it.effect("preserves the standing the server sent", () =>
     Effect.gen(function* () {
       const environmentId = EnvironmentId.make("environment:mcp-standing");
       const states = ["working", "waiting", "stalled", "needs_you", "finished"] as const;
-      const now = yield* DateTime.now;
-      const old = DateTime.subtract(now, { hours: 7 });
       const shells = states.map((state) => ({
         ...liveThreadShell(ThreadId.make(`thread:mcp-standing-${state}`), { activeRunId: null }),
         status: "completed" as const,
         standing: { state },
-        updatedAt: state === "working" ? now : old,
-        workFocus: { note: `Focus for ${state}`, updatedAt: state === "working" ? now : old },
       }));
       const byId = new Map(shells.map((shell) => [shell.id, shell]));
       const layerDependencies = Layer.mergeAll(
@@ -685,12 +681,6 @@ describe("OrchestratorMcpService", () => {
       yield* Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         const listed = yield* service.listThreads(caller, { allProjects: true });
-        assert.deepEqual(
-          listed.threads
-            .filter((thread) => thread.workFocus != null)
-            .map((thread) => thread.workFocus),
-          [{ note: "Focus for working", updatedAt: DateTime.formatIso(now) }],
-        );
         for (const shell of shells) {
           const read = yield* service.readThread(caller, { threadId: shell.id } as never);
           const waited = yield* service.waitForThread(caller, { threadId: shell.id });

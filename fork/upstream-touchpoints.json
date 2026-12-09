@@ -4,7 +4,7 @@
   "files": [
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
-      "maxChangedLines": 6053,
+      "maxChangedLines": 6047,
       "reason": "Core upstream orchestration engine; keep new fork handlers in fork-owned modules with thin dispatch hooks."
     },
     {
@@ -14,17 +14,17 @@
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
-      "maxChangedLines": 1489,
+      "maxChangedLines": 1473,
       "reason": "Core upstream MCP server surface; route fork tools to fork-owned toolkit modules."
     },
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
-      "maxChangedLines": 1305,
+      "maxChangedLines": 1301,
       "reason": "Core upstream SQLite projection store; keep derived fork logic in fork-owned helpers."
     },
     {
       "path": "packages/contracts/src/orchestrationV2.ts",
-      "maxChangedLines": 956,
+      "maxChangedLines": 938,
       "reason": "Shared upstream wire schema; add only additive optional fields or fork-owned sub-modules."
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
-      "maxChangedLines": 1394,
+      "maxChangedLines": 1361,
       "reason": "Upstream turn-start pipeline; keep fork turn options in fork-owned helpers with a thin hook here."
     },
     {
@@ -49,7 +49,7 @@
     },
     {
       "path": "apps/server/src/mcp/McpHttpServer.ts",
-      "maxChangedLines": 1091,
+      "maxChangedLines": 1085,
       "reason": "Upstream MCP HTTP transport; register fork tools and routes from fork-owned modules."
     },
     {

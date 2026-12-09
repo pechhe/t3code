@@ -84,13 +84,6 @@ function metadataCommand(input: {
   { readonly type: "thread.metadata.update" | "thread.stance.set" }
 > {
   switch (input.update.action) {
-    case "set_focus":
-      return {
-        type: "thread.metadata.update",
-        commandId: input.commandId,
-        threadId: input.threadId,
-        workFocus: input.update.focus?.trim() || null,
-      };
     case "set_stance":
       return {
         type: "thread.stance.set",

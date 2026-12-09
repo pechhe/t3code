@@ -55,7 +55,6 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as DeviceService from "../device/DeviceService.ts";
-import * as FleetSummaryService from "../fleet/FleetSummaryService.ts";
 import * as UnattendedReactor from "../orchestration-v2/UnattendedReactor.ts";
 import * as PeerEnvironments from "../peers/PeerEnvironments.ts";
 import * as PreviewManager from "../preview/Manager.ts";
@@ -146,7 +145,6 @@ const serviceMocks = Layer.mergeAll(
   // Never queried: the registry only describes tools.
   Layer.succeed(SqlClient.SqlClient, {} as never),
   Layer.mock(DeviceService.DeviceService)({}),
-  Layer.mock(FleetSummaryService.FleetSummaryService)({}),
   Layer.mock(UnattendedReactor.UnattendedReactor)({}),
   Layer.mock(PeerEnvironments.PeerEnvironments)({}),
   Layer.mock(PreviewManager.PreviewManager)({}),

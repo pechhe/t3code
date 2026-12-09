@@ -141,7 +141,7 @@ export const toolFamily = (name: string): ToolFamily => {
   if (name.startsWith("t3_attachment_") || name === "t3_thread_send_attachments")
     return "workspace";
   if (name === "t3_video_frames") return "workspace";
-  if (name.startsWith("t3_environment_") || name === "t3_fleet_summary") return "workspace";
+  if (name.startsWith("t3_environment_")) return "workspace";
   if (name === "t3_terminal_read") return "workspace";
   if (name.startsWith("t3_thread_") && !CORE_THREAD_TOOLS.has(name)) return "workspace";
   if (name === "agent_session_attach") return "report";
@@ -184,7 +184,6 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "t3_champions_record_learning",
   "t3_environment_links",
   "t3_environment_read",
-  "t3_fleet_summary",
   "t3_project_list",
   "t3_project_read",
   "t3_forge_read",

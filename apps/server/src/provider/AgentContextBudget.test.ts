@@ -1,6 +1,5 @@
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
 import { ChampionService } from "../champions/ChampionService.ts";
-import * as ContextFleetSummaryService from "../fleet/FleetSummaryService.ts";
 import * as ContextPeerEnvironments from "../peers/PeerEnvironments.ts";
 import * as ContextSqlClient from "../persistence/Sqlite.ts";
 import * as ContextTerminalManager from "../terminal/Manager.ts";
@@ -179,7 +178,6 @@ const layerForkAdvertisedTools = layerAdvertisedTools.pipe(
   ),
   Layer.provideMerge(
     Layer.mergeAll(
-      Layer.mock(ContextFleetSummaryService.FleetSummaryService)({}),
       Layer.mock(ContextPeerEnvironments.PeerEnvironments)({}),
       ContextSqlClient.layerMemory,
       Layer.mock(ContextTerminalManager.TerminalManager)({}),

@@ -136,9 +136,6 @@ import * as WorkspaceCustodyJournal from "./persistence/WorkspaceCustody.ts";
 import * as Schedule from "effect/Schedule";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
-import * as FleetSummaryService from "./fleet/FleetSummaryService.ts";
-import * as FleetProjection from "./fleet/FleetProjection.ts";
-import * as FleetPeers from "./peers/FleetPeers.ts";
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as RemoteThreadWatches from "./peer/RemoteThreadWatches.ts";
@@ -1138,13 +1135,6 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
   ),
   McpHttpServer.layer.pipe(
-    Layer.provide(
-      FleetSummaryService.layer.pipe(
-        Layer.provide(FleetProjection.layer),
-        Layer.provide(FleetPeers.layer),
-        Layer.provide(ProjectionStoreV2.layer),
-      ),
-    ),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),

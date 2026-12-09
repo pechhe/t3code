@@ -172,7 +172,7 @@
     "apps/server/src/project/ProjectService.test.ts": 51,
     "apps/server/src/project/ProjectSetupScriptRunner.test.ts": 14,
     "apps/server/src/project/RepositoryIdentityResolver.test.ts": 16,
-    "apps/server/src/provider/AgentContextBudget.test.ts": 49,
+    "apps/server/src/provider/AgentContextBudget.test.ts": 47,
     "apps/server/src/provider/AntigravityAuth.test.ts": 2,
     "apps/server/src/provider/AntigravityProvider.test.ts": 10,
     "apps/server/src/provider/CodexChatGptAuth.test.ts": 30,

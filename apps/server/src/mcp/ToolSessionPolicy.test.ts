@@ -31,7 +31,6 @@ import { DeviceToolkit } from "./toolkits/device/tools.ts";
 import { HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
-import { FleetToolkit } from "./toolkits/fleet/tools.ts";
 import { TerminalToolkit } from "./toolkits/terminal/tools.ts";
 import { ForgeToolkit } from "./toolkits/forge/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
@@ -55,7 +54,6 @@ const tools = [
   ...Object.values(HtmlRenderToolkit.tools),
   ...Object.values(AttachmentToolkit.tools),
   ...Object.values(EnvironmentToolkit.tools),
-  ...Object.values(FleetToolkit.tools),
   ...Object.values(TerminalToolkit.tools),
   ...Object.values(ProjectToolkit.tools),
   ...Object.values(ForgeToolkit.tools),

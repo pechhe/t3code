@@ -631,18 +631,6 @@ export type OrchestrationV2ReplacedWorkspaceOutcome = Exclude<
   "unavailable"
 >;
 
-export const OrchestrationV2ThreadWorkFocus = Schema.Struct({
-  note: TrimmedNonEmptyString.check(
-    Schema.isMaxLength(140),
-    Schema.isPattern(/^[^\r\n\u2028\u2029]+$/u),
-  ),
-  updatedAt: Schema.DateTimeUtc,
-});
-const OrchestrationV2ThreadWorkFocusJson = OrchestrationV2ThreadWorkFocus.mapFields((fields) => ({
-  ...fields,
-  updatedAt: Schema.DateTimeUtcFromString,
-}));
-
 /** A one-shot watch. Only a thread target may name another environment; the rest are local to the watcher's. */
 export const OrchestrationV2WatchTarget = Schema.Union([
   Schema.Struct({
@@ -1041,7 +1029,6 @@ export const OrchestrationV2AppThread = Schema.Struct({
    * when its checkout could not be attached to the item or none could be allocated.
    */
   workspaceIssue: Schema.optional(Schema.NullOr(PositiveInt)),
-  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocus)),
   /** This thread's compact-at point, in context tokens; absent or null follows the provider's setting. */
   compactAt: Schema.optional(Schema.NullOr(PositiveInt)),
   // Fractional-index slot in the user-arranged pinned order. Optional so
@@ -3300,7 +3287,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   pinnedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   workItem: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkItem)),
-  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocus)),
   compactAt: Schema.optional(Schema.NullOr(PositiveInt)),
   /** Slot in the user-arranged pinned order; omitted by pre-reorder servers. */
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -3421,7 +3407,6 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   standing: OrchestrationV2ThreadShell.fields.standing,
   pendingReleaseApprovals: OrchestrationV2ThreadShell.fields.pendingReleaseApprovals,
   workItem: OrchestrationV2ThreadShell.fields.workItem,
-  workFocus: OrchestrationV2ThreadShell.fields.workFocus,
   compactAt: OrchestrationV2ThreadShell.fields.compactAt,
   readOnCompletionRunId: OrchestrationV2ThreadShell.fields.readOnCompletionRunId,
   deletedAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.deletedAt),
@@ -3669,7 +3654,6 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
       })),
     ),
   ),
-  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocusJson)),
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
 export type OrchestrationV2AppThreadJson = typeof OrchestrationV2AppThreadJson.Type;
@@ -4151,7 +4135,6 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
       })),
     ),
   ),
-  workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocusJson)),
   deletedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 }));
 export type OrchestrationV2ThreadShellJson = typeof OrchestrationV2ThreadShellJson.Type;
@@ -4568,7 +4551,6 @@ export const OrchestrationV2Command = Schema.Union([
     workspaceReplaced: Schema.optional(OrchestrationV2WorkspaceReplacement),
     /** The Forge item the new worktreePath belongs to; a new worktreePath without one clears it. */
     workspaceIssue: Schema.optional(PositiveInt),
-    workFocus: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),

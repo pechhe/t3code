@@ -499,9 +499,6 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   itemCount: NonNegativeInt,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,
-  workFocus: Schema.optional(
-    Schema.NullOr(Schema.Struct({ note: Schema.String, updatedAt: IsoDateTime })),
-  ),
 });
 export type OrchestratorMcpThreadListItem = typeof OrchestratorMcpThreadListItem.Type;
 

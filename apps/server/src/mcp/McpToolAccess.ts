@@ -906,7 +906,6 @@ export class HandlersLayer<Tools extends Record<string, Tool.Any>, EX = never, R
  * running, so a tool added later is closed to peers until listed here.
  */
 const PEER_THREAD_TOOLS: ReadonlySet<string> = new Set([
-  "t3_fleet_summary",
   "t3_thread_list",
   "t3_thread_search",
   "t3_thread_read",

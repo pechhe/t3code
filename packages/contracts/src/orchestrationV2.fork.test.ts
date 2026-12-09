@@ -4,9 +4,17 @@ import * as Schema from "effect/Schema";
 import {
   isProviderOverloadedFailureCode,
   OrchestrationV2AppThreadJson,
+  OrchestrationV2Command,
+  OrchestrationV2ThreadProjectionJson,
+  OrchestrationV2ThreadShellJson,
 } from "./orchestrationV2.ts";
 
 const decodeStoredThread = Schema.decodeSync(Schema.fromJsonString(OrchestrationV2AppThreadJson));
+const decodeStoredShell = Schema.decodeSync(Schema.fromJsonString(OrchestrationV2ThreadShellJson));
+const decodeStoredProjection = Schema.decodeSync(
+  Schema.fromJsonString(OrchestrationV2ThreadProjectionJson),
+);
+const decodeCommand = Schema.decodeUnknownSync(OrchestrationV2Command);
 
 describe("isProviderOverloadedFailureCode", () => {
   it("recognises each provider's overload code and nothing else", () => {
@@ -59,5 +67,86 @@ describe("OrchestrationV2AppThreadJson", () => {
     expect(thread.projectId).toBe("project-app");
     expect(thread).not.toHaveProperty("projectMove");
     expect(thread).not.toHaveProperty("projectSuggestion");
+  });
+
+  it("decodes stored thread shells, projection snapshots, and metadata updates with legacy workFocus, dropping workFocus", () => {
+    const createdAt = "2026-10-21T00:00:00.000Z";
+    const workFocus = { note: "Editing parser", updatedAt: createdAt };
+    const baseThread = {
+      id: "thread-focused",
+      projectId: "project-app",
+      title: "Focused chat",
+      providerInstanceId: "codex",
+      modelSelection: { instanceId: "codex", model: "gpt-5.4" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      createdBy: "user",
+      creationSource: "web",
+      branch: null,
+      worktreePath: null,
+      activeProviderThreadId: null,
+      lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread-focused" },
+      forkedFrom: null,
+      createdAt,
+      updatedAt: createdAt,
+      archivedAt: null,
+      deletedAt: null,
+      workFocus,
+    };
+
+    const shell = decodeStoredShell(
+      JSON.stringify({
+        ...baseThread,
+        latestRunId: null,
+        activeRunId: null,
+        status: "idle",
+        pendingRuntimeRequest: null,
+        latestVisibleMessage: null,
+        latestUserMessageAt: null,
+        hasActionableProposedPlan: false,
+        itemCount: 0,
+        visibleItemCount: 0,
+        settledOverride: null,
+        settledAt: null,
+      }),
+    );
+    expect(shell.id).toBe("thread-focused");
+    expect(shell).not.toHaveProperty("workFocus");
+
+    const projection = decodeStoredProjection(
+      JSON.stringify({
+        thread: baseThread,
+        runs: [],
+        attempts: [],
+        nodes: [],
+        subagents: [],
+        providerSessions: [],
+        providerThreads: [],
+        providerTurns: [],
+        runtimeRequests: [],
+        messages: [],
+        plans: [],
+        turnItems: [],
+        checkpointScopes: [],
+        checkpoints: [],
+        contextHandoffs: [],
+        contextTransfers: [],
+        visibleTurnItems: [],
+        snapshotSequence: 1,
+        updatedAt: createdAt,
+      }),
+    );
+    expect(projection.thread.id).toBe("thread-focused");
+    expect(projection.thread).not.toHaveProperty("workFocus");
+
+    const command = decodeCommand({
+      type: "thread.metadata.update",
+      commandId: "cmd-focus-1",
+      threadId: "thread-focused",
+      title: "Focused chat",
+      workFocus: "Editing parser",
+    });
+    expect(command.type).toBe("thread.metadata.update");
+    expect(command).not.toHaveProperty("workFocus");
   });
 });
