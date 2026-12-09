@@ -1,6 +1,6 @@
 /**
  * The fork's delegation behaviour for `ThreadManagementService`, kept out of upstream's file:
- * resuming tasks a Stop paused, external work ownership, and waiting on delegated work.
+ * resuming tasks a Stop paused and external work ownership.
  */
 import * as Effect from "effect/Effect";
 
@@ -9,11 +9,9 @@ import {
   MessageId,
   type AgentTaskBinding,
   type OrchestrationV2ServerCommand,
-  type OrchestrationV2Run,
   type OrchestrationV2Subagent,
   type ThreadId,
 } from "@t3tools/contracts";
-import { delegatedTaskProgress } from "@t3tools/provider-core/server/subagentProjection";
 
 import { PAUSED_TASK_RESUME_MESSAGE_PREFIX } from "./serverContinuation.ts";
 
@@ -102,26 +100,4 @@ export const ensureExternalWorkOwner = Effect.fnUntraced(function* <E, E2>(input
       commandType: command.type,
       cause: "Submit a new external work attempt instead of messaging its backing thread.",
     });
-});
-
-/** The thread's published result once its delegated work has settled, or undefined while it waits. */
-export const delegatedWorkResult = Effect.fnUntraced(function* <E, E2>(input: {
-  readonly loadRecords: Effect.Effect<Parameters<typeof delegatedTaskProgress>[0], E>;
-  readonly resultPending: Effect.Effect<boolean, E2>;
-  readonly isTerminalRunStatus: (status: OrchestrationV2Run["status"]) => boolean;
-  readonly latestRun: (projection: {
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
-  }) => OrchestrationV2Run | undefined;
-}) {
-  const records = yield* input.loadRecords;
-  const progress = delegatedTaskProgress(records);
-  // A thread rolled back past all its work, with nothing left running, has no answer to wait for.
-  if (
-    progress.resultRun === undefined &&
-    records.runs.every((run) => input.isTerminalRunStatus(run.status))
-  ) {
-    return input.latestRun(records);
-  }
-  if (progress.state !== "result_available") return undefined;
-  return (yield* input.resultPending) ? undefined : progress.resultRun;
 });

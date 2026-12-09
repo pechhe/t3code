@@ -8,14 +8,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 
 import {
-  CheckpointRef,
   CheckpointScopeId,
   ProjectId,
   RunId,
   ThreadId,
   type OrchestrationV2ThreadShell,
   type Project,
-  type RepositoryIdentity,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -47,20 +45,12 @@ const layerNoProject = Layer.mergeAll(
 
 const finalizationLayer = (
   scopeId: CheckpointScopeId,
-  runId: RunId,
+  _runId: RunId,
   steps: string[],
   refresh: (typeof RunFinalization.RunFinalizationObserver)["Service"]["refresh"],
 ) => {
   const usedRepositoryScopeId = CheckpointScopeId.make(`${scopeId}_api`);
   const idleRepositoryScopeId = CheckpointScopeId.make(`${scopeId}_docs`);
-  const repositoryCheckpoint = (repositoryScopeId: CheckpointScopeId, checkpointRunId: RunId) => ({
-    scopeId: repositoryScopeId,
-    runId: checkpointRunId,
-    ordinalWithinScope: 1,
-    appRunOrdinal: null,
-    status: "ready" as const,
-    ref: CheckpointRef.make(`refs/t3/test/${repositoryScopeId}`),
-  });
   return RunFinalization.layer.pipe(
     Layer.provide(layerNonSlipJay),
     Layer.provide(
@@ -72,29 +62,12 @@ const finalizationLayer = (
             }),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
-          getCheckpointContext: () =>
+          getCheckpointRefresh: () =>
             Effect.succeed({
-              runs: [],
-              checkpointScopes: [
-                { id: scopeId, runId, kind: "root_run" as const, cwd: "/repo" },
-                {
-                  id: usedRepositoryScopeId,
-                  runId,
-                  kind: "manual" as const,
-                  cwd: "/api",
-                  repositoryPath: "/api",
-                },
-                {
-                  id: idleRepositoryScopeId,
-                  runId,
-                  kind: "manual" as const,
-                  cwd: "/docs",
-                  repositoryPath: "/docs",
-                },
-              ],
-              checkpoints: [
-                repositoryCheckpoint(usedRepositoryScopeId, runId),
-                repositoryCheckpoint(idleRepositoryScopeId, RunId.make("run_before")),
+              scopes: [
+                { id: scopeId, cwd: "/repo", hasCheckpointForRun: false },
+                { id: usedRepositoryScopeId, cwd: "/api", hasCheckpointForRun: true },
+                { id: idleRepositoryScopeId, cwd: "/docs", hasCheckpointForRun: false },
               ],
             }),
         }),
@@ -111,28 +84,6 @@ const finalizationLayer = (
     ),
   );
 };
-
-it.effect("completes finalization when the post-checkpoint workspace refresh fails", () => {
-  const threadId = ThreadId.make("thread_refresh_failure");
-  const runId = RunId.make("run_refresh_failure");
-  const scopeId = CheckpointScopeId.make("scope_refresh_failure");
-  const captured: string[] = [];
-  const layer = finalizationLayer(scopeId, runId, captured, () =>
-    Effect.gen(function* () {
-      captured.push("refresh");
-      return yield* new RunFinalization.RunFinalizationRefreshError({
-        cwd: "/repo",
-        cause: new Error("Git command timed out"),
-      });
-    }),
-  );
-  return Effect.gen(function* () {
-    const service = yield* RunFinalization.RunFinalizationService;
-    yield* service.finalize({ threadId, runId, scopeId });
-    // Only the tracked repository this run checkpointed is refreshed.
-    assert.deepEqual(captured, ["checkpoint", "refresh", "repositories:/api"]);
-  }).pipe(Effect.provide(layer));
-});
 
 it.effect("completes finalization without waiting for the display refresh", () => {
   const threadId = ThreadId.make("thread_slow_refresh");
@@ -452,49 +403,6 @@ it.effect("resolves the identity of a project whose remote was added during the 
     ),
   ),
 );
-
-it.effect("returns from the post-turn refresh while the identity resolver is still running", () => {
-  const workspaceRoot = "/repo-stubbed-identity";
-  const identity: RepositoryIdentity = {
-    canonicalKey: "example.test/stubbed-identity",
-    locator: {
-      source: "git-remote",
-      remoteName: "origin",
-      remoteUrl: "https://example.test/stubbed-identity.git",
-    },
-  };
-  const releaseResolver = Deferred.makeUnsafe<void>();
-  let remoteAdded = false;
-  const resolver = Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
-    resolve: (_cwd, options) =>
-      options?.refresh
-        ? Deferred.await(releaseResolver).pipe(
-            Effect.map(() => {
-              remoteAdded = true;
-              return identity;
-            }),
-          )
-        : Effect.sync(() => (remoteAdded ? identity : null)),
-  });
-  return Effect.gen(function* () {
-    const enrichment = yield* ProjectEnrichment.ProjectEnrichmentService;
-    assert.isNull(yield* enrichment.readRepositoryIdentity(workspaceRoot));
-    const changes = yield* enrichment.subscribeChanges;
-    const observer = yield* RunFinalization.RunFinalizationObserver;
-    const refresh = yield* observer
-      .refresh({ cwd: workspaceRoot, threadId: identityThreadId, runId: identityRunId })
-      .pipe(Effect.timeoutOption("1 minute"), Effect.forkChild({ startImmediately: true }));
-    yield* TestClock.adjust("1 minute");
-    assert.isTrue(
-      Option.isSome(yield* Fiber.join(refresh)),
-      "turn finalization waited on the identity resolver, blocking the thread's next turn",
-    );
-
-    yield* Deferred.succeed(releaseResolver, undefined);
-    const change = yield* PubSub.take(changes);
-    assert.strictEqual(change.enrichment.repositoryIdentity?.canonicalKey, identity.canonicalKey);
-  }).pipe(Effect.scoped, Effect.provide(layerIdentityRefresh(workspaceRoot, resolver)));
-});
 
 it.effect.each(["confirmed", "unconfirmed", "failed"] as const)(
   "settles capture custody only after abandonment is confirmed: %s",

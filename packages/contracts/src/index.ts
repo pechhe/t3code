@@ -1,4 +1,5 @@
 export * from "./baseSchemas.ts";
+export * from "./canonicalDigest.ts";
 export * from "./assistantCitations.ts";
 export * from "./composerContext.ts";
 export * from "./composerContextClipboard.ts";
@@ -32,6 +33,7 @@ export * from "./server.ts";
 export * from "./settings.ts";
 export * from "./claudeCompaction.ts";
 export * from "./managedPolicy.ts";
+export * from "./agentTools.ts";
 export * from "./git.ts";
 export * from "./vcs.ts";
 export * from "./sourceControl.ts";
@@ -110,3 +112,5 @@ export * from "./piVccHybrid.ts";
 export * from "./threadUsage.ts";
 export * from "./championLearnings.ts";
 export * from "./screenRecording.ts";
+
+export * from "./readAloud.ts";

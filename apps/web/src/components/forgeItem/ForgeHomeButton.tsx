@@ -19,7 +19,7 @@ import {
   MinusIcon,
   XIcon,
 } from "lucide-react";
-import { msg, Plural, T, useGT, useMessages, Var } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { type KeyboardEvent, type Ref, useImperativeHandle, useRef, useState } from "react";
 
 import { Badge } from "~/components/ui/badge";
@@ -179,11 +179,11 @@ function Mark({ met }: { met: boolean | null }) {
 }
 
 const verdictLabels = {
-  met: msg("met", { $context: "acceptance row verdict" }),
-  not_met: msg("not met", { $context: "acceptance row verdict" }),
-  missing: msg("not judged", { $context: "acceptance row verdict" }),
-  stale: msg("judged on an older body", { $context: "acceptance row verdict" }),
-} as const satisfies Record<ForgeHomeRow["verdict"], ReturnType<typeof msg>>;
+  met: msg({ context: "acceptance row verdict" })`met`,
+  not_met: msg({ context: "acceptance row verdict" })`not met`,
+  missing: msg({ context: "acceptance row verdict" })`not judged`,
+  stale: msg({ context: "acceptance row verdict" })`judged on an older body`,
+} satisfies Record<ForgeHomeRow["verdict"], string | Msg>;
 
 /** A Landed Spec's acceptance, as Weave's acceptance section shows it, with the composer. */
 function AcceptanceView({
@@ -202,7 +202,7 @@ function AcceptanceView({
   const met = need.rows.filter((row) => row.verdict === "met").length;
 
   const submit = async (note: string): Promise<string | null> => {
-    if (need.card === null) return gt("There is no judged review to decide on yet.");
+    if (need.card === null) return gt`There is no judged review to decide on yet.`;
     const result = await decide({
       environmentId,
       input: {
@@ -294,16 +294,13 @@ function AcceptanceView({
         <details className="group rounded-lg border px-3 py-2 text-xs">
           <summary className="flex cursor-pointer list-none items-center gap-2 text-muted-foreground [&::-webkit-details-marker]:hidden">
             <Mark met />
-            <Plural
-              n={need.resolvedFindings.length}
-              one={<T>1 review finding was fixed before landing</T>}
-              other={
-                <T>
-                  <Var>{need.resolvedFindings.length}</Var> review findings were fixed before
-                  landing
-                </T>
-              }
-            />
+            {gt`${plural(
+              { count: need.resolvedFindings.length },
+              {
+                one: part`1 review finding was fixed before landing`,
+                other: part`${{ count: need.resolvedFindings.length }} review findings were fixed before landing`,
+              },
+            )}`}
             <ChevronRightIcon className="ms-auto size-3.5 transition-transform group-open:rotate-90" />
           </summary>
           <ul className="m-0 mt-1.5 ms-6 flex list-disc flex-col gap-1 text-muted-foreground">
@@ -324,11 +321,11 @@ function AcceptanceView({
       ) : (
         <Composer
           ref={ref}
-          label={gt("Note for {title}", { title: need.spec.title })}
-          placeholder={gt("Accept, or write what to change and send it back to the lead…")}
-          hint={gt("A note goes to the lead's thread")}
-          emptyAction={gt("Accept", { $context: "button, accepts a Forge Spec" })}
-          textAction={gt("Send back to lead")}
+          label={gt`Note for ${{ title: need.spec.title }}`}
+          placeholder={gt`Accept, or write what to change and send it back to the lead…`}
+          hint={gt`A note goes to the lead's thread`}
+          emptyAction={gt({ context: "button, accepts a Forge Spec" })`Accept`}
+          textAction={gt`Send back to lead`}
           onSubmit={submit}
         />
       )}
@@ -550,8 +547,8 @@ function Inbox(props: {
   };
 
   const notices = [
-    props.unavailable ? gt("Weave could not be reached; this is Forge as last read.") : null,
-    home.capabilities.notes ? null : gt("Notes sent from Weave reach T3 once Weave is updated."),
+    props.unavailable ? gt`Weave could not be reached; this is Forge as last read.` : null,
+    home.capabilities.notes ? null : gt`Notes sent from Weave reach T3 once Weave is updated.`,
   ].filter((notice) => notice !== null);
 
   return (
@@ -562,7 +559,7 @@ function Inbox(props: {
       tabIndex={-1}
     >
       <nav
-        aria-label={gt("Inbox")}
+        aria-label={gt`Inbox`}
         className="flex w-[clamp(15rem,46%,32rem)] min-w-0 shrink-0 flex-col border-e bg-muted/32"
       >
         <header className="flex items-baseline justify-between px-3 pt-3 pb-1.5">
@@ -728,7 +725,7 @@ export function ForgeHomeButton(props: {
           <Button
             size="xs"
             variant="outline"
-            aria-label={count === 0 ? gt("Forge") : gt("Forge, {count} need you", { count })}
+            aria-label={count === 0 ? gt`Forge` : gt`Forge, ${{ count }} need you`}
           />
         }
       >
@@ -755,17 +752,13 @@ export function ForgeHomeButton(props: {
           <p className="m-0 w-80 p-3 text-xs text-muted-foreground">
             {state === null
               ? query.error === null
-                ? gt("Reading Forge from Weave…")
-                : gt("Couldn't read Forge from T3.")
+                ? gt`Reading Forge from Weave…`
+                : gt`Couldn't read Forge from T3.`
               : state.status === "not_connected"
-                ? gt(
-                    "T3 is not connected to Weave. Connect it in Settings → Weave → Connect to Weave.",
-                  )
+                ? gt`T3 is not connected to Weave. Connect it in Settings → Weave → Connect to Weave.`
                 : state.status === "invalid_token"
-                  ? gt(
-                      "Weave refused T3's delegation: it expired or was revoked. Reconnect it in Settings → Weave → Connect to Weave.",
-                    )
-                  : gt("Weave could not be reached, and Forge has not been read yet.")}
+                  ? gt`Weave refused T3's delegation: it expired or was revoked. Reconnect it in Settings → Weave → Connect to Weave.`
+                  : gt`Weave could not be reached, and Forge has not been read yet.`}
           </p>
         )}
       </PopoverPopup>

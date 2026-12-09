@@ -25,9 +25,9 @@ export const latestForgeHomeState = (
 
 /** Weave's Forge Inbox groups, in its order. Forge files each entry in one (`need.group`) and words it. */
 export const forgeInboxGroups = [
-  { key: "accept", label: msg("Accept", { $context: "Forge inbox group" }) },
-  { key: "answer", label: msg("Answer", { $context: "Forge inbox group" }) },
-  { key: "review", label: msg("Review", { $context: "Forge inbox group" }) },
+  { key: "accept", label: msg({ context: "Forge inbox group" })`Accept` },
+  { key: "answer", label: msg({ context: "Forge inbox group" })`Answer` },
+  { key: "review", label: msg({ context: "Forge inbox group" })`Review` },
 ] as const;
 export type ForgeInboxGroup = ForgeHomeInboxGroup;
 
@@ -92,9 +92,9 @@ export const buildArcReviewSummary = (
     outcome: need.review.outcome,
     outcomeLabel:
       need.review.outcome === "won"
-        ? resolve(msg("Won", { $context: "Arc review outcome" }))
+        ? resolve(msg({ context: "Arc review outcome" })`Won`)
         : need.review.outcome === "folded"
-          ? resolve(msg("Folded", { $context: "Arc review outcome" }))
+          ? resolve(msg({ context: "Arc review outcome" })`Folded`)
           : null,
     verdict: need.review.verdict,
     revision: need.review.revision,
@@ -113,13 +113,13 @@ export const buildOtherNeedActions = (
       return [{ label: resolve(msg("Open Arc in Weave")), act: null }];
     }
     return need.readyToClose
-      ? [{ label: resolve(msg("Close", { $context: "verb, closes an Arc" })), act: "close" }]
+      ? [{ label: resolve(msg({ context: "verb, closes an Arc" })`Close`), act: "close" }]
       : [
           {
-            label: resolve(msg("Continue", { $context: "verb, keeps an Arc open" })),
+            label: resolve(msg({ context: "verb, keeps an Arc open" })`Continue`),
             act: "continue",
           },
-          { label: resolve(msg("Close", { $context: "verb, closes an Arc" })), act: "close" },
+          { label: resolve(msg({ context: "verb, closes an Arc" })`Close`), act: "close" },
         ];
   }
   return need.kind === "decision_challenge"

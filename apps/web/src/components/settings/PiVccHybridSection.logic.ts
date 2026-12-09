@@ -11,13 +11,13 @@ const THINKING_SET: ReadonlySet<string> = new Set(PI_VCC_HYBRID_THINKING_LEVELS)
 
 export const PI_VCC_HYBRID_THINKING_OPTIONS = [
   { value: SESSION_EFFORT_VALUE, label: msg("Session effort") },
-  { value: "off", label: msg("Off", { $context: "reasoning level" }) },
-  { value: "minimal", label: msg("Minimal", { $context: "reasoning level" }) },
-  { value: "low", label: msg("Low", { $context: "reasoning level" }) },
-  { value: "medium", label: msg("Medium", { $context: "reasoning level" }) },
-  { value: "high", label: msg("High", { $context: "reasoning level" }) },
-  { value: "xhigh", label: msg("Extra High", { $context: "reasoning level" }) },
-  { value: "max", label: msg("Max", { $context: "reasoning level" }) },
+  { value: "off", label: msg({ context: "reasoning level" })`Off` },
+  { value: "minimal", label: msg({ context: "reasoning level" })`Minimal` },
+  { value: "low", label: msg({ context: "reasoning level" })`Low` },
+  { value: "medium", label: msg({ context: "reasoning level" })`Medium` },
+  { value: "high", label: msg({ context: "reasoning level" })`High` },
+  { value: "xhigh", label: msg({ context: "reasoning level" })`Extra High` },
+  { value: "max", label: msg({ context: "reasoning level" })`Max` },
 ] as const;
 
 export function thinkingToSelectValue(thinking: PiVccHybridThinking | null): string {

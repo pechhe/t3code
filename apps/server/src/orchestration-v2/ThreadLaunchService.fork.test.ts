@@ -41,6 +41,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -216,6 +217,7 @@ function makeHarness(options: HarnessOptions = {}) {
       isGitRepository: options.isGitRepository ?? (() => Effect.succeed(true)),
     }),
     Layer.succeed(ProjectService.ProjectService, {
+      topologyRevision: Effect.succeed(0),
       recordWeaveSync: () => Effect.die("unused"),
       recordWeaveUnregistered: () => Effect.die("unused"),
       create: () => Effect.die("unused"),
@@ -345,6 +347,7 @@ function makeHarness(options: HarnessOptions = {}) {
         layerLaunchThreads,
         layerReceipts,
         layerOrchestrator,
+        ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
         IdAllocator.layer,
         options.getLaunchSettings === undefined
           ? Layer.empty

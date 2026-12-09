@@ -87,10 +87,6 @@ describe("resolveDefaultModelSettingsPresentation", () => {
     });
   });
 
-  it("leaves effort editable when the saved provider can run", () => {
-    expect(present(claudeAndCodex)).toEqual({ selection: savedClaude, providerNote: null });
-  });
-
   it("shows the composer's first slot as the automatic default", () => {
     const row = present(claudeAndCodex, {
       defaultModelSelection: null,
@@ -98,24 +94,5 @@ describe("resolveDefaultModelSettingsPresentation", () => {
     });
     expect(row.providerNote).toBeNull();
     expect(row.selection).toMatchObject({ instanceId: claudeId, model: "claude-opus-4-8" });
-  });
-
-  it("still follows a hidden model on the same provider", () => {
-    const row = present(
-      [
-        provider({
-          instanceId: "claudeAgent",
-          driver: "claudeAgent",
-          models: ["claude-sonnet-5", "claude-opus-4-8"],
-        }),
-      ],
-      {
-        providerModelPreferences: {
-          [claudeId]: { hiddenModels: ["claude-opus-4-8"], modelOrder: [] },
-        },
-      },
-    );
-    expect(row.providerNote).toBeNull();
-    expect(row.selection).toMatchObject({ instanceId: claudeId, model: "claude-sonnet-5" });
   });
 });

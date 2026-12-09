@@ -26,6 +26,8 @@ export interface ProviderMaintenanceCapabilities {
   readonly lookupLatestVersion?: Effect.Effect<string | null>;
   /** Separates installer release channels that share an update command. */
   readonly latestVersionCacheKey?: string;
+  /** Fail closed when the live version lookup cannot verify what an unpinned updater would install. */
+  readonly requireVerifiedLatestVersion?: boolean;
   readonly compareVersions?: (current: string, latest: string) => number;
   /** Resolved executable path for advisories when no update command is proven. */
   readonly installPath?: string;
@@ -47,6 +49,16 @@ export interface ProviderMaintenanceCapabilities {
     never,
     HttpClient.HttpClient | ProviderLatestVersions.ProviderLatestVersions
   >;
+  /** Updates a runtime T3 Code installed itself, used when there is no `update` command. */
+  readonly managedUpdate?: ProviderMaintenanceManagedAction;
+}
+
+export interface ProviderMaintenanceManagedAction {
+  readonly lockKey: string;
+  /** Completes once the new runtime is installed. `onProgress` takes each step's status line. */
+  readonly run: (
+    onProgress: (message: string) => Effect.Effect<void>,
+  ) => Effect.Effect<void, Error>;
 }
 
 export interface ProviderMaintenanceCommandStep {

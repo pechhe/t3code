@@ -19,6 +19,7 @@ import * as InstructionOverlay from "../experiments/InstructionOverlay.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
+import * as McpSignInNotices from "../mcp/McpSignInNotices.ts";
 import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
@@ -31,7 +32,7 @@ import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.t
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
 import * as WorkspaceAttachments from "./WorkspaceAttachments.ts";
-import * as ScratchThreadPromotion from "../project/ScratchThreadPromotion.ts";
+import * as ThreadWorkspaceService from "../project/ThreadWorkspaceService.ts";
 import * as CheckpointCaptureService from "./CheckpointCaptureService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as CheckpointRollbackService from "./CheckpointRollbackService.ts";
@@ -96,7 +97,7 @@ export const layerEventInfrastructure = Layer.mergeAll(
 );
 
 const layerWorkspaceFoldersProvided = WorkspaceFolders.layer.pipe(
-  Layer.provide(Layer.merge(ProjectStore.layer, TaskFolderStore.layer)),
+  Layer.provide(Layer.mergeAll(ProjectStore.layer, TaskFolderStore.layer, GitVcsDriver.layer)),
 );
 
 const layerRuntimePolicyProvided = RuntimePolicy.layerFromProjectStore.pipe(
@@ -182,6 +183,7 @@ export const layerProviderSessionManagerProvided = ProviderSessionManager.layer.
       layerProviderEventIngestorProvided,
       ProjectionStore.layer,
       ProviderInstallationGate.layer,
+      ThreadCommandExecutor.layer,
       RunSetupStore.storeLayer,
     ),
   ),
@@ -241,7 +243,6 @@ const layerProviderTurnStartServiceProvided = ProviderTurnStartService.layer.pip
       layerRuntimePolicyProvided,
       VideoFrames.layerLive,
       TurnItemPositionStore.layer,
-      // The same instance as thread management's, which hands over send-time recreations.
       layerThreadWorktreeRestore,
     ),
   ),
@@ -329,6 +330,7 @@ const layerAgentSessionImporterProvided = AgentSessionImporter.layer.pipe(
       ProviderSessionRuntime.layer,
       ProviderAdapterRegistry.layerFromProviderInstanceRegistry,
       ThreadCommandExecutor.layer,
+      layerProjectionMaintenanceProvided,
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
@@ -363,6 +365,7 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
       layerThreadManagementProvided,
       layerCommandReceiptStoreProvided,
       layerEventSink,
+      ProjectionStore.layer,
       IdAllocator.layer,
       layerProviderSessionWarmupProvided,
     ).pipe(Layer.provideMerge(layerProjectService)),
@@ -428,7 +431,7 @@ const layerThreadProjectMoveProvided = ThreadProjectMoveService.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
-const layerScratchThreadPromotionProvided = ScratchThreadPromotion.layer.pipe(
+const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       layerManagedProjectFoldersProvided,
@@ -500,7 +503,16 @@ const layerMcpAppRequestsProvided = McpAppRequests.layer.pipe(
 // Runs read their instruction experiment overlay; production supplies the experiment-backed
 // overlay and every other composition runs without instruction experiments.
 const layerMcpSignInProvided = McpSignIn.layer.pipe(
-  Layer.provide(Layer.merge(layerThreadManagementProvided, layerProviderSessionManagerProvided)),
+  Layer.provide(
+    Layer.mergeAll(
+      layerThreadManagementProvided,
+      layerProviderSessionManagerProvided,
+      ProjectionStore.layer,
+      McpSignInNotices.layer.pipe(
+        Layer.provide(Layer.mergeAll(ProjectionStore.layer, layerEventSink, IdAllocator.layer)),
+      ),
+    ),
+  ),
 );
 
 const layerWithoutInstructionOverlay = Layer.mergeAll(
@@ -554,7 +566,7 @@ export const layerProduction = Layer.mergeAll(
   layerThreadProjectMoveProvided,
   RunSetupStore.storeLayer,
   layerWorkflowsProvided,
-  layerScratchThreadPromotionProvided,
+  layerThreadWorkspaceServiceProvided,
   layerSecretRequestsProvided,
   layerFeedbackStoreProvided,
   layerSavedSecrets,
@@ -593,6 +605,8 @@ export const layerProduction = Layer.mergeAll(
   layerProviderContinuationWorkerProvided,
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
+  // Terminal launch restores through it, so turn start still runs setup.
+  layerThreadWorktreeRestore,
   EffectOutbox.layerPruneWorker.pipe(Layer.provide(EffectOutbox.layer)),
 ).pipe(
   Layer.provide(ResourceCleanupService.layer.pipe(Layer.provide(layerScheduledTaskProvided))),

@@ -156,7 +156,10 @@ const turnInput = (
   modelSelection: ModelSelection = bigPickle,
   runtimeMode: "full-access" | "approval-required" = "full-access",
 ) => ({
-  appThread: { title: TITLE } as OrchestrationV2AppThread,
+  appThread: {
+    title: TITLE,
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+  } as OrchestrationV2AppThread,
   threadId,
   runId: RunId.make("run:opencode2-adapter"),
   runOrdinal: 1,
@@ -203,7 +206,8 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
         browserToolsAvailable: false,
       });
       yield* Effect.addFinalizer(() => mcpSessions.clear(threadId));
-      const t3 = "t3-code-thread_opencode2-adapter";
+      // `t3McpServerName(threadId)`: T3's server is named by a digest of the thread id.
+      const t3 = "t3-code-c26f2f1fb6fbbcc2";
       const weave = `${t3}-weave`;
       const runtime = yield* openCode2ReplayRuntime([
         ...opening,
@@ -216,6 +220,7 @@ it.layer(McpProviderSessions.layer)("OpenCode2 adapter", (it) => {
               { action: "t3-code-*", resource: "*", effect: "deny" },
               { action: `${t3}_*`, resource: "*", effect: "allow" },
               { action: `${weave}_*`, resource: "*", effect: "allow" },
+              { action: "t3u-*", resource: "*", effect: "deny" },
             ],
           }),
         ),

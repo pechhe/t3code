@@ -16,6 +16,7 @@ interface ProjectChipProps extends Omit<TintChipProps, "tint" | "icon" | "label"
   project: ProjectFaviconProject;
   /** The name to show, such as a logical project's display name. Defaults to the title. */
   label?: string | undefined;
+  fallbackProjects?: ReadonlyArray<ProjectFaviconProject> | undefined;
 }
 
 /**
@@ -23,13 +24,19 @@ interface ProjectChipProps extends Omit<TintChipProps, "tint" | "icon" | "label"
  * its own, else its icon colour. Used wherever a project labels something else (a thread
  * row, the header, a palette subtitle) and as the project choices on the new-thread screen.
  */
-export function ProjectChip({ project, label, ...props }: ProjectChipProps) {
+export function ProjectChip({ project, label, fallbackProjects, ...props }: ProjectChipProps) {
   const themeAccent = useProjectThemeAccent(project);
   return (
     <TintChip
       data-slot="project-chip"
       tint={themeAccent === null ? projectTintColor(project) : { color: themeAccent }}
-      icon={<ProjectFavicon project={project} className="size-3 shrink-0" />}
+      icon={
+        <ProjectFavicon
+          project={project}
+          {...(fallbackProjects ? { fallbackProjects } : {})}
+          className="size-3 shrink-0"
+        />
+      }
       label={label ?? project.title}
       {...props}
     />

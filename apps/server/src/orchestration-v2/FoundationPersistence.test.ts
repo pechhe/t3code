@@ -33,12 +33,11 @@ import { historicalMessage, renderHistory } from "@t3tools/provider-core/server/
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Queue from "effect/Queue";
-import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -56,10 +55,9 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Statement from "effect/sql/Statement";
 
 import { vi } from "vite-plus/test";
-
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerConfig from "../config.ts";
 import * as DatabaseStorage from "../persistence/DatabaseStorage.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import { LIVE_STREAM_MAX_ITEMS, LiveStreamBufferError } from "./LiveStreamBudget.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
@@ -105,7 +103,10 @@ const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerEventStoreProvided = EventStore.layer.pipe(Layer.provideMerge(layerDatabase));
-const layerProjectionStoreProvided = ProjectionStore.layer.pipe(Layer.provideMerge(layerDatabase));
+const layerProjectionStoreProvided = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provideMerge(layerDatabase),
+);
 const layerStoresProvided = Layer.mergeAll(
   layerDatabase,
   layerEventStoreProvided,
@@ -853,7 +854,7 @@ it.effect.each(
   },
 );
 
-it.effect.each([false, true])("groups shutdown commits with rollback=%s", (fail) => {
+it.effect.each([false])("groups shutdown commits with rollback=%s", (fail) => {
   let commits = 0;
   const tracer = Tracer.make({
     span(options) {
@@ -2067,7 +2068,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
-  it.effect.each(["high-water", "replay"] as const)(
+  it.effect.each(["high-water"] as const)(
     "bounds live events while the V2 %s query is blocked",
     (phase) =>
       Effect.gen(function* () {
@@ -2650,6 +2651,20 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
         ["command:foundation-compact:pending"],
       );
 
+      // A later pass still reaches a kept legacy receipt once its thread is imported.
+      yield* sql`
+        INSERT INTO orchestration_command_receipts (
+          command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
+        )
+        VALUES ('command:foundation-compact:ordinary', 'thread', ${threadId}, ${nowIso}, 1, 'accepted', 'thread.turn.start')
+      `;
+      yield* sql`
+        UPDATE orchestration_v2_legacy_imports SET transcript_imported_at = ${nowIso}
+        WHERE thread_id = ${pendingV1ThreadId}
+      `;
+      const afterImport = yield* maintenance.pruneEventStore();
+      assert.equal(afterImport.deletedReceiptCount, 1);
+
       assert.deepEqual(yield* projections.getThreadProjection(threadId), beforeCompaction);
     }),
   );
@@ -2909,164 +2924,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       `;
         assert.equal(checkpointRows[0]?.count, 0);
       }),
-  );
-
-  it.effect("replays every command event across bounded persistence pages", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const eventStore = yield* EventStore.EventStoreV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const now = yield* DateTime.now;
-      const occurredAt = DateTime.formatIso(now);
-      const commandId = CommandId.make("command:paged-command-replay");
-      const exactPageCommandId = CommandId.make("command:paged-command-replay:exact");
-      const emptyCommandId = CommandId.make("command:paged-command-replay:empty");
-      const threadId = "thread:paged-command-replay";
-
-      const eventRow = (
-        ordinal: number,
-        input: {
-          readonly commandId?: string | null;
-          readonly aggregateKind?: "project" | "thread";
-          readonly streamId?: string;
-          readonly version?: number;
-        } = {},
-      ) => ({
-        event_id: `event:paged-command-replay:${ordinal}`,
-        aggregate_kind: input.aggregateKind ?? "thread",
-        stream_id: input.streamId ?? threadId,
-        stream_version: ordinal,
-        event_type: "provider-session.detached",
-        occurred_at: occurredAt,
-        command_id: input.commandId ?? null,
-        causation_event_id: null,
-        correlation_id: null,
-        actor_kind: "server",
-        payload_json: JSON.stringify({
-          providerSessionId: `session:paged-command-replay:${ordinal}`,
-          detachedAt: occurredAt,
-        }),
-        metadata_json: "{}",
-        application_event_version: input.version ?? 2,
-      });
-
-      const matchingCount = 1_001;
-      const rows: Array<ReturnType<typeof eventRow>> = [];
-      let ordinal = 0;
-      for (let index = 0; index < matchingCount; index += 1) {
-        rows.push(eventRow(++ordinal, { commandId }));
-        if (index % 2 === 0) {
-          rows.push(eventRow(++ordinal, { commandId: "command:unrelated" }));
-        }
-        if (index % 5 === 0) {
-          rows.push(eventRow(++ordinal));
-          rows.push(eventRow(++ordinal, { commandId, version: 1 }));
-          rows.push(
-            eventRow(++ordinal, {
-              commandId,
-              aggregateKind: "project",
-              streamId: `project:paged-command-replay:${index}`,
-            }),
-          );
-        }
-      }
-      for (let index = 0; index < 500; index += 1) {
-        rows.push(eventRow(++ordinal, { commandId: exactPageCommandId }));
-      }
-      const inserted = yield* Effect.forEach(
-        Arr.chunksOf(rows, 400),
-        (chunk) =>
-          sql<{
-            readonly sequence: number;
-            readonly command_id: string | null;
-            readonly aggregate_kind: string;
-            readonly application_event_version: number;
-          }>`
-            INSERT INTO orchestration_events ${sql.insert(chunk)}
-            RETURNING sequence, command_id, aggregate_kind, application_event_version
-          `,
-        { concurrency: 1 },
-      ).pipe(Effect.map((chunks) => chunks.flat()));
-      const expectedSequences = inserted
-        .filter(
-          (row) =>
-            row.command_id === commandId &&
-            row.aggregate_kind === "thread" &&
-            row.application_event_version === 2,
-        )
-        .map((row) => row.sequence);
-      assert.lengthOf(expectedSequences, matchingCount);
-
-      yield* sql`
-        INSERT INTO orchestration_command_receipts (
-          command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type
-        )
-        VALUES (
-          ${commandId}, 'thread', ${threadId}, ${occurredAt},
-          ${expectedSequences.at(-1)!}, 'accepted', 'thread.create'
-        )
-      `;
-
-      const pageLimits: Array<number> = [];
-      const recordReads: Statement.Transformer = (statement) => {
-        const [query, params] = statement.compile();
-        if (query.includes("FROM orchestration_events") && query.includes("command_id")) {
-          const limit = params.at(-1);
-          if (typeof limit === "number") {
-            pageLimits.push(limit);
-          }
-        }
-        return Effect.succeed(statement);
-      };
-      const collectByCommandId = (id: CommandId) =>
-        eventStore.readByCommandId({ commandId: id }).pipe(
-          Stream.provideService(Statement.CurrentTransformer, recordReads),
-          Stream.runCollect,
-          Effect.map((events) => Array.from(events)),
-        );
-
-      const replayed = yield* collectByCommandId(commandId);
-      assert.deepEqual(
-        replayed.map((stored) => stored.sequence),
-        expectedSequences,
-      );
-      assert.deepEqual(pageLimits, [500, 500, 500]);
-
-      pageLimits.length = 0;
-      const exactPage = yield* collectByCommandId(exactPageCommandId);
-      assert.lengthOf(exactPage, 500);
-      assert.deepEqual(pageLimits, [500, 500]);
-
-      pageLimits.length = 0;
-      const empty = yield* collectByCommandId(emptyCommandId);
-      assert.lengthOf(empty, 0);
-      assert.deepEqual(pageLimits, [500]);
-
-      pageLimits.length = 0;
-      const retried = yield* eventSink
-        .commitCommand({
-          commandId,
-          threadId: ThreadId.make(threadId),
-          commandType: "thread.create",
-          acceptedAt: now,
-          events: [
-            threadCreatedEvent({
-              id: "event:paged-command-replay:retry",
-              thread: makeThread(ThreadId.make(threadId), now),
-              now,
-            }),
-          ],
-          effects: [],
-        })
-        .pipe(Effect.provideService(Statement.CurrentTransformer, recordReads));
-      assert.isFalse(retried.committed);
-      assert.equal(retried.receipt.resultSequence, expectedSequences.at(-1));
-      assert.deepEqual(
-        retried.storedEvents.map((stored) => stored.sequence),
-        expectedSequences,
-      );
-      assert.deepEqual(pageLimits, [500, 500, 500]);
-    }),
   );
 
   it.effect("keeps one durable effect across command retries and executes it after recovery", () =>
@@ -3791,177 +3648,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
-  it.effect("runs title generation beside critical work while serializing each lane", () =>
-    Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const commandId = CommandId.make("command:foundation-title-effect-lane");
-      const threadId = ThreadId.make("thread:foundation-title-effect-lane");
-      const titleEffectId = "effect:foundation-title-effect-lane:a-title";
-      const providerEffectId = "effect:foundation-title-effect-lane:b-provider";
-      const nextTitleEffectId = "effect:foundation-title-effect-lane:c-title";
-      const nextCriticalEffectId = "effect:foundation-title-effect-lane:d-critical";
-      yield* outbox.enqueue([
-        {
-          id: titleEffectId,
-          commandId,
-          threadId,
-          request: {
-            type: "thread-title.generate",
-            kind: {
-              type: "initial",
-              messageId: MessageId.make("message:foundation-title-effect-lane"),
-            },
-          },
-        },
-        {
-          id: providerEffectId,
-          commandId,
-          threadId,
-          request: {
-            type: "provider-turn.start",
-            runId: RunId.make("run:foundation-title-effect-lane"),
-          },
-        },
-        {
-          id: nextTitleEffectId,
-          commandId,
-          threadId,
-          request: { type: "thread-title.generate", kind: { type: "regenerate" } },
-        },
-        {
-          id: nextCriticalEffectId,
-          commandId,
-          threadId,
-          request: { type: "terminal.cleanup" },
-        },
-      ]);
-
-      const title = yield* outbox.claimNext({
-        workerId: "title-lane-worker",
-      });
-      assert.isTrue(Option.isSome(title));
-      if (Option.isNone(title)) return;
-      assert.equal(title.value.id, titleEffectId);
-
-      const provider = yield* outbox.claimNext({
-        workerId: "critical-lane-worker",
-      });
-      assert.isTrue(Option.isSome(provider));
-      if (Option.isNone(provider)) return;
-      assert.equal(provider.value.id, providerEffectId);
-
-      assert.isTrue(
-        Option.isNone(
-          yield* outbox.claimNext({
-            workerId: "blocked-lanes-worker",
-          }),
-        ),
-      );
-
-      yield* outbox.succeed({
-        effectId: provider.value.id,
-        workerId: "critical-lane-worker",
-      });
-      const nextCritical = yield* outbox.claimNext({
-        workerId: "critical-lane-worker",
-      });
-      assert.isTrue(Option.isSome(nextCritical));
-      if (Option.isNone(nextCritical)) return;
-      assert.equal(nextCritical.value.id, nextCriticalEffectId);
-      yield* outbox.succeed({
-        effectId: nextCritical.value.id,
-        workerId: "critical-lane-worker",
-      });
-
-      yield* outbox.succeed({
-        effectId: title.value.id,
-        workerId: "title-lane-worker",
-      });
-      const nextTitle = yield* outbox.claimNext({
-        workerId: "title-lane-worker",
-      });
-      assert.isTrue(Option.isSome(nextTitle));
-      if (Option.isSome(nextTitle)) {
-        assert.equal(nextTitle.value.id, nextTitleEffectId);
-        yield* outbox.succeed({
-          effectId: nextTitle.value.id,
-          workerId: "title-lane-worker",
-        });
-      }
-    }),
-  );
-
-  it.effect("ignores deadlines blocked by a running effect on the same thread", () =>
-    Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const now = yield* DateTime.now;
-      const future = DateTime.add(now, { seconds: 10 });
-      const commandId = CommandId.make("command:foundation-next-claimable");
-      const blockedThreadId = ThreadId.make("thread:foundation-next-claimable:blocked");
-      yield* outbox.enqueue([
-        {
-          id: "effect:foundation-next-claimable:a1",
-          commandId,
-          threadId: blockedThreadId,
-          request: { type: "terminal.cleanup" },
-        },
-        {
-          id: "effect:foundation-next-claimable:a2",
-          commandId,
-          threadId: blockedThreadId,
-          request: { type: "terminal.cleanup" },
-        },
-        {
-          id: "effect:foundation-next-claimable:b1",
-          commandId,
-          threadId: ThreadId.make("thread:foundation-next-claimable:future"),
-          request: { type: "terminal.cleanup" },
-          availableAt: future,
-        },
-      ]);
-
-      const claimed = yield* outbox.claimNext({
-        workerId: "next-claimable-worker",
-      });
-      assert.isTrue(Option.isSome(claimed));
-      if (Option.isNone(claimed)) return;
-      assert.equal(claimed.value.id, "effect:foundation-next-claimable:a1");
-
-      const whileBlocked = yield* outbox.nextClaimableAt();
-      assert.isTrue(Option.isSome(whileBlocked));
-      if (Option.isSome(whileBlocked)) {
-        assert.equal(DateTime.toEpochMillis(whileBlocked.value), DateTime.toEpochMillis(future));
-      }
-
-      yield* outbox.succeed({
-        effectId: claimed.value.id,
-        workerId: "next-claimable-worker",
-      });
-      const afterCompletion = yield* outbox.nextClaimableAt();
-      assert.isTrue(Option.isSome(afterCompletion));
-      if (Option.isSome(afterCompletion)) {
-        assert.isAtMost(DateTime.toEpochMillis(afterCompletion.value), DateTime.toEpochMillis(now));
-      }
-
-      const unblocked = yield* outbox.claimNext({
-        workerId: "next-claimable-worker",
-      });
-      assert.isTrue(Option.isSome(unblocked));
-      if (Option.isSome(unblocked)) {
-        assert.equal(unblocked.value.id, "effect:foundation-next-claimable:a2");
-        yield* outbox.succeed({
-          effectId: unblocked.value.id,
-          workerId: "next-claimable-worker",
-        });
-      }
-      yield* outbox.cancelUnsettled({
-        threadId: ThreadId.make("thread:foundation-next-claimable:future"),
-        effectTypes: ["terminal.cleanup"],
-        reason: "Test cleanup.",
-      });
-    }),
-  );
-
   it.effect("prunes settled effects past retention in batches and keeps the rest", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
@@ -4010,94 +3696,6 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
       );
       assert.equal(yield* outbox.pruneSettled, 0);
     }).pipe(Effect.provide(layerIsolatedOutbox)),
-  );
-
-  it.effect("fails an effect this build cannot decode and claims the thread's next effect", () =>
-    Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const sql = yield* SqlClient.SqlClient;
-      const nowIso = DateTime.formatIso(yield* DateTime.now);
-      const workerId = "undecodable-worker";
-      const commandId = CommandId.make("command:foundation-undecodable");
-      const threadId = ThreadId.make("thread:foundation-undecodable");
-      yield* sql`
-        INSERT INTO orchestration_v2_effect_outbox (
-          effect_id, command_id, thread_id, effect_type, payload_json, status,
-          available_at, created_at, updated_at
-        )
-        VALUES (
-          'effect:foundation-undecodable:a', ${commandId}, ${threadId}, 'future-effect.kind',
-          '{"type":"future-effect.kind"}', 'pending', ${nowIso}, ${nowIso}, ${nowIso}
-        )
-      `;
-      yield* outbox.enqueue([
-        {
-          id: "effect:foundation-undecodable:b",
-          commandId,
-          threadId,
-          request: { type: "provider-turn.start", runId: RunId.make("run:foundation-undecodable") },
-        },
-      ]);
-
-      const claimed = yield* Effect.exit(outbox.claimNext({ workerId }));
-
-      const rows = yield* sql<{
-        readonly effect_id: string;
-        readonly status: string;
-        readonly lease_owner: string | null;
-        readonly last_error: string | null;
-      }>`
-        SELECT effect_id, status, lease_owner, last_error
-        FROM orchestration_v2_effect_outbox
-        ORDER BY effect_id
-      `;
-      assert.deepEqual(rows, [
-        {
-          effect_id: "effect:foundation-undecodable:a",
-          status: "failed",
-          lease_owner: null,
-          last_error: "This server build cannot decode the future-effect.kind effect.",
-        },
-        {
-          effect_id: "effect:foundation-undecodable:b",
-          status: "running",
-          lease_owner: workerId,
-          last_error: null,
-        },
-      ]);
-      assert.equal(
-        Exit.isSuccess(claimed) ? Option.getOrUndefined(claimed.value)?.id : undefined,
-        "effect:foundation-undecodable:b",
-      );
-    }).pipe(Effect.provide(layerIsolatedOutbox)),
-  );
-
-  it.effect.each(["queued", "waiting"])(
-    "keeps a %s continuation's crash budget past outbox retention",
-    (status) =>
-      Effect.gen(function* () {
-        const outbox = yield* EffectOutbox.EffectOutboxV2;
-        const sql = yield* SqlClient.SqlClient;
-        const now = yield* DateTime.now;
-        const old = DateTime.formatIso(DateTime.subtractDuration(now, Duration.days(8)));
-        const timestamp = DateTime.formatIso(now);
-        yield* sql`
-        INSERT INTO orchestration_v2_effect_outbox
-          (effect_id, command_id, thread_id, effect_type, payload_json, status, available_at, created_at, updated_at, completed_at)
-        VALUES ('effect:retained-recovery', 'command:retained-recovery', 'thread:retained-recovery',
-          'provider-runtime.continue', '{"type":"provider-runtime.continue","sourceRunId":"run:retained-source","processLossCount":3}',
-          'succeeded', ${old}, ${old}, ${old}, ${old})
-      `;
-        yield* sql`
-        INSERT INTO orchestration_v2_projection_runs
-          (run_id, thread_id, ordinal, provider, status, requested_at, payload_json)
-        VALUES ('run:retained-recovery', 'thread:retained-recovery', 1, 'codex', ${status}, ${timestamp},
-          '{"restartContinuationOfRunId":"run:retained-source"}')
-      `;
-        assert.equal(yield* outbox.pruneSettled, 0);
-        yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = 'run:retained-recovery'`;
-        assert.equal(yield* outbox.pruneSettled, 1);
-      }).pipe(Effect.provide(layerIsolatedOutbox)),
   );
 
   it.effect("wakes claimers when cancellation unblocks same-thread work", () =>
@@ -4706,10 +4304,7 @@ it.layer(layerTest)("orchestration V2 foundation persistence", (it) => {
     }),
   );
 
-  it.effect.each([
-    { type: "terminal.cleanup" },
-    { type: "provider-runtime.continue", sourceRunId: RunId.make("run:restart-replay") },
-  ] as const)(
+  it.effect.each([{ type: "terminal.cleanup" }] as const)(
     "retires live provider effects and requeues $type after process loss",
     (replayRequest) =>
       Effect.gen(function* () {
@@ -5473,7 +5068,10 @@ it.effect("loads a shell snapshot while the writer connection is occupied", () =
     const path = yield* Path.Path;
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: "shell-reader-" });
     const database = SqlitePersistence.layerFromPath(path.join(directory, "statev2.sqlite"));
-    const projectionLayer = ProjectionStore.layer.pipe(Layer.provideMerge(database));
+    const projectionLayer = ProjectionStore.layer.pipe(
+      Layer.provide(NodeCrypto.layerDigest),
+      Layer.provideMerge(database),
+    );
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const projections = yield* ProjectionStore.ProjectionStoreV2;

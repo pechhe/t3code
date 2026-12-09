@@ -14,12 +14,10 @@ import sharp from "sharp";
 type IconVariant = "dev" | "nightly" | "prod";
 
 const ADAPTIVE_CANVAS = 432;
-const SPLASH_CANVAS = 1152;
 const TEXT = { x: 15.53, y: 37, width: 94.5, height: 57 };
 const WORDMARK_FRACTION = 0.48;
 const SVG_DENSITY = 300;
 const OUTPUT_DIRECTORY = "apps/mobile/assets";
-const PRODUCTION_BACKGROUND_COLOR = "#000000";
 // T3peach's nightly icon is a machined dial (assets/nightly/dial.svg) that adaptive
 // layers can't carry, so Android shows the wordmark on its anodised-black body.
 const NIGHTLY_BACKGROUND_COLOR = "#1f2125";
@@ -59,15 +57,6 @@ const composite = (
     try: () =>
       sharp(base)
         .composite([...overlays])
-        .png()
-        .toBuffer(),
-    catch: (cause) => new AndroidIconRenderError({ layer, cause }),
-  });
-
-const solidCanvas = (layer: string, size: number, background: string) =>
-  Effect.tryPromise({
-    try: () =>
-      sharp({ create: { width: size, height: size, channels: 4, background } })
         .png()
         .toBuffer(),
     catch: (cause) => new AndroidIconRenderError({ layer, cause }),
@@ -114,47 +103,30 @@ const renderDevelopmentBackground = Effect.fn("androidIcons.renderDevelopmentBac
   },
 );
 
-const renderBackground = Effect.fn("androidIcons.renderBackground")(function* (
-  repositoryRoot: string,
-  variant: IconVariant,
-  size: number,
-) {
-  switch (variant) {
-    case "dev":
-      return yield* renderDevelopmentBackground(repositoryRoot, size);
-    case "nightly":
-      return yield* solidCanvas("nightly-background", size, NIGHTLY_BACKGROUND_COLOR);
-    case "prod":
-      return yield* solidCanvas("prod-background", size, PRODUCTION_BACKGROUND_COLOR);
-  }
-});
-
-const renderSplashIcon = Effect.fn("androidIcons.renderSplashIcon")(function* (
-  repositoryRoot: string,
-  variant: IconVariant,
-) {
-  const background = yield* renderBackground(repositoryRoot, variant, SPLASH_CANVAS);
-  const foreground = yield* renderForeground(repositoryRoot, SPLASH_CANVAS);
-  return yield* composite(`${variant}-splash`, background, [{ input: foreground }]);
-});
+const renderNightlyBackground = (size: number) =>
+  Effect.tryPromise({
+    try: () =>
+      sharp({
+        create: { width: size, height: size, channels: 4, background: NIGHTLY_BACKGROUND_COLOR },
+      })
+        .png()
+        .toBuffer(),
+    catch: (cause) => new AndroidIconRenderError({ layer: "nightly-background", cause }),
+  });
 
 const exportAndroidIcons = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const repositoryRoot = path.resolve(import.meta.dirname, "..");
+  const wordmark = yield* renderForeground(repositoryRoot, ADAPTIVE_CANVAS);
   const outputs = [
-    ["android-icon-foreground.png", yield* renderForeground(repositoryRoot, ADAPTIVE_CANVAS)],
+    ["android-icon-foreground.png", wordmark],
+    ["android-icon-mark.png", wordmark],
     [
       "android-icon-background-dev.png",
       yield* renderDevelopmentBackground(repositoryRoot, ADAPTIVE_CANVAS),
     ],
-    [
-      "android-icon-background-nightly.png",
-      yield* renderBackground(repositoryRoot, "nightly", ADAPTIVE_CANVAS),
-    ],
-    ["android-splash-icon-dev.png", yield* renderSplashIcon(repositoryRoot, "dev")],
-    ["android-splash-icon-nightly.png", yield* renderSplashIcon(repositoryRoot, "nightly")],
-    ["android-splash-icon-prod.png", yield* renderSplashIcon(repositoryRoot, "prod")],
+    ["android-icon-background-nightly.png", yield* renderNightlyBackground(ADAPTIVE_CANVAS)],
   ] as const;
   for (const [name, contents] of outputs) {
     yield* fs.writeFile(path.join(repositoryRoot, OUTPUT_DIRECTORY, name), contents);

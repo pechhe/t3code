@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
   EventId,
@@ -17,6 +18,7 @@ import * as Projections from "../orchestration-v2/ProjectionStore.ts";
 
 const layer = Layer.mergeAll(Events.layer, Projections.layer).pipe(
   Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provide(NodeCrypto.layerDigest),
 );
 it.layer(layer)("legacy advisor source pins", (it) => {
   it.effect(

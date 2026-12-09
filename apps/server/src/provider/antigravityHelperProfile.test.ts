@@ -69,7 +69,6 @@ const fixture = Effect.fn(function* () {
     geminiHome: instance,
     acpDirectory: path.join(instance, "antigravity-acp"),
     tokenPath: path.join(instance, "antigravity-acp", "acp_token.json"),
-    tempDirectory: path.join(directory, "tmp"),
     browserCommand: "browser",
   };
   return { fs, path, directory, agentConfig, userGemini, instance, profile };

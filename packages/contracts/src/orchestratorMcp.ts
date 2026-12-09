@@ -22,6 +22,7 @@ import {
   ChampionId,
   ContextTransferId,
   EnvironmentId,
+  GitRefName,
   IsoDateTime,
   MessageId,
   NodeId,
@@ -67,6 +68,7 @@ import {
   OrchestrationV2ParkedWaitTarget,
   OrchestrationV2RemoteThreadWatchOutcome,
   OrchestrationV2WatchTarget,
+  ThreadGroup,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
@@ -490,6 +492,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  group: Schema.optional(ThreadGroup),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
@@ -633,6 +636,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   snoozedUntil: Schema.NullOr(IsoDateTime),
   /** Absent from linked environments that predate it. */
   pinned: Schema.optional(Schema.Boolean),
+  group: Schema.optional(ThreadGroup),
   /** Absent from linked environments that predate it. */
   blockedOnThreadWait: Schema.optional(Schema.Boolean),
   /** Absent from linked environments that predate it. */
@@ -692,6 +696,8 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
   notice: Schema.optional(Schema.String),
   /** null when nothing is older than the page. Missing from peers that only read forward. */
   earlierPosition: Schema.optional(Schema.NullOr(NonNegativeInt)),
+  /** How to read the rest of cut-off items; present only when an item has `textTruncated`. */
+  note: Schema.optional(Schema.String),
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;
 
@@ -731,7 +737,9 @@ export const OrchestratorMcpThreadWaitInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   threadId: ThreadId,
   runId: Schema.optional(RunId),
-  timeoutMs: Schema.optional(Schema.Finite),
+  timeoutMs: Schema.optional(Schema.Finite).annotate({
+    description: "Default 30000, max 45000.",
+  }),
   untilDelegatedWorkSettled: Schema.optional(
     Schema.Boolean.annotate({
       description:
@@ -862,6 +870,15 @@ export const OrchestratorMcpThreadInterruptResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadInterruptResult = typeof OrchestratorMcpThreadInterruptResult.Type;
 
+export const OrchestratorMcpThreadForceStopInput = Schema.Struct({
+  environmentId: OrchestratorMcpEnvironmentTarget,
+  threadId: ThreadId,
+  runId: RunId.annotate({
+    description: "The run that ignored Stop. Force stop refuses if a newer run has started.",
+  }),
+});
+export type OrchestratorMcpThreadForceStopInput = typeof OrchestratorMcpThreadForceStopInput.Type;
+
 export const OrchestratorMcpCapabilitiesInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
   search: Schema.optional(
@@ -889,6 +906,8 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
       /** Omitted when it only restates the id. */
       label: Schema.optional(Schema.String),
       options: Schema.optional(Schema.Array(OrchestratorMcpModelOption)),
+      /** Set only on the user's favorite models. */
+      favorite: Schema.optional(Schema.Literal(true)),
     }),
   ),
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
@@ -908,14 +927,17 @@ export const OrchestratorMcpImportedMessage = Schema.Struct({
 });
 export type OrchestratorMcpImportedMessage = typeof OrchestratorMcpImportedMessage.Type;
 
+export const MAX_HANDOFF_SUBAGENT_BRANCHES = 500;
+
 export const OrchestratorMcpThreadImportInput = Schema.Struct({
+  group: Schema.optional(ThreadGroup),
   /** Where the conversation comes from; with `handoffId`, this names the import. */
   source: Schema.Struct({
     environmentId: EnvironmentId,
     threadId: ThreadId,
     handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   }),
-  /** The project here; omit it with `scratch`. */
+  /** The project here; omit it only with `scratch`. */
   projectId: Schema.optional(ProjectId),
   /** Continue in this environment's No project, as a thread from the sender's No project does. */
   scratch: Schema.optional(Schema.Boolean),
@@ -925,7 +947,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   interactionMode: Schema.optional(ProviderInteractionMode),
   /** The checkout the thread works in here, already prepared. Omit for the project root. */
   worktreePath: Schema.optional(TrimmedNonEmptyString),
-  branch: Schema.optional(TrimmedNonEmptyString),
+  branch: Schema.optional(GitRefName),
   /**
    * The thread's git work, uploaded with t3_attachment_prepare_upload: a
    * bundle of its branch and working tree. It lands in a new worktree here,
@@ -934,10 +956,19 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   bundle: Schema.optional(
     Schema.Struct({
       attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-      branch: Schema.NullOr(TrimmedNonEmptyString),
+      branch: Schema.NullOr(GitRefName),
       tip: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
       snapshot: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
     }),
+  ),
+  // Older receivers reject unknown top-level arguments, but silently discard nested fields.
+  subagentBranches: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        branch: TrimmedNonEmptyString.check(Schema.isMaxLength(255)),
+        commit: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+      }),
+    ).check(Schema.isMaxLength(MAX_HANDOFF_SUBAGENT_BRANCHES)),
   ),
   messages: Schema.Array(OrchestratorMcpImportedMessage).check(Schema.isMaxLength(2_000)),
   /** Sent as the thread's first message here, so its agent picks up where it left off. */
@@ -976,8 +1007,28 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
       }),
     ).check(Schema.isMaxLength(50)),
   ),
-});
+}).check(
+  Schema.makeFilter(
+    (input) =>
+      input.projectId !== undefined ||
+      input.scratch === true ||
+      "projectId is required unless scratch is true.",
+  ),
+);
 export type OrchestratorMcpThreadImportInput = typeof OrchestratorMcpThreadImportInput.Type;
+
+/** The message that starts a moved thread's first turn where it landed. */
+export const threadMoveMessageId = (threadId: ThreadId) => MessageId.make(`${threadId}:continue`);
+
+/**
+ * Whether a user message is the one a move started the thread with. It names the thread it
+ * came from as its sender, and clients draw it as a divider instead of a message.
+ */
+export const isThreadMoveMessage = (message: {
+  readonly id: string;
+  readonly linkedSender?: unknown;
+}): boolean =>
+  message.linkedSender !== undefined && /^thread:import:[0-9a-f]+:continue$/.test(message.id);
 
 export const OrchestratorMcpThreadImportResult = Schema.Struct({
   threadId: ThreadId,
@@ -989,11 +1040,11 @@ export const OrchestratorMcpThreadImportResult = Schema.Struct({
 export type OrchestratorMcpThreadImportResult = typeof OrchestratorMcpThreadImportResult.Type;
 
 export const OrchestratorMcpThreadHandoffInput = Schema.Struct({
-  /** The thread to move; omit for the calling thread. */
-  threadId: Schema.optional(ThreadId),
-  environmentId: EnvironmentId.annotate({
-    description: "The linked environment to move to; t3_environment_links lists them.",
-  }),
+  environmentId: Schema.optional(
+    EnvironmentId.annotate({
+      description: "Suggested machine, linked or not. Omit to let the user pick.",
+    }),
+  ),
   projectId: Schema.optional(
     ProjectId.annotate({
       description: "That environment's project; omit for the one with this thread's repository.",
@@ -1001,18 +1052,18 @@ export const OrchestratorMcpThreadHandoffInput = Schema.Struct({
   ),
   continuationPrompt: Schema.optional(
     OrchestratorMcpPrompt.annotate({
-      description: "The first message there, so the agent picks up where it said it would.",
+      description: "What is left to do.",
     }),
   ),
 });
 export type OrchestratorMcpThreadHandoffInput = typeof OrchestratorMcpThreadHandoffInput.Type;
 
 export const OrchestratorMcpThreadHandoffResult = Schema.Struct({
-  state: Schema.Literals(["pending", "departing", "departed", "failed"]),
-  environmentId: EnvironmentId,
-  label: Schema.String,
-  /** The thread there, once it has moved. */
-  threadId: Schema.NullOr(ThreadId),
+  /** The user was asked; the thread moves only if they accept. */
+  state: Schema.Literal("proposed"),
+  /** The suggested environment, when one was named. */
+  environmentId: Schema.NullOr(EnvironmentId),
+  label: Schema.NullOr(Schema.String),
   message: Schema.String,
 });
 export type OrchestratorMcpThreadHandoffResult = typeof OrchestratorMcpThreadHandoffResult.Type;

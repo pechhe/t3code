@@ -256,13 +256,16 @@ const ConnectionTool = Tool.make(WEAVE_NAMES.connectionTool, {
 const ThreadImportTool = Tool.make("t3_thread_import", {
   ...shared,
   description:
-    "Create a thread here that continues a conversation from another T3 Code environment, as when a thread is handed off to this one. The messages become the thread's history and its first run gets them as context; continuationPrompt, if given, starts that run. Retrying with the same source returns the thread the first call created. It runs within the caller's modes.",
+    "Create a thread here that continues a conversation handed off from another T3 Code environment. `messages` become its history; `continuationPrompt` starts its first run. A No project thread passes `scratch: true` instead of `projectId`. A retry with the same `source` returns the same thread.",
   parameters: OrchestratorMcpThreadImportInput,
   success: OrchestratorMcpThreadImportResult,
   dependencies: [
     ...shared.dependencies,
     ThreadImportService.ThreadImportService,
+    ProviderRegistry.ProviderRegistry,
     HandoffImport.HandoffImport,
+    GitVcsDriver.GitVcsDriver,
+    FileSystem.FileSystem,
     WorkspaceProvider.WorkspaceProvider,
     Digest.Digest,
     PeerLinks.PeerLinks,
@@ -272,7 +275,8 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
 })
   .annotate(Tool.Destructive, true)
   .annotate(Tool.Idempotent, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyForLinkedEnvironments);
+  // A linked environment's handoff calls this; nothing else is offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
 const ThreadWatchStatusTool = Tool.make("t3_thread_watch_status", {
   ...shared,
@@ -283,7 +287,7 @@ const ThreadWatchStatusTool = Tool.make("t3_thread_watch_status", {
 })
   // Read-only, but only a linked environment's server calls it, so no session pre-approves it.
   .annotate(Tool.Destructive, false)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyForLinkedEnvironments);
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,

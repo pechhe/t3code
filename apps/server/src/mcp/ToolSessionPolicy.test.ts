@@ -1,4 +1,5 @@
-import { CallMcpTool, ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
+import { TOOL_CALL } from "./McpToolExposure.ts";
+import { ToolSearchToolkit } from "./toolkits/toolSearch/tools.ts";
 import { DecisionToolkit } from "./toolkits/decisions/tools.ts";
 import {
   isToolListedForSession,
@@ -100,9 +101,10 @@ const session = (
 // Raise one only in the change that grows it, and say why in that change.
 const budgets: ReadonlyArray<[string, SessionToolProfile | undefined, number]> = [
   // T3-814: 152_300 for t3_champions_models (replacing the class-choices tool) and how to clear an override.
-  // 161_000: upstream v0.1.13-nightly.20261125.5258 grew the editor listing to 160_469.
-  ["editor", undefined, 161_000],
-  ["editor worker", session("implementation", "implementer"), 161_000],
+  // 165_000: upstream v0.1.16-nightly.20261209.5967 grew the editor listing to 164_175 with
+  // t3_thread_handoff, t3_thread_group, t3_mcp_servers_read and t3_mcp_server_update.
+  ["editor", undefined, 165_000],
+  ["editor worker", session("implementation", "implementer"), 165_000],
   // T3-853: the browser family is counted now (browser_task's schema alone is ~29K); the bounded
   // tools it replaced were listed to readers and browser tasks but missing from this catalogue.
   // YS-2419: `browser_page_tools` adds ~0.75K to each of these two.
@@ -237,9 +239,10 @@ it("lists every editor the same tools, whatever its role", () => {
 });
 
 it("keeps a read-only agent to the closed list, and every name on it real", () => {
-  const catalogue = [...tools, ...Object.values(ToolSearchToolkit.tools), CallMcpTool].map(
-    (tool) => tool.name,
-  );
+  const catalogue = [
+    ...[...tools, ...Object.values(ToolSearchToolkit.tools)].map((tool) => tool.name),
+    TOOL_CALL,
+  ];
   const reader = session("source-reader", "reviewer");
   const known = new Set<string>(catalogue);
   for (const name of READ_ONLY_TOOLS) {

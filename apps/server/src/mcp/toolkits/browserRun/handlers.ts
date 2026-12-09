@@ -1,6 +1,7 @@
 import {
   OrchestratorMcpFailure,
   PREVIEW_RECORDING_STOP_TIMEOUT_MS,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PreviewAutomationActInputs,
   type PreviewAutomationRecordingArtifact,
   type PreviewAutomationRecordingStatus,
@@ -178,7 +179,9 @@ export const layer = McpToolAccess.toLayer(
       ),
       preview_wait_for: inRun((input) => invokeTargeted<object>("waitFor", input, input.timeoutMs)),
       preview_recording_start: inRun((input) =>
-        invokeTargeted<PreviewAutomationRecordingStatus>("recordingStart", input ?? {}),
+        invokeTargeted<PreviewAutomationRecordingStatus>("recordingStart", input ?? {}).pipe(
+          Effect.map((status) => ({ ...status, maxSizeBytes: PROVIDER_SEND_TURN_MAX_FILE_BYTES })),
+        ),
       ),
       // The server's own browser writes the recording on this machine, so its path is returned as is.
       preview_recording_stop: inRun((input) =>

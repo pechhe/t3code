@@ -19,7 +19,8 @@ const ModelSelectionSource = Schema.Struct({
   instanceId: Schema.optional(Schema.Unknown),
   model: Schema.Unknown,
   pinned: Schema.optional(Schema.Unknown),
-  options: Schema.optional(Schema.Unknown),
+  // Keep decoding array or object forms; advertised MCP JSON Schema uses the object map.
+  options: Schema.optional(Schema.NullOr(ProviderOptionSelections)),
 });
 
 export const ModelSelection = ModelSelectionSource.pipe(
@@ -49,7 +50,7 @@ export const ModelSelection = ModelSelectionSource.pipe(
         };
         if (value.pinned === true) base.pinned = true;
         if (value.options !== undefined) base.options = value.options;
-        return Effect.succeed(base as typeof ModelSelectionSource.Encoded);
+        return Effect.succeed(base as typeof ModelSelectionSource.Type);
       },
     }),
   ),

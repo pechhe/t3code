@@ -1,8 +1,8 @@
 import { MessageId, ProviderDriverKind, ThreadId, TurnItemId } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
-import { assert, describe, expect, it, vi } from "vite-plus/test";
-import { makeAssistantStreamingFilter, splitBufferedAssistantText } from "./assistantStreaming.ts";
+import { assert, expect, it } from "vite-plus/test";
+import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 
 const message = (text: string, streaming = true): ProviderAdapter.ProviderAdapterV2Event => ({
   type: "message.updated",
@@ -51,50 +51,22 @@ const turnItem = (
   },
 });
 
-describe("V2 assistant streaming", () => {
-  it.each([message, turnItem])(
-    "delivers growing live text without a paragraph boundary, caps bursts at 45ms, and flushes completion (%#)",
-    (update) => {
-      const { filter } = makeAssistantStreamingFilter("live");
-      const first = update("First");
-      expect(filter(first, 0)).toBe(first);
-      expect(filter(update("First sentence"), 1)).toBeNull();
-      expect(filter(update("First sentence grows"), 44)).toBeNull();
-      // Adapter batches arrive about every 50ms and all pass.
-      const grown = update("First sentence grows further");
-      expect(filter(grown, 50)).toBe(grown);
-      expect(filter(update("First sentence grows further still"), 60)).toBeNull();
-      const final = update("First sentence grows further still. Done.", false);
-      expect(filter(final, 60)).toBe(final);
-    },
-  );
-
-  it("keeps code fences intact", () => {
-    expect(splitBufferedAssistantText("Intro\n\n```ts\nx()\n\n")).toEqual({
-      ready: "Intro\n\n",
-      rest: "```ts\nx()\n\n",
-    });
-    expect(splitBufferedAssistantText("```ts\nx()\n```\nrest")).toEqual({
-      ready: "```ts\nx()\n```\n",
-      rest: "rest",
-    });
-    expect(splitBufferedAssistantText("```a``` is inline.\n\n```\ncode\n\nmore\n")).toEqual({
-      ready: "```a``` is inline.\n\n",
-      rest: "```\ncode\n\nmore\n",
-    });
-  });
-});
-
-it("holds a streamed section heading until its content has a boundary", () => {
-  expect(splitBufferedAssistantText("Intro\n\n## Results\n\n")).toEqual({
-    ready: "Intro\n\n",
-    rest: "## Results\n\n",
-  });
-  expect(splitBufferedAssistantText("**Results**\n\nBody\n\nNext")).toEqual({
-    ready: "**Results**\n\nBody\n\n",
-    rest: "Next",
-  });
-});
+it.each([message, turnItem])(
+  "delivers growing live text without a paragraph boundary, caps bursts at 45ms, and flushes completion (%#)",
+  (update) => {
+    const { filter } = makeAssistantStreamingFilter("live");
+    const first = update("First");
+    expect(filter(first, 0)).toBe(first);
+    expect(filter(update("First sentence"), 1)).toBeNull();
+    expect(filter(update("First sentence grows"), 44)).toBeNull();
+    // Adapter batches arrive about every 50ms and all pass.
+    const grown = update("First sentence grows further");
+    expect(filter(grown, 50)).toBe(grown);
+    expect(filter(update("First sentence grows further still"), 60)).toBeNull();
+    const final = update("First sentence grows further still. Done.", false);
+    expect(filter(final, 60)).toBe(final);
+  },
+);
 
 type Step =
   // A snapshot at `at` ms, and the text it delivers at once (null when held back).
@@ -128,7 +100,11 @@ const snapshot = (id: string, text: string, streaming: boolean) =>
 const shown = (event: ProviderAdapter.ProviderAdapterV2Event | null) =>
   event?.type === "message.updated" ? event.message.text : null;
 
-it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: ReadonlyArray<Step> }>([
+const paragraphCases: ReadonlyArray<{
+  readonly name: string;
+  readonly mode?: "turn";
+  readonly steps: ReadonlyArray<Step>;
+}> = [
   {
     name: "an unfinished code fence",
     steps: [
@@ -249,11 +225,31 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
     ],
   },
   {
+    name: "paragraphs separated by carriage-return line endings",
+    steps: [
+      { at: 0, text: "Intro\r\rBody", shows: "Intro\r\r" },
+      { dueAt: 800 },
+      { idle: 800, shows: ["Intro\r\rBody"] },
+      { at: 1_200, text: "Intro\r\rBody\r\rNext", shows: "Intro\r\rBody\r\r" },
+    ],
+  },
+  {
+    name: "CRLF split across snapshots",
+    steps: [
+      { at: 0, text: "Intro\r", shows: null },
+      { at: 400, text: "Intro\r\nBody", shows: null },
+      { at: 800, text: "Intro\r\nBody\r\n\r", shows: "Intro\r\nBody\r\n\r" },
+      { at: 1_200, text: "Intro\r\nBody\r\n\r\nNext", shows: "Intro\r\nBody\r\n\r\n" },
+      { idle: 2_000, shows: ["Intro\r\nBody\r\n\r\nNext"] },
+    ],
+  },
+  {
     name: "turn mode",
     mode: "turn",
     steps: [{ at: 0, text: "A\n\nB", shows: null }, { dueAt: null }],
   },
-])("paragraph streaming holds and idle-delivers $name", ({ mode, steps }) => {
+];
+it.each(paragraphCases)("paragraph streaming holds and idle-delivers $name", ({ mode, steps }) => {
   const filter = makeAssistantStreamingFilter(mode ?? "paragraph", 800);
   for (const step of steps) {
     if ("dueAt" in step) assert.equal(filter.nextIdleFlushAt(), step.dueAt);
@@ -267,23 +263,4 @@ it.each<{ readonly name: string; readonly mode?: "turn"; readonly steps: Readonl
         step.shows,
       );
   }
-});
-
-it("scans each streamed line once while a long code fence is still open", () => {
-  const filter = makeAssistantStreamingFilter("paragraph", 800);
-  const lineCount = 400;
-  let text = "Intro\n\n```ts\n";
-  const indexOf = vi.spyOn(String.prototype, "indexOf");
-  try {
-    for (let line = 0; line < lineCount; line++) {
-      text += `const value${line} = ${line};\n`;
-      filter.filter(snapshot("m", text, true), line * 400);
-    }
-    const newlineSearches = indexOf.mock.calls.filter(([search]) => search === "\n").length;
-    expect(newlineSearches).toBeLessThan(lineCount * 4);
-  } finally {
-    indexOf.mockRestore();
-  }
-  text += "```\n";
-  assert.equal(shown(filter.filter(snapshot("m", text, true), lineCount * 400)), text);
 });

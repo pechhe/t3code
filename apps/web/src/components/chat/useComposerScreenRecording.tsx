@@ -37,7 +37,7 @@ export function useComposerScreenRecording({
     void startScreenRecording(
       {
         target,
-        title: threadTitle || gt("New thread"),
+        title: threadTitle || gt`New thread`,
         open: () =>
           void (typeof target === "string"
             ? navigate({ to: "/draft/$draftId", params: buildDraftThreadRouteParams(target) })
@@ -54,8 +54,8 @@ export function useComposerScreenRecording({
     if (!recordingIntoThisDraft) return false;
     toastManager.add({
       type: "info",
-      title: gt("Still recording your screen."),
-      description: gt("Stop the recording, then send once it's attached."),
+      title: gt`Still recording your screen.`,
+      description: gt`Stop the recording, then send once it's attached.`,
     });
     return true;
   };

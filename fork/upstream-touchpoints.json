@@ -6,67 +6,67 @@
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
       "kind": "source",
-      "maxChangedLines": 5876,
+      "maxChangedLines": 6177,
       "reason": "Core upstream orchestration engine; keep new fork handlers in fork-owned modules with thin dispatch hooks."
     },
     {
       "path": "apps/server/src/ws.ts",
       "kind": "source",
-      "maxChangedLines": 3458,
+      "maxChangedLines": 3884,
       "reason": "Core upstream WebSocket RPC router; keep fork RPC implementations in dedicated server modules."
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
       "kind": "source",
-      "maxChangedLines": 1643,
+      "maxChangedLines": 1661,
       "reason": "Core upstream MCP server surface; route fork tools to fork-owned toolkit modules."
     },
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
       "kind": "source",
-      "maxChangedLines": 1291,
+      "maxChangedLines": 1305,
       "reason": "Core upstream SQLite projection store; keep derived fork logic in fork-owned helpers."
     },
     {
       "path": "packages/contracts/src/orchestrationV2.ts",
       "kind": "source",
-      "maxChangedLines": 1091,
+      "maxChangedLines": 1053,
       "reason": "Shared upstream wire schema; add only additive optional fields or fork-owned sub-modules."
     },
     {
       "path": "apps/web/src/components/ChatView.tsx",
       "kind": "source",
-      "maxChangedLines": 893,
+      "maxChangedLines": 910,
       "reason": "Busiest upstream chat UI component; keep fork UI in sibling components and logic modules."
     },
     {
       "path": "apps/web/src/components/Sidebar.tsx",
       "kind": "source",
-      "maxChangedLines": 469,
+      "maxChangedLines": 438,
       "reason": "Busiest upstream sidebar component; keep fork status/layout helpers in sidebar/ fork modules."
     },
     {
       "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts",
       "kind": "test",
-      "maxChangedLines": 2536,
+      "maxChangedLines": 2429,
       "reason": "Upstream test file; put new fork cases in a sibling *.fork.test.ts per fork/README.md."
     },
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts",
       "kind": "test",
-      "maxChangedLines": 2453,
+      "maxChangedLines": 2563,
       "reason": "Upstream test file; put new fork cases in a sibling *.fork.test.ts per fork/README.md."
     },
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.test.ts",
       "kind": "test",
-      "maxChangedLines": 1915,
+      "maxChangedLines": 1827,
       "reason": "Upstream test file; put new fork cases in a sibling *.fork.test.ts per fork/README.md."
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.test.ts",
       "kind": "test",
-      "maxChangedLines": 1477,
+      "maxChangedLines": 1306,
       "reason": "Upstream test file; put new fork cases in OrchestratorMcpService.fork.test.ts per fork/README.md."
     }
   ]

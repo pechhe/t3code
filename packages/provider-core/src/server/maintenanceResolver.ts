@@ -327,7 +327,7 @@ function isChocolateyClaudeCommandPath(commandPath: string, env: NodeJS.ProcessE
 }
 
 /** `choco search --exact --limit-output` prints `<id>|<version>` for a match and nothing otherwise. */
-export function parseChocolateyLatestVersion(output: string, packageId: string): string | null {
+function parseChocolateyLatestVersion(output: string, packageId: string): string | null {
   for (const line of output.split(/\r?\n/)) {
     const [id, version] = line.trim().split("|", 2);
     if (id?.toLowerCase() === packageId.toLowerCase()) return nonEmptyString(version);
@@ -1269,18 +1269,27 @@ const resolveNpmGlobalPrefix = Effect.fn("resolveNpmGlobalPrefix")(function* (
   }
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const shimDir = path.dirname(context.resolvedCommandPath);
-  const manifestPath = path.join(
-    shimDir,
-    "node_modules",
-    ...packageName.split("/"),
-    "package.json",
-  );
+  const exists = (file: string) => fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false));
+  const hasManifest = (prefix: string) =>
+    exists(path.join(prefix, "node_modules", ...packageName.split("/"), "package.json"));
   // Windows npm shims sit beside node_modules; POSIX project checkouts can mimic this layout.
-  const hasManifest = yield* fileSystem
-    .exists(manifestPath)
-    .pipe(Effect.orElseSucceed(() => false));
-  return hasManifest ? shimDir : null;
+  const shimDir = path.dirname(context.resolvedCommandPath);
+  if (yield* hasManifest(shimDir)) {
+    return shimDir;
+  }
+  // A native binary sits below `<prefix>\node_modules\<pkg>\`. Only a global install also has
+  // npm's root shim; a project dependency keeps its shims in node_modules\.bin.
+  const packageIndex = context.realCommandPath
+    .replaceAll("\\", "/")
+    .toLowerCase()
+    .indexOf(`/node_modules/${packageName.toLowerCase()}/`);
+  if (packageIndex <= 0) {
+    return null;
+  }
+  const prefix = context.realCommandPath.slice(0, packageIndex);
+  const commandName = path.parse(context.realCommandPath).name;
+  const hasRootShim = yield* exists(path.join(prefix, `${commandName}.cmd`));
+  return hasRootShim && (yield* hasManifest(prefix)) ? prefix : null;
 });
 
 export function makePackageManagedProviderMaintenanceResolver(
@@ -1531,7 +1540,7 @@ function deriveVersionAdvisory(input: {
     return {
       status: "behind_latest",
       message:
-        input.capabilities.update === null
+        input.capabilities.update === null && !input.capabilities.managedUpdate
           ? manualUpdateMessage(input.latestVersion, input.capabilities.installPath)
           : PROVIDER_UPDATE_ACTION_TOAST_MESSAGE,
     };
@@ -1576,7 +1585,7 @@ export function createProviderVersionAdvisory(input: {
       resolveLatestProviderUpdateAction(capabilities, latestVersion)?.command ??
       capabilities.manualCommand ??
       null,
-    canUpdate: capabilities.update !== null,
+    canUpdate: capabilities.update !== null || capabilities.managedUpdate !== undefined,
     canInstallVersion: makeTargetedProviderUpdateAction(capabilities, "0.0.0") !== null,
     checkedAt: input.checkedAt ?? null,
     message: advisory.message,
@@ -1643,13 +1652,20 @@ export const resolveLatestNpmVersion = Effect.fn("resolveLatestNpmVersion")(func
 
 export const resolveLatestProviderVersion = Effect.fn("resolveLatestProviderVersion")(function* (
   maintenanceCapabilities: ProviderMaintenanceCapabilities,
+  options?: { readonly fallbackToStale?: boolean },
 ) {
   const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
   const installerKey = installerLatestVersionKey(maintenanceCapabilities);
+  const canFallBackToNpm =
+    maintenanceCapabilities.latestVersion === undefined &&
+    maintenanceCapabilities.packageName !== null;
   if (installerKey && maintenanceCapabilities.lookupLatestVersion) {
     const installable = yield* latestVersions.cached(
       installerKey,
       maintenanceCapabilities.lookupLatestVersion,
+      // When npm is a live fallback (such as bun without npm CLI on PATH), null means
+      // "fall through to npm" rather than "reuse a stale installer answer".
+      { fallbackToStale: options?.fallbackToStale === true && !canFallBackToNpm },
     );
     if (installable !== null) return installable;
   }
@@ -1661,7 +1677,18 @@ export const resolveLatestProviderVersion = Effect.fn("resolveLatestProviderVers
     return null;
   }
 
-  return yield* latestVersions.cached(packageName, fetchNpmLatestVersion(packageName));
+  const npmLatest = yield* latestVersions.cached(packageName, fetchNpmLatestVersion(packageName));
+  if (npmLatest !== null) return npmLatest;
+  // When both live lookups fail, prefer installer history over stale npm history so an older
+  // npm fallback entry cannot mask a newer known installer version.
+  if (options?.fallbackToStale === true) {
+    if (installerKey) {
+      const staleInstallable = yield* latestVersions.lastKnown(installerKey);
+      if (staleInstallable !== null) return staleInstallable;
+    }
+    return yield* latestVersions.lastKnown(packageName);
+  }
+  return null;
 });
 
 export const invalidateLatestProviderVersion = Effect.fn("invalidateLatestProviderVersion")(
@@ -1681,7 +1708,8 @@ export const enrichProviderSnapshotWithVersionAdvisory = Effect.fn(
   snapshot: ServerProvider,
   maintenanceCapabilities?: ProviderMaintenanceCapabilities,
   options?: {
-    readonly enableProviderUpdateChecks: boolean | undefined;
+    readonly enableProviderUpdateChecks?: boolean | undefined;
+    readonly fallbackToStale?: boolean | undefined;
   },
 ) {
   const capabilities =
@@ -1711,7 +1739,9 @@ export const enrichProviderSnapshotWithVersionAdvisory = Effect.fn(
 
   const [latestVersion, componentUpdates] = yield* Effect.all(
     [
-      resolveLatestProviderVersion(capabilities),
+      resolveLatestProviderVersion(capabilities, {
+        fallbackToStale: options?.fallbackToStale !== false,
+      }),
       capabilities.lookupComponentUpdates ?? Effect.succeed([]),
     ],
     { concurrency: "unbounded" },

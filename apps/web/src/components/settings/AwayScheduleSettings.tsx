@@ -31,8 +31,8 @@ export function AwayScheduleSettings() {
     } else if (change.timezone !== undefined && !isValidAwayTimezone(change.timezone.trim())) {
       toastManager.add({
         type: "warning",
-        title: gt("Timezone not saved"),
-        description: gt("Use an IANA timezone such as Europe/London, or leave it empty."),
+        title: gt`Timezone not saved`,
+        description: gt`Use an IANA timezone such as Europe/London, or leave it empty.`,
       });
     }
   };
@@ -41,18 +41,16 @@ export function AwayScheduleSettings() {
   const timezoneHint = browserTimezone();
 
   return (
-    <SettingsSection id="scheduled-away-section" title={gt("Scheduled Away")}>
+    <SettingsSection id="scheduled-away-section" title={gt`Scheduled Away`}>
       <SettingsRow
         serverScoped
         settingKeys={["awaySchedule"]}
         {...setting("scheduled-away")}
-        description={gt(
-          "Turn Away on automatically at the start time. It turns off on your first message after the cutoff.",
-        )}
+        description={gt`Turn Away on automatically at the start time. It turns off on your first message after the cutoff.`}
         resetAction={
           dirty ? (
             <SettingResetButton
-              ariaLabel={gt("Reset scheduled Away to default")}
+              ariaLabel={gt`Reset scheduled Away to default`}
               onClick={() => updateSettings({ awaySchedule: DEFAULT_AWAY_SCHEDULE })}
             />
           ) : null
@@ -62,7 +60,7 @@ export function AwayScheduleSettings() {
             settingKeys={["awaySchedule"]}
             checked={schedule.enabled}
             onCheckedChange={(checked) => save({ enabled: Boolean(checked) })}
-            aria-label={gt("Scheduled Away")}
+            aria-label={gt`Scheduled Away`}
           />
         }
       />
@@ -70,7 +68,7 @@ export function AwayScheduleSettings() {
         serverScoped
         settingKeys={["awaySchedule"]}
         {...setting("scheduled-away-start")}
-        description={gt("Away turns on at this time each day.")}
+        description={gt`Away turns on at this time each day.`}
         control={
           <DraftInput
             size="sm"
@@ -79,7 +77,7 @@ export function AwayScheduleSettings() {
             value={mixed ? "" : schedule.startTime}
             onCommit={(next) => save({ startTime: next })}
             disabled={disabled}
-            aria-label={gt("Away start time")}
+            aria-label={gt`Away start time`}
           />
         }
       />
@@ -87,9 +85,7 @@ export function AwayScheduleSettings() {
         serverScoped
         settingKeys={["awaySchedule"]}
         {...setting("scheduled-away-auto-off")}
-        description={gt(
-          "Messages between the start time and this cutoff keep Away on. The first one after it turns Away off.",
-        )}
+        description={gt`Messages between the start time and this cutoff keep Away on. The first one after it turns Away off.`}
         control={
           <DraftInput
             size="sm"
@@ -98,7 +94,7 @@ export function AwayScheduleSettings() {
             value={mixed ? "" : schedule.autoOffAfterTime}
             onCommit={(next) => save({ autoOffAfterTime: next })}
             disabled={disabled}
-            aria-label={gt("Away morning auto-off after")}
+            aria-label={gt`Away morning auto-off after`}
           />
         }
       />
@@ -106,19 +102,17 @@ export function AwayScheduleSettings() {
         serverScoped
         settingKeys={["awaySchedule"]}
         {...setting("scheduled-away-timezone")}
-        description={gt(
-          "An IANA timezone such as Europe/London. Leave empty for the server's own.",
-        )}
+        description={gt`An IANA timezone such as Europe/London. Leave empty for the server's own.`}
         control={
           <DraftInput
             size="sm"
             className="w-full sm:w-56"
             value={mixed ? "" : schedule.timezone}
             onCommit={(next) => save({ timezone: next })}
-            placeholder={mixed ? gt("Mixed") : (timezoneHint ?? gt("Server local timezone"))}
+            placeholder={mixed ? gt`Mixed` : (timezoneHint ?? gt`Server local timezone`)}
             spellCheck={false}
             disabled={disabled}
-            aria-label={gt("Away timezone")}
+            aria-label={gt`Away timezone`}
           />
         }
       />

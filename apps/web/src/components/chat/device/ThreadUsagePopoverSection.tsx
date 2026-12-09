@@ -5,7 +5,7 @@ import {
   type ThreadUsageStats,
   WS_METHODS,
 } from "@t3tools/contracts";
-import { T, Var, useGT, useMessages } from "gt-react";
+import { T, Var, useGT, useMessages, plural, part } from "gt-react";
 import { type PointerEvent, useState } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
@@ -179,7 +179,7 @@ function ContextSawtoothCard(props: {
           <>
             <span className="min-w-0 truncate text-foreground">
               <span className="text-muted-foreground">
-                {gt("Now", { $context: "current context size label" })}{" "}
+                {gt({ context: "current context size label" })`Now`}{" "}
               </span>
               <span className="font-semibold">{formatTokenCount(liveTokens)}</span>
               {compactAtTokens !== null && compactAtTokens > 0 ? (
@@ -203,7 +203,7 @@ function ContextSawtoothCard(props: {
                   compactionPct >= 90 ? "shrink-0 text-warning" : "shrink-0 text-muted-foreground"
                 }
               >
-                {gt("{percent}% to compact", { percent: compactionPct })}
+                {gt`${{ percent: compactionPct }}% to compact`}
               </span>
             ) : null}
           </>
@@ -220,14 +220,7 @@ function ContextSawtoothCard(props: {
             }
           />
           <TooltipPopup side="left">
-            {gt(
-              "After the last compaction, context stayed at {floor} ({share}% of the {limit} compact line), leaving little headroom before the next compaction.",
-              {
-                floor: formatTokenCount(geometry.floorWarning.floorTokens),
-                share: geometry.floorWarning.sharePercent,
-                limit: formatTokenCount(geometry.floorWarning.compactAtTokens),
-              },
-            )}
+            {gt`After the last compaction, context stayed at ${{ floor: formatTokenCount(geometry.floorWarning.floorTokens) }} (${{ share: geometry.floorWarning.sharePercent }}% of the ${{ limit: formatTokenCount(geometry.floorWarning.compactAtTokens) }} compact line), leaving little headroom before the next compaction.`}
           </TooltipPopup>
         </Tooltip>
       ) : null}
@@ -236,7 +229,7 @@ function ContextSawtoothCard(props: {
         className="block h-[76px] w-full cursor-crosshair overflow-visible"
         viewBox={`0 0 ${geometry.width} ${geometry.height}`}
         role="img"
-        aria-label={gt("Context size and cache hit across turns")}
+        aria-label={gt`Context size and cache hit across turns`}
         onPointerMove={updateHover}
         onPointerLeave={() => setHoverIndex(null)}
       >
@@ -343,22 +336,22 @@ function ContextSawtoothCard(props: {
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <span className="inline-block size-1.5 shrink-0 rounded-xs bg-info" />
-            {gt("Cached", { $context: "prompt cache read legend" })}
+            {gt({ context: "prompt cache read legend" })`Cached`}
           </span>
           <span className="inline-flex items-center gap-1 whitespace-nowrap">
             <span className="inline-block size-1.5 shrink-0 rounded-xs bg-success" />
-            {gt("Fresh", { $context: "uncached input legend" })}
+            {gt({ context: "uncached input legend" })`Fresh`}
           </span>
           {geometry.compactions.length > 0 ? (
             <span className="inline-flex items-center gap-1 whitespace-nowrap">
               <span className="inline-block size-2 shrink-0 rounded-full border border-foreground" />
-              {gt("Compact", { $context: "compaction marker legend" })}
+              {gt({ context: "compaction marker legend" })`Compact`}
             </span>
           ) : null}
           {geometry.recalls.length > 0 ? (
             <span className="inline-flex items-center gap-1 whitespace-nowrap">
               <span className="inline-block size-1.5 shrink-0 rotate-45 bg-warning" />
-              {gt("Recall", { $context: "context recall marker legend" })}
+              {gt({ context: "context recall marker legend" })`Recall`}
             </span>
           ) : null}
         </div>
@@ -367,22 +360,17 @@ function ContextSawtoothCard(props: {
             <TooltipTrigger
               render={
                 <span className="shrink-0 cursor-default font-mono tabular-nums">
-                  {gt("~{count}/compact", { count: geometry.avgTurnsPerCompaction })}
+                  {gt`~${{ count: geometry.avgTurnsPerCompaction }}/compact`}
                 </span>
               }
             />
             <TooltipPopup side="left">
-              {gt(
-                "{total, plural, one {{total} turn total} other {{total} turns total}} · {avg, plural, one {avg {avg} turn between compactions} other {avg {avg} turns between compactions}}",
-                { total: stats.turnCount, avg: geometry.avgTurnsPerCompaction },
-              )}
+              {gt`${plural({ total: stats.turnCount }, { one: part`${{ total: stats.turnCount }} turn total`, other: part`${{ total: stats.turnCount }} turns total` })} · ${plural({ avg: geometry.avgTurnsPerCompaction }, { one: part`avg ${{ avg: geometry.avgTurnsPerCompaction }} turn between compactions`, other: part`avg ${{ avg: geometry.avgTurnsPerCompaction }} turns between compactions` })}`}
             </TooltipPopup>
           </Tooltip>
         ) : (
           <span className="shrink-0 font-mono tabular-nums">
-            {gt("{count, plural, one {{count} turn} other {{count} turns}}", {
-              count: stats.turnCount,
-            })}
+            {gt`${plural({ count: stats.turnCount }, { one: part`${{ count: stats.turnCount }} turn`, other: part`${{ count: stats.turnCount }} turns` })}`}
           </span>
         )}
       </div>
@@ -507,7 +495,7 @@ export function ThreadUsagePopoverSection(props: {
             <TooltipTrigger
               render={
                 <span className="cursor-default font-medium text-muted-foreground">
-                  {share.kind !== "empty" ? share.title : gt("Effective spend")}
+                  {share.kind !== "empty" ? share.title : gt`Effective spend`}
                 </span>
               }
             />
@@ -516,8 +504,8 @@ export function ThreadUsagePopoverSection(props: {
                 <span className="flex flex-col">
                   <span className="text-muted-foreground">
                     {share.kind === "unpriced"
-                      ? gt("Raw token totals for this thread (model has no rate entry yet)")
-                      : gt("API-equivalent spend and the uncached input tokens that cost the same")}
+                      ? gt`Raw token totals for this thread (model has no rate entry yet)`
+                      : gt`API-equivalent spend and the uncached input tokens that cost the same`}
                   </span>
                   {usageBreakdownLines(stats, resolve).map((line) => (
                     <span key={line} className="tabular-nums">
@@ -542,7 +530,7 @@ export function ThreadUsagePopoverSection(props: {
                 </>
               )
             ) : loading ? (
-              <span className="text-muted-foreground">{gt("reading…")}</span>
+              <span className="text-muted-foreground">{gt`reading…`}</span>
             ) : (
               <span className="text-muted-foreground">-</span>
             )}
@@ -602,8 +590,8 @@ export function ThreadUsagePopoverSection(props: {
             data-stale={quotasLoading || undefined}
           >
             <div className="flex items-baseline justify-between gap-2 text-2xs">
-              <span className="font-medium text-muted-foreground">{gt("Est. weekly quota")}</span>
-              <span className="font-mono text-muted-foreground">{gt("slice of week used")}</span>
+              <span className="font-medium text-muted-foreground">{gt`Est. weekly quota`}</span>
+              <span className="font-mono text-muted-foreground">{gt`slice of week used`}</span>
             </div>
             <div className="flex flex-col gap-2">
               {quotas.map((row) => (

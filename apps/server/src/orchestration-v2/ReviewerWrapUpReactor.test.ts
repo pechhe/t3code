@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -229,7 +230,7 @@ const wrapUpHarness = Effect.fn("wrapUpHarness")(function* (
   const database = Sqlite.layerMemory;
   const runtime = Layer.mergeAll(
     database,
-    ProjectionStore.layer.pipe(Layer.provide(database)),
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(database)),
     Layer.mock(ManagedAgent.ManagedAgentService)({
       snapshot: () => Effect.succeed(wrapUpPolicy),
     }),

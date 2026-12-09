@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -57,7 +58,10 @@ const layerTest = UnattendedReactor.layer.pipe(
     Layer.mergeAll(
       layerDatabase,
       serverSettingsLayer,
-      ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+      ProjectionStore.layer.pipe(
+        Layer.provide(NodeCrypto.layerDigest),
+        Layer.provide(layerDatabase),
+      ),
       ProviderReplayHarness.layerWithRegistry(
         { name: "unattended" },
         ProviderAdapterRegistry.layerFromAdapters([adapter]),

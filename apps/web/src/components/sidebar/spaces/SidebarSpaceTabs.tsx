@@ -6,7 +6,7 @@ import { useGT } from "gt-react";
 
 import { DraftId } from "../../../composerDraftStore";
 import type { ProjectFaviconProject } from "../../ProjectFavicon";
-import { resolveSidebarRowStatus } from "../../Sidebar.logic";
+import { resolveThreadListRowStatus } from "@t3tools/client-runtime/state/thread-status";
 import {
   spacesNeedingAttention,
   type SidebarSpaceKey,
@@ -42,7 +42,7 @@ export function SidebarSpaceTabs(props: {
     threads: props.threads.filter((thread) => thread.archivedAt == null),
     visitedAt: props.visitedAt,
     signalOf: (thread) => ({
-      status: resolveSidebarRowStatus(thread),
+      status: resolveThreadListRowStatus(thread),
       wokeAt: threadWokeAt(thread, { now: props.now }),
       lastVisitedAt: thread.lastVisitedAt,
       settled: thread.settledOverride === "settled",
@@ -69,7 +69,7 @@ export function SidebarSpaceTabs(props: {
       activeSpace={activeSpace}
       onSelect={select}
       tabs={[
-        { space: null, label: gt("Coding"), needsAttention: attention.has(null) },
+        { space: null, label: gt`Coding`, needsAttention: attention.has(null) },
         ...membership.separateKeys.map((key) => {
           const group = groupOf(key);
           return {

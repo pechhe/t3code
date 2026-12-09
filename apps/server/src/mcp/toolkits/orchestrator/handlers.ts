@@ -24,6 +24,13 @@ import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import * as ThreadDirectory from "../../../peers/ThreadDirectory.ts";
 
+// A linked machine with Thread groups on answers with groups; this machine's setting still decides.
+const groupsHidden = Effect.map(
+  McpInvocationContext.McpInvocationContext,
+  (scope) => scope.threadGroups !== true,
+);
+const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
+
 const decodeScheduledTaskSchedule = Schema.decodeUnknownEffect(OrchestratorMcpSchedule);
 /** A check-back is a wait on the thread, not a scheduled task. */
 const refuseCheckBack = new OrchestratorMcpFailure({
@@ -162,15 +169,18 @@ export const handlers = {
           threadId: caller.thread.threadId,
           taskIds: input.taskIds,
           awaited: input.waiting ?? true,
+          needsUserAction: input.needsUserAction === true,
         })
         .pipe(
           Effect.mapError(
             (cause) =>
               new OrchestratorMcpFailure({
                 code:
-                  cause.reason === "unsupported" || cause.reason === "unmatched"
-                    ? "invalid_request"
-                    : "orchestration_error",
+                  cause.reason === "unmatched"
+                    ? "task_not_found"
+                    : cause.reason === "unsupported" || cause.reason === "user_action_unsupported"
+                      ? "invalid_request"
+                      : "orchestration_error",
                 message: cause.message,
               }),
           ),
@@ -290,7 +300,7 @@ export const handlers = {
       return yield* service.createThreads(scope, input);
     }),
   ),
-  t3_thread_list: McpToolAccess.reads((input) =>
+  t3_thread_list: McpToolAccess.readsHistory((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -319,38 +329,61 @@ export const handlers = {
             );
         if (Option.isSome(link)) {
           const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-          if (Option.isSome(forwarding))
-            return yield* forwarding.value.call(
+          if (Option.isSome(forwarding)) {
+            const listed = yield* forwarding.value.call(
               scope,
               OrchestratorToolkit.tools.t3_thread_list,
               input.environmentId,
               input,
             );
+            return (yield* groupsHidden)
+              ? { ...listed, threads: listed.threads.map(withoutGroup) }
+              : listed;
+          }
         }
       }
       const directory = yield* ThreadDirectory.ThreadDirectory;
-      return yield* directory.listAcross({
+      const listed = yield* directory.listAcross({
         query: input,
         localId: scope.environmentId,
         fromPeer: scope.client?.access === "peer-threads",
         local: service.listThreads(scope, input),
       });
+      if (!(yield* groupsHidden)) return listed;
+      return {
+        ...listed,
+        threads: listed.threads.map(withoutGroup),
+        environments: listed.environments.map((answer) =>
+          answer.page === null
+            ? answer
+            : {
+                ...answer,
+                page: { ...answer.page, threads: answer.page.threads.map(withoutGroup) },
+              },
+        ),
+      };
     }),
   ),
-  t3_thread_read: McpToolAccess.reads((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      const directory = yield* ThreadDirectory.ThreadDirectory;
-      const { environmentId, ...local } = input;
-      return yield* directory.readAcross({
-        environmentId,
-        localId: scope.environmentId,
-        fromPeer: scope.client?.access === "peer-threads",
-        arguments: local,
-        local: service.readThread(scope, local),
-      });
-    }),
+  t3_thread_read: McpToolAccess.afterForwarding(
+    McpToolAccess.readsHistory((input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const directory = yield* ThreadDirectory.ThreadDirectory;
+        const { environmentId, ...local } = input;
+        return yield* directory.readAcross({
+          environmentId,
+          localId: scope.environmentId,
+          fromPeer: scope.client?.access === "peer-threads",
+          arguments: local,
+          local: service.readThread(scope, local),
+        });
+      }),
+    ),
+    (_input, _environmentId, read) =>
+      Effect.map(groupsHidden, (hidden) =>
+        hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
+      ),
   ),
   t3_thread_update: McpToolAccess.writesThreads(
     (input) => [input.threadId],
@@ -430,15 +463,14 @@ export const handlers = {
       }),
   ),
   t3_thread_handoff: McpToolAccess.writesThreads(
-    (input) => [input.threadId],
+    () => [],
     (input) =>
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const handoff = yield* ThreadHandoff.ThreadHandoff;
-        const state = yield* handoff
-          .start({
-            threadId: input.threadId,
-            callerThreadId: scope.thread?.threadId,
+        // An agent only asks: the user confirms in the thread and picks the machine.
+        const proposed = yield* handoff
+          .propose(scope, {
             environmentId: input.environmentId,
             projectId: input.projectId,
             continuationPrompt: input.continuationPrompt,
@@ -458,18 +490,12 @@ export const handlers = {
             ),
           );
         return {
-          state: state.state,
-          environmentId: state.environmentId,
-          label: state.label,
-          threadId: state.state === "departed" ? state.threadId : null,
-          message:
-            state.state === "pending"
-              ? `This thread moves to ${state.label} when this turn ends. End the turn now; a message to this thread before then cancels the move.`
-              : state.state === "departed"
-                ? `The thread moved to ${state.label}.`
-                : state.state === "failed"
-                  ? `The move failed: ${state.lastError}`
-                  : `The thread is moving to ${state.label}.`,
+          state: "proposed" as const,
+          environmentId: proposed.environmentId ?? null,
+          label: proposed.label ?? null,
+          message: `The user was asked to confirm the move${
+            proposed.label === undefined ? "" : ` to ${proposed.label}`
+          } in a card. End your turn: the thread moves if they accept and stays here if they decline. Do not ask again.`,
         };
       }),
   ),
@@ -510,6 +536,15 @@ export const handlers = {
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         return yield* service.interruptThread(scope, input);
+      }),
+  ),
+  t3_thread_force_stop: McpToolAccess.writesThreads(
+    (input) => [input.threadId],
+    (input) =>
+      Effect.gen(function* () {
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service.forceStopThread(scope, input);
       }),
   ),
 } satisfies McpToolAccess.Handlers<typeof OrchestratorToolkit.tools>;

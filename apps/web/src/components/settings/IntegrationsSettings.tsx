@@ -47,7 +47,7 @@ import { PREVIEW_VIEWPORT_PRESETS } from "@t3tools/shared/previewViewport";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
 import { useRef, useState } from "react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { m as resolveNow, type MessageResolver } from "../../i18n/messages";
 
 import { ScreenRotationIcon } from "~/browser/ScreenRotationIcon";
@@ -104,7 +104,6 @@ import {
   SelectValue,
 } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
   getClientSettings,
   persistClientSettingsUpdate,
@@ -126,6 +125,7 @@ import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { BrowserImportWizard, type WizardTarget } from "./BrowserImportWizard";
 import type { ImportOutcome } from "./browserImportWizard.logic";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 const FILL_VALUE = "fill";
 const RESPONSIVE_VALUE = "responsive";
@@ -173,10 +173,10 @@ const RESPONSIVE_SEED_SIZE = { width: 1280, height: 800 } as const;
 
 const NO_GROUPING: Intl.NumberFormatOptions = { useGrouping: false };
 
-const APPEARANCE_LABELS: Readonly<Record<PreviewAppearancePreference, string>> = {
-  system: msg("System", { $context: "appearance follows the system" }),
-  light: msg("Light", { $context: "appearance" }),
-  dark: msg("Dark", { $context: "appearance" }),
+const APPEARANCE_LABELS: Readonly<Record<PreviewAppearancePreference, string | Msg>> = {
+  system: msg({ context: "appearance follows the system" })`System`,
+  light: msg({ context: "appearance" })`Light`,
+  dark: msg({ context: "appearance" })`Dark`,
 };
 
 const zoomLabel = (zoomFactor: number) => `${Math.round(zoomFactor * 100)}%`;
@@ -194,7 +194,7 @@ class ProfileLimitReachedError extends Schema.TaggedError<ProfileLimitReachedErr
 
 const isProfileLimitReachedError = Schema.is(ProfileLimitReachedError);
 
-export const importFailureReason = (cause: unknown): BrowserImportFailureReason => {
+const importFailureReason = (cause: unknown): BrowserImportFailureReason => {
   const message = String((cause as { message?: unknown } | undefined)?.message ?? "");
   return (
     BrowserImportFailureReason.literals.find((reason) => message.includes(`failed: ${reason}.`)) ??
@@ -206,7 +206,7 @@ export const importFailureReason = (cause: unknown): BrowserImportFailureReason 
  * The desktop's refusal when the machine's managed policy forbids cookie import. IPC wraps the
  * message in its own prefixes, so the sentence is matched on the contract's wording.
  */
-export const importPolicyRefusal = (cause: unknown): string | undefined => {
+const importPolicyRefusal = (cause: unknown): string | undefined => {
   const message = String((cause as { message?: unknown } | undefined)?.message ?? "");
   return (
     /The managed policy at .* importing browser cookies is not allowed\./u.exec(message)?.[0] ??
@@ -387,13 +387,11 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
     <SettingsRow
       {...searchableSetting("browser-default-viewport")}
       devicePreference
-      description={gt(
-        "Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.",
-      )}
+      description={gt`Tab size for you and agents. Fill fits the panel; other sizes show the device toolbar.`}
       resetAction={
         !disabled && viewport._tag !== DEFAULT_BROWSER_VIEWPORT._tag ? (
           <SettingResetButton
-            ariaLabel={gt("Reset default browser viewport to default")}
+            ariaLabel={gt`Reset default browser viewport to default`}
             onClick={() => updateSettings({ browserDefaultViewport: DEFAULT_BROWSER_VIEWPORT })}
           />
         ) : null
@@ -408,7 +406,7 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
             <SelectTrigger
               size="sm"
               className="w-full min-w-0 sm:w-44"
-              aria-label={gt("Default browser viewport")}
+              aria-label={gt`Default browser viewport`}
             >
               <SelectValue>{viewportSelectLabel(viewport, m)}</SelectValue>
             </SelectTrigger>
@@ -421,7 +419,7 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
               </SelectItem>
               <SelectGroup>
                 <SelectGroupLabel>
-                  {gt("Standard", { $context: "standard viewport sizes" })}
+                  {gt({ context: "standard viewport sizes" })`Standard`}
                 </SelectGroupLabel>
                 {PREVIEW_VIEWPORT_PRESETS.map((preset) => (
                   <SelectItem key={preset.id} value={preset.id}>
@@ -451,7 +449,7 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
               >
                 <NumberFieldGroup>
                   <NumberFieldInput
-                    aria-label={gt("Default viewport width")}
+                    aria-label={gt`Default viewport width`}
                     onKeyDown={commitNumberFieldOnEnter}
                   />
                 </NumberFieldGroup>
@@ -469,35 +467,35 @@ function BrowserViewportSetting({ disabled }: { readonly disabled: boolean }) {
               >
                 <NumberFieldGroup>
                   <NumberFieldInput
-                    aria-label={gt("Default viewport height")}
+                    aria-label={gt`Default viewport height`}
                     onKeyDown={commitNumberFieldOnEnter}
                   />
                 </NumberFieldGroup>
               </NumberField>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      size="icon-sm"
-                      variant="ghost-muted"
-                      disabled={disabled}
-                      aria-label={
-                        presentedSize.height >= presentedSize.width
-                          ? gt("Rotate to landscape")
-                          : gt("Rotate to portrait")
-                      }
-                      onClick={() =>
-                        updateSettings({ browserDefaultViewport: rotateViewport(sized) })
-                      }
-                    >
-                      <ScreenRotationIcon />
-                    </Button>
-                  }
-                />
-                <TooltipPopup side="top">
-                  <T>Rotate</T>
-                </TooltipPopup>
-              </Tooltip>
+              <SharedTooltipTrigger
+                render={
+                  <Button
+                    size="icon-sm"
+                    variant="ghost-muted"
+                    disabled={disabled}
+                    aria-label={
+                      presentedSize.height >= presentedSize.width
+                        ? gt`Rotate to landscape`
+                        : gt`Rotate to portrait`
+                    }
+                    onClick={() =>
+                      updateSettings({ browserDefaultViewport: rotateViewport(sized) })
+                    }
+                  >
+                    <ScreenRotationIcon />
+                  </Button>
+                }
+                label={
+                  <>
+                    <T>Rotate</T>
+                  </>
+                }
+              />
             </div>
           ) : null}
         </div>
@@ -516,11 +514,11 @@ function BrowserZoomSetting({ disabled }: { readonly disabled: boolean }) {
     <SettingsRow
       {...searchableSetting("browser-default-zoom")}
       devicePreference
-      description={gt("Page zoom applied to new browser tabs.")}
+      description={gt`Page zoom applied to new browser tabs.`}
       resetAction={
         !disabled && zoomFactor !== DEFAULT_PREVIEW_ZOOM_FACTOR ? (
           <SettingResetButton
-            ariaLabel={gt("Reset default browser zoom to default")}
+            ariaLabel={gt`Reset default browser zoom to default`}
             onClick={() =>
               updateSettings({ browserDefaultZoomFactor: DEFAULT_PREVIEW_ZOOM_FACTOR })
             }
@@ -536,11 +534,7 @@ function BrowserZoomSetting({ disabled }: { readonly disabled: boolean }) {
             if (next !== undefined) updateSettings({ browserDefaultZoomFactor: next });
           }}
         >
-          <SelectTrigger
-            size="sm"
-            className="w-full sm:w-40"
-            aria-label={gt("Default browser zoom")}
-          >
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Default browser zoom`}>
             <SelectValue>{zoomLabel(zoomFactor)}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -567,11 +561,11 @@ function BrowserAppearanceSetting({ disabled }: { readonly disabled: boolean }) 
     <SettingsRow
       {...searchableSetting("browser-default-appearance")}
       devicePreference
-      description={gt("The color scheme pages are told to prefer. System follows your OS setting.")}
+      description={gt`The color scheme pages are told to prefer. System follows your OS setting.`}
       resetAction={
         !disabled && appearance !== DEFAULT_PREVIEW_APPEARANCE ? (
           <SettingResetButton
-            ariaLabel={gt("Reset default browser appearance to default")}
+            ariaLabel={gt`Reset default browser appearance to default`}
             onClick={() => updateSettings({ browserDefaultAppearance: DEFAULT_PREVIEW_APPEARANCE })}
           />
         ) : null
@@ -589,7 +583,7 @@ function BrowserAppearanceSetting({ disabled }: { readonly disabled: boolean }) 
           <SelectTrigger
             size="sm"
             className="w-full sm:w-40"
-            aria-label={gt("Default browser appearance")}
+            aria-label={gt`Default browser appearance`}
           >
             <SelectValue>{m(APPEARANCE_LABELS[appearance])}</SelectValue>
           </SelectTrigger>
@@ -617,14 +611,12 @@ function BrowserRecordingInputSettings({ disabled }: { readonly disabled: boolea
       <SettingsRow
         {...searchableSetting("browser-recording-key-presses")}
         devicePreference
-        description={gt(
-          "Show pressed keys and shortcuts in new recordings. Password fields are excluded.",
-        )}
+        description={gt`Show pressed keys and shortcuts in new recordings. Password fields are excluded.`}
         control={
           <Switch
             disabled={disabled}
             checked={showKeys}
-            aria-label={gt("Show key presses in recordings")}
+            aria-label={gt`Show key presses in recordings`}
             onCheckedChange={(checked) =>
               updateSettings({ browserRecordingShowKeyPresses: Boolean(checked) })
             }
@@ -634,12 +626,12 @@ function BrowserRecordingInputSettings({ disabled }: { readonly disabled: boolea
       <SettingsRow
         {...searchableSetting("browser-recording-mouse-presses")}
         devicePreference
-        description={gt("Highlight mouse presses and held buttons in new recordings.")}
+        description={gt`Highlight mouse presses and held buttons in new recordings.`}
         control={
           <Switch
             disabled={disabled}
             checked={showMouse}
-            aria-label={gt("Show mouse presses in recordings")}
+            aria-label={gt`Show mouse presses in recordings`}
             onCheckedChange={(checked) =>
               updateSettings({ browserRecordingShowMousePresses: Boolean(checked) })
             }
@@ -660,11 +652,11 @@ function BrowserRecordingFrameRateSetting({ disabled }: { readonly disabled: boo
     <SettingsRow
       {...searchableSetting("browser-recording-frame-rate")}
       devicePreference
-      description={gt("Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.")}
+      description={gt`Maximum recording rate. 30 fps saves CPU and storage; 60 fps is smoother.`}
       resetAction={
         !disabled && frameRate !== DEFAULT_BROWSER_RECORDING_FRAME_RATE ? (
           <SettingResetButton
-            ariaLabel={gt("Reset browser recording frame rate to default")}
+            ariaLabel={gt`Reset browser recording frame rate to default`}
             onClick={() =>
               updateSettings({ browserRecordingFrameRate: DEFAULT_BROWSER_RECORDING_FRAME_RATE })
             }
@@ -685,7 +677,7 @@ function BrowserRecordingFrameRateSetting({ disabled }: { readonly disabled: boo
           <SelectTrigger
             size="sm"
             className="w-full sm:w-40"
-            aria-label={gt("Browser recording frame rate")}
+            aria-label={gt`Browser recording frame rate`}
           >
             <SelectValue>{frameRate} fps</SelectValue>
           </SelectTrigger>
@@ -718,13 +710,11 @@ function BrowserLinkTargetSetting({ disabled }: { readonly disabled: boolean }) 
     <SettingsRow
       {...searchableSetting("browser-link-target")}
       devicePreference
-      description={gt(
-        "Where links in the chat and terminal open. Hold ⌘ or Ctrl while clicking a link to open it in your default browser either way.",
-      )}
+      description={gt`Where links in the chat and terminal open. Hold ⌘ or Ctrl while clicking a link to open it in your default browser either way.`}
       resetAction={
         !disabled && linkTarget !== DEFAULT_BROWSER_LINK_TARGET ? (
           <SettingResetButton
-            ariaLabel={gt("Reset link target to default")}
+            ariaLabel={gt`Reset link target to default`}
             onClick={() => updateSettings({ browserLinkTarget: DEFAULT_BROWSER_LINK_TARGET })}
           />
         ) : null
@@ -739,7 +729,7 @@ function BrowserLinkTargetSetting({ disabled }: { readonly disabled: boolean }) 
             }
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Open links in")}>
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Open links in`}>
             <SelectValue>{m(LINK_TARGET_LABELS[linkTarget])}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -755,14 +745,14 @@ function BrowserLinkTargetSetting({ disabled }: { readonly disabled: boolean }) 
   );
 }
 
-const SEARCH_ENGINE_LABELS: Readonly<Record<BrowserSearchEngine, string>> = {
+const SEARCH_ENGINE_LABELS: Readonly<Record<BrowserSearchEngine, string | Msg>> = {
   duckduckgo: "DuckDuckGo",
   google: "Google",
   bing: "Bing",
   brave: "Brave Search",
   kagi: "Kagi",
   ecosia: "Ecosia",
-  custom: msg("Custom", { $context: "custom search engine" }),
+  custom: msg({ context: "custom search engine" })`Custom`,
 };
 
 function BrowserSearchEngineSetting() {
@@ -778,11 +768,11 @@ function BrowserSearchEngineSetting() {
       <SettingsRow
         {...searchableSetting("browser-search-engine")}
         devicePreference
-        description={gt("What the address bar searches when you type something that isn't a URL.")}
+        description={gt`What the address bar searches when you type something that isn't a URL.`}
         resetAction={
           engine !== DEFAULT_BROWSER_SEARCH_ENGINE || customUrl !== "" ? (
             <SettingResetButton
-              ariaLabel={gt("Reset search engine to default")}
+              ariaLabel={gt`Reset search engine to default`}
               onClick={() =>
                 updateSettings({
                   browserSearchEngine: DEFAULT_BROWSER_SEARCH_ENGINE,
@@ -802,7 +792,7 @@ function BrowserSearchEngineSetting() {
               }
             }}
           >
-            <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Search engine")}>
+            <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Search engine`}>
               <SelectValue>{m(SEARCH_ENGINE_LABELS[engine])}</SelectValue>
             </SelectTrigger>
             <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -817,20 +807,20 @@ function BrowserSearchEngineSetting() {
       />
       {engine === "custom" ? (
         <SettingsRow
-          title={gt("Custom search URL")}
+          title={gt`Custom search URL`}
           devicePreference
-          description={gt("Use %s where the search terms go.")}
+          description={gt`Use %s where the search terms go.`}
           status={
             isValidSearchUrlTemplate(customUrl)
               ? undefined
-              : gt("Enter an http or https URL containing %s. Searches use DuckDuckGo until then.")
+              : gt`Enter an http or https URL containing %s. Searches use DuckDuckGo until then.`
           }
           control={
             <DraftInput
               nativeInput
               size="sm"
               className="w-full sm:w-64"
-              aria-label={gt("Custom search URL")}
+              aria-label={gt`Custom search URL`}
               placeholder="https://example.com/search?q=%s"
               autoCapitalize="none"
               spellCheck={false}
@@ -854,13 +844,11 @@ export function PullRequestLinksOpenInAppSetting() {
   return (
     <SettingsRow
       {...searchableSetting("pull-request-links-open-in-app")}
-      description={gt(
-        "Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host.",
-      )}
+      description={gt`Clicking a pull request link opens it in T3 Code. Turn off to open pull request links like any other link, on your git host.`}
       resetAction={
         openInApp ? null : (
           <SettingResetButton
-            ariaLabel={gt("Reset open pull requests in T3 Code to default")}
+            ariaLabel={gt`Reset open pull requests in T3 Code to default`}
             onClick={() => updateSettings({ pullRequestLinksOpenInApp: true })}
           />
         )
@@ -871,7 +859,7 @@ export function PullRequestLinksOpenInAppSetting() {
           onCheckedChange={(checked) =>
             updateSettings({ pullRequestLinksOpenInApp: Boolean(checked) })
           }
-          aria-label={gt("Open pull requests in T3 Code")}
+          aria-label={gt`Open pull requests in T3 Code`}
         />
       }
     />
@@ -889,7 +877,7 @@ function DeviceIntegrationSettings() {
 
   return (
     <>
-      <SettingsSection id="devices" title={gt("Devices")}>
+      <SettingsSection id="devices" title={gt`Devices`}>
         <DeviceIntegrationControls
           key={`${environmentId}:${JSON.stringify(search)}`}
           environmentId={environmentId}
@@ -959,10 +947,8 @@ function DeviceIntegrationControls({
     if (failed.length > 0) {
       toastManager.add({
         type: "error",
-        title: gt("Device settings not saved on all environments"),
-        description: gt("Could not update {environments}.", {
-          environments: failed.map((environment) => environment.label).join(", "),
-        }),
+        title: gt`Device settings not saved on all environments`,
+        description: gt`Could not update ${{ environments: failed.map((environment) => environment.label).join(", ") }}.`,
       });
     }
   };
@@ -993,7 +979,7 @@ function DeviceIntegrationControls({
                   .finally(() => setPending(null));
               }}
             >
-              {pending === `update-${tool}` ? gt("Updating…") : gt("Update", { $context: "verb" })}
+              {pending === `update-${tool}` ? gt`Updating…` : gt({ context: "verb" })`Update`}
             </Button>
           ) : null}
           {state.supportsToolInspection ? (
@@ -1009,7 +995,7 @@ function DeviceIntegrationControls({
                 );
               }}
             >
-              {pending === "check" ? gt("Checking…") : gt("Check versions")}
+              {pending === "check" ? gt`Checking…` : gt`Check versions`}
             </Button>
           ) : null}
         </div>
@@ -1052,7 +1038,7 @@ function DeviceIntegrationControls({
                 busy ||
                 pending !== null
               }
-              aria-label={gt("Device hub")}
+              aria-label={gt`Device hub`}
               onCheckedChange={(checked) =>
                 void update("hub", {
                   enabled: Boolean(checked),
@@ -1089,7 +1075,7 @@ function DeviceIntegrationControls({
                 (!projectScope && (!loaded || !anyHubEnabled || busy)) ||
                 pending !== null
               }
-              aria-label={gt("Agent device access")}
+              aria-label={gt`Agent device access`}
               onCheckedChange={(checked) =>
                 projectScope
                   ? updateSettings({ enableAgentDeviceAccess: Boolean(checked) })
@@ -1124,15 +1110,13 @@ function AgentBrowserAccessSetting() {
       {...searchableSetting("agent-browser-access")}
       description={
         isProjectScope
-          ? gt(
-              "Allow agents in this project to use the shared browser. Applies when the agent session next starts.",
-            )
-          : gt("Allow agents to use the shared browser. Projects can override it.")
+          ? gt`Allow agents in this project to use the shared browser. Applies when the agent session next starts.`
+          : gt`Allow agents to use the shared browser. Projects can override it.`
       }
       resetAction={
         settings.enableAgentBrowserAccess !== DEFAULT_SERVER_SETTINGS.enableAgentBrowserAccess ? (
           <SettingResetButton
-            ariaLabel={gt("Reset default browser access to default")}
+            ariaLabel={gt`Reset default browser access to default`}
             onClick={() =>
               updateSettings({
                 enableAgentBrowserAccess: DEFAULT_SERVER_SETTINGS.enableAgentBrowserAccess,
@@ -1144,7 +1128,7 @@ function AgentBrowserAccessSetting() {
       control={
         <ScopedSwitch
           settingKeys={["enableAgentBrowserAccess"]}
-          aria-label={gt("Agent browser access")}
+          aria-label={gt`Agent browser access`}
           checked={settings.enableAgentBrowserAccess}
           onCheckedChange={(enabled) => updateSettings({ enableAgentBrowserAccess: enabled })}
         />
@@ -1174,10 +1158,8 @@ function AgentBrowserBackendsSetting() {
       {...searchableSetting("agent-browser-backends")}
       description={
         settings.enableAgentBrowserAccess
-          ? gt(
-              "Which browsers agents can open. Fast bounded browser tasks always use the T3 browser. Phi needs the phi-browser skill on the Mac. Applies when the agent session next starts; open tabs keep their browser.",
-            )
-          : gt("Agent browser access is off, so agents cannot use either browser.")
+          ? gt`Which browsers agents can open. Fast bounded browser tasks always use the T3 browser. Phi needs the phi-browser skill on the Mac. Applies when the agent session next starts; open tabs keep their browser.`
+          : gt`Agent browser access is off, so agents cannot use either browser.`
       }
       control={
         <Select
@@ -1187,13 +1169,13 @@ function AgentBrowserBackendsSetting() {
             if (choice) updateSettings({ agentBrowserBackends: choice.value });
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt("Agent browser")}>
+          <SelectTrigger size="sm" aria-label={gt`Agent browser`}>
             <SelectValue>
               {(value: AgentBrowserBackendChoiceId | null) =>
                 mixed
-                  ? gt("Mixed")
+                  ? gt`Mixed`
                   : (AGENT_BROWSER_BACKEND_CHOICES.find((entry) => entry.id === value)?.label ??
-                    gt("T3 browser"))
+                    gt`T3 browser`)
               }
             </SelectValue>
           </SelectTrigger>
@@ -1220,13 +1202,11 @@ function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled
     <SettingsRow
       {...searchableSetting("browser-auto-show-floating-preview")}
       devicePreference
-      description={gt(
-        "Show the floating preview when an agent opens a browser or device unless the agent says otherwise.",
-      )}
+      description={gt`Show the floating preview when an agent opens a browser or device unless the agent says otherwise, and when you close the right panel.`}
       resetAction={
         !disabled && autoShow !== DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW ? (
           <SettingResetButton
-            ariaLabel={gt("Reset auto-show floating preview to default")}
+            ariaLabel={gt`Reset auto-show floating preview to default`}
             onClick={() =>
               updateSettings({
                 browserAutoShowFloatingPreview: DEFAULT_BROWSER_AUTO_SHOW_FLOATING_PREVIEW,
@@ -1242,7 +1222,7 @@ function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled
           onCheckedChange={(checked) =>
             updateSettings({ browserAutoShowFloatingPreview: Boolean(checked) })
           }
-          aria-label={gt("Auto-show floating preview")}
+          aria-label={gt`Auto-show floating preview`}
         />
       }
     />
@@ -1342,8 +1322,8 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
     if (!removalAvailable) {
       toastManager.add({
         type: "error",
-        title: gt("Could not clear {name}''s data", { name }),
-        description: gt("You're not connected to a server yet."),
+        title: gt`Could not clear ${{ name }}'s data`,
+        description: gt`You're not connected to a server yet.`,
       });
       return;
     }
@@ -1356,18 +1336,18 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
       .then(() => {
         toastManager.add({
           type: "success",
-          title: gt("Cleared {name}''s cookies and cache", { name }),
+          title: gt`Cleared ${{ name }}'s cookies and cache`,
         });
       })
       .catch(() => {
-        toastManager.add({ type: "error", title: gt("Could not clear {name}''s data", { name }) });
+        toastManager.add({ type: "error", title: gt`Could not clear ${{ name }}'s data` });
       });
   };
 
   const removeProfile = async (id: string) => {
     if (!settingsHydrated || importInFlightRef.current) return;
     if (!removalAvailable) {
-      setProfileRemovalError(gt("Connect to an environment before removing this profile."));
+      setProfileRemovalError(gt`Connect to an environment before removing this profile.`);
       return;
     }
     setProfileRemovalError(null);
@@ -1380,7 +1360,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
         serverProfileData,
       );
     } catch {
-      setProfileRemovalError(gt("Profile data could not be deleted. Try again."));
+      setProfileRemovalError(gt`Profile data could not be deleted. Try again.`);
       setProfileRemovalInFlight(false);
       return;
     }
@@ -1452,9 +1432,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
   return (
     <SettingsRow
       {...searchableSetting("browser-profiles")}
-      description={gt(
-        "Profiles separate cookies and logins. Incognito data is cleared when the app closes.",
-      )}
+      description={gt`Profiles separate cookies and logins. Incognito data is cleared when the app closes.`}
       control={
         <Menu onOpenChange={(open) => open && loadSources()}>
           <MenuTrigger
@@ -1472,7 +1450,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
           <MenuPopup align="end">
             <MenuItem
               disabled={!settingsHydrated || atProfileLimit}
-              onClick={() => createProfile(gt("New profile"))}
+              onClick={() => createProfile(gt`New profile`)}
             >
               <T>Blank profile</T>
             </MenuItem>
@@ -1557,7 +1535,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                     nativeInput
                     size="sm"
                     className="w-full max-w-56"
-                    aria-label={gt("Rename {name}", { name: profile.name })}
+                    aria-label={gt`Rename ${{ name: profile.name }}`}
                     disabled={profileWritesDisabled || importInFlight}
                     maxLength={BROWSER_PROFILE_NAME_MAX_LENGTH}
                     value={profile.name}
@@ -1566,7 +1544,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                 )}
                 {isDefault ? (
                   <span className={cn("flex", profileWritesDisabled && "opacity-64")}>
-                    <Badge>{gt("Default", { $context: "default browser profile badge" })}</Badge>
+                    <Badge>{gt({ context: "default browser profile badge" })`Default`}</Badge>
                   </span>
                 ) : null}
               </span>
@@ -1577,7 +1555,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                       size="icon-xs"
                       variant="ghost-muted"
                       disabled={profileWritesDisabled || importInFlight}
-                      aria-label={gt("{name} options", { name: profile.name })}
+                      aria-label={gt`${{ name: profile.name }} options`}
                     />
                   }
                 >
@@ -1620,8 +1598,8 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                       <MenuSeparator />
                       <MenuItem disabled>
                         {environmentsReady
-                          ? gt("Connect to an environment to clear profile data")
-                          : gt("Checking environments…")}
+                          ? gt`Connect to an environment to clear profile data`
+                          : gt`Checking environments…`}
                       </MenuItem>
                     </>
                   ) : null}
@@ -1680,7 +1658,7 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
                 }
               }}
             >
-              {profileRemovalInFlight ? gt("Removing…") : gt("Remove profile")}
+              {profileRemovalInFlight ? gt`Removing…` : gt`Remove profile`}
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -1742,8 +1720,8 @@ function BrowserProfilesSetting({ disabled }: { readonly disabled: boolean }) {
               .catch(() => {
                 toastManager.add({
                   type: "error",
-                  title: gt("Could not open System Settings"),
-                  description: gt("Open Privacy & Security → Full Disk Access manually."),
+                  title: gt`Could not open System Settings`,
+                  description: gt`Open Privacy & Security → Full Disk Access manually.`,
                 });
               });
           }}
@@ -1758,15 +1736,15 @@ export function BrowserSettingsPanel() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const desktopOnly = !isElectron;
-  const desktopOnlyMessage = desktopOnly ? gt("Only available in the desktop app.") : undefined;
+  const desktopOnlyMessage = desktopOnly ? gt`Only available in the desktop app.` : undefined;
 
   return (
     <SettingsPageContainer>
-      <SettingsSection id="browser-agent-access" title={gt("Agent access")}>
+      <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
         <AgentBrowserAccessSetting />
         <AgentBrowserBackendsSetting />
       </SettingsSection>
-      <SettingsSection id="browser" title={gt("Browsing")}>
+      <SettingsSection id="browser" title={gt`Browsing`}>
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
           <BrowserProfilesSetting disabled={desktopOnly} />
           <BrowserLinkTargetSetting disabled={desktopOnly} />
@@ -1788,7 +1766,7 @@ export function BrowserSettingsPanel() {
           </SettingsUnavailableGroup>
         </AdvancedSettings>
       </SettingsSection>
-      <SettingsSection id="browser-recordings" title={gt("Recordings")}>
+      <SettingsSection id="browser-recordings" title={gt`Recordings`}>
         <SettingsUnavailableGroup message={desktopOnlyMessage}>
           <BrowserRecordingFrameRateSetting disabled={desktopOnly} />
           <BrowserRecordingInputSettings disabled={desktopOnly} />

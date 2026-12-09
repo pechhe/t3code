@@ -135,6 +135,7 @@ it.effect(
           handoff: () => Effect.undefined,
         }),
         Layer.mock(Threads.ThreadManagementService)({
+          findAppOwnedTaskThreadId: () => Effect.succeed(null),
           getThreadRecords: (id) => Effect.succeed(id === parentId ? parent : child),
           listProjectThreads: () => Effect.succeed(heldBy.map(({ id }) => ({ id }) as never)),
           getShellSnapshot: () =>
@@ -622,6 +623,7 @@ it.effect.each(rebindCases)("follow-up rebinds read-only helpers: $name", (scena
         handoff: () => Effect.undefined,
       }),
       Layer.mock(Threads.ThreadManagementService)({
+        findAppOwnedTaskThreadId: () => Effect.succeed(null),
         getThreadRecords: (id) => Effect.succeed(id === parentId ? parent : child),
         listProjectThreads: () => Effect.succeed([]),
         getShellSnapshot: () =>

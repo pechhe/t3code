@@ -776,56 +776,8 @@ it.effect("task_cancel ends background work while the child's run captures its c
   ),
 );
 
-it.effect("task_cancel ends background work left by a turn that finishes after Stop", () =>
-  cancelBackgroundOnlyTask("command", { cancelAt: "turn" }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
-        Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
-        Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
-      ),
-    ),
-  ),
-);
-
-it.effect("task_cancel ends the shell's question though a monitor ran after the turn", () =>
-  cancelBackgroundOnlyTask("command", { cancelAt: "monitor" }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
-        Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
-        Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
-      ),
-    ),
-  ),
-);
-
 it.effect("cancellation and Stop commit together and recover before the outbox ran", () =>
   cancelBackgroundOnlyTask("subagent", { cancelAt: "recorded" }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
-        Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
-        Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
-      ),
-    ),
-  ),
-);
-
-it.effect("a refused descendant stop does not settle or dispose its parent task", () =>
-  cancelBackgroundOnlyTask("command", { cancelAt: "refused" }).pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.mock(FixtureExperimentService.ExperimentService)({

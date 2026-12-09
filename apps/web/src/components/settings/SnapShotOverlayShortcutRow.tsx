@@ -8,7 +8,7 @@ import { sameSnapShotShortcut, snapShotKeybindingConflict } from "../../lib/snap
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import { SettingsRow } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import { useSnapShotShortcutRecorder } from "./useSnapShotShortcutRecorder";
 
 /**
@@ -16,6 +16,7 @@ import { useSnapShotShortcutRecorder } from "./useSnapShotShortcutRecorder";
  * shortcut saves as soon as it checks out, since nothing else waits on it.
  */
 export function SnapShotOverlayShortcutRow({ disabled }: { readonly disabled: boolean }) {
+  const searchableSetting = useSearchableSetting();
   const settings = useClientSettings((current) => ({
     capture: current.snapShotShortcut,
     overlay: current.snapShotOverlayShortcut,

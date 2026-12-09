@@ -65,7 +65,7 @@ export function AccountReserveControl(props: {
     <div className="flex flex-col gap-1.5 rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="text-xs font-medium text-foreground">
-          {gt("Reserve", { $context: "account reserve setting" })}
+          {gt({ context: "account reserve setting" })`Reserve`}
         </span>
         <Select
           value={mixed ? null : String(percent)}
@@ -79,20 +79,20 @@ export function AccountReserveControl(props: {
           <SelectTrigger
             size="xs"
             className="w-auto min-w-0"
-            aria-label={gt("Reserve for {account}", { account: props.accountLabel })}
+            aria-label={gt`Reserve for ${{ account: props.accountLabel }}`}
           >
             <SelectValue>
               {mixed
-                ? gt("Mixed", { $context: "values differ across targets" })
+                ? gt({ context: "values differ across targets" })`Mixed`
                 : percent === 0
-                  ? gt("Off", { $context: "reserve setting" })
+                  ? gt({ context: "reserve setting" })`Off`
                   : `${percent}%`}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup>
             {choices.map((choice) => (
               <SelectItem key={choice} value={String(choice)}>
-                {choice === 0 ? gt("Off", { $context: "reserve setting" }) : `${choice}%`}
+                {choice === 0 ? gt({ context: "reserve setting" })`Off` : `${choice}%`}
               </SelectItem>
             ))}
           </SelectPopup>
@@ -100,12 +100,10 @@ export function AccountReserveControl(props: {
         {!mixed && percent > 0 && models.length > 0 ? (
           <span
             role="group"
-            aria-label={gt("Models allowed into {account}'s reserve", {
-              account: props.accountLabel,
-            })}
+            aria-label={gt`Models allowed into ${{ account: props.accountLabel }}'s reserve`}
             className="flex flex-wrap items-center gap-1.5"
           >
-            <span className="text-xs text-muted-foreground">{gt("Allowed in reserve:")}</span>
+            <span className="text-xs text-muted-foreground">{gt`Allowed in reserve:`}</span>
             {models.map((model) => {
               const on = allows(model.key);
               return (
@@ -127,25 +125,14 @@ export function AccountReserveControl(props: {
       </div>
       <p className="text-xs text-muted-foreground">
         {mixed
-          ? gt(
-              "Reserve differs across environments. Choose a value to apply it to all selected environments.",
-            )
+          ? gt`Reserve differs across environments. Choose a value to apply it to all selected environments.`
           : percent === 0
-            ? gt("No reserve: every routed model can use this account down to 0%.")
+            ? gt`No reserve: every routed model can use this account down to 0%.`
             : models.length === 0
-              ? gt(
-                  "At or below {percent}% left, routed models stop using this account. No routed model uses it yet.",
-                  { percent },
-                )
+              ? gt`At or below ${{ percent }}% left, routed models stop using this account. No routed model uses it yet.`
               : allowedNames.length === 0
-                ? gt(
-                    "At or below {percent}% left, this account is held back from every routed model (manual pin only).",
-                    { percent },
-                  )
-                : gt(
-                    "At or below {percent}% left, only {models} can still use this account; other models spill over to their next account.",
-                    { percent, models: allowedNames.join(", ") },
-                  )}
+                ? gt`At or below ${{ percent }}% left, this account is held back from every routed model (manual pin only).`
+                : gt`At or below ${{ percent }}% left, only ${{ models: allowedNames.join(", ") }} can still use this account; other models spill over to their next account.`}
       </p>
     </div>
   );

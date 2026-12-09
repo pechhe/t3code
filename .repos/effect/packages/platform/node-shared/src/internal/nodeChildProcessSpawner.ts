@@ -30,17 +30,11 @@ export interface SpawnedProcess {
   removeListener(event: string, listener: (...args: Array<any>) => void): this
 }
 
-/**
- * Launches a command, making the piped fds in `halfOpen` half-open before
- * they can read EOF.
- *
- * @internal
- */
+/** @internal */
 export type SpawnProcess = (
   command: string,
   args: ReadonlyArray<string>,
-  options: NodeChildProcess.SpawnOptions,
-  halfOpen: ReadonlyArray<number>
+  options: NodeChildProcess.SpawnOptions
 ) => SpawnedProcess
 
 export const buildSpawnOptions = (

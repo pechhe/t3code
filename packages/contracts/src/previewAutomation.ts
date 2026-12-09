@@ -1,7 +1,13 @@
 import { BrowserBackend, PhiBrowserLane } from "./browserBackend.ts";
 import { Schema } from "effect";
 
-import { EnvironmentId, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import {
+  EnvironmentId,
+  NonBlankString,
+  ProjectId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "./baseSchemas.ts";
 import {
   PREVIEW_VIEWPORT_MAX_AREA,
   PreviewRenderedViewportSize,
@@ -102,6 +108,10 @@ export const PreviewAutomationStatus = Schema.Struct({
   phiLane: Schema.optional(PhiBrowserLane),
   available: Schema.Boolean,
   visible: Schema.Boolean.annotate({ description: VISIBLE_DESCRIPTION }),
+  /** Set when `visible` is false for an open tab, so an agent can tell the user where to find it. */
+  notVisibleReason: Schema.optional(Schema.String),
+  /** Set when a connected desktop app did not take the tab, so it lacks the user's browser profile. */
+  profileWarning: Schema.optional(Schema.String),
   tabId: Schema.NullOr(PreviewTabId),
   url: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
@@ -120,6 +130,7 @@ export const PreviewAutomationStatus = Schema.Struct({
         type: Schema.String,
         message: Schema.String,
         defaultValue: Schema.String,
+        authChallengeId: Schema.optional(Schema.String),
       }),
     ),
   ),
@@ -162,6 +173,7 @@ export const PreviewAutomationDialogInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
   accept: Schema.Boolean,
   promptText: Schema.optional(Schema.String),
+  authChallengeId: Schema.optional(Schema.String),
 });
 export type PreviewAutomationDialogInput = typeof PreviewAutomationDialogInput.Type;
 
@@ -396,7 +408,7 @@ export type PreviewAutomationDragInput = typeof PreviewAutomationDragInput.Type;
 
 export const PreviewAutomationUploadInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
-  paths: Schema.Array(TrimmedNonEmptyString).check(Schema.isMaxLength(20)),
+  paths: Schema.Array(Schema.String.check(Schema.isNonEmpty())).check(Schema.isMaxLength(20)),
   selector: Schema.optional(LegacySelector),
   locator: Schema.optional(Locator).annotate({
     description: "Set files on this <input type=file> instead of the open picker.",
@@ -433,7 +445,10 @@ export type PreviewAutomationTypeInput = typeof PreviewAutomationTypeInput.Type;
 
 export const PreviewAutomationPressInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
-  key: Schema.String.check(Schema.isTrimmed()).check(Schema.isNonEmpty()),
+  key: Schema.Union([
+    Schema.Literal(" "),
+    Schema.String.check(Schema.isTrimmed()).check(Schema.isNonEmpty()),
+  ]),
   modifiers: Schema.optional(Schema.Array(Schema.Literals(["Alt", "Control", "Meta", "Shift"]))),
 });
 export type PreviewAutomationPressInput = typeof PreviewAutomationPressInput.Type;
@@ -522,10 +537,10 @@ export const PreviewAutomationWaitForInput = Schema.Struct({
   ...PreviewAutomationTabTargetFields,
   selector: Schema.optional(LegacySelector),
   locator: Schema.optional(Locator),
-  text: Schema.optional(TrimmedNonEmptyString).annotate({
+  text: Schema.optional(NonBlankString).annotate({
     description: "Case counts. Must appear in visible text.",
   }),
-  textAbsent: Schema.optional(TrimmedNonEmptyString).annotate({
+  textAbsent: Schema.optional(NonBlankString).annotate({
     description: "Case counts. Must be gone from visible text.",
   }),
   locatorAbsent: Schema.optional(Locator).annotate({

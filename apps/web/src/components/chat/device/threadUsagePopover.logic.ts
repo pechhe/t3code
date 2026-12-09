@@ -5,7 +5,7 @@ import type {
   ThreadUsageTurn,
   UsageTokenTotals,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
 
@@ -316,19 +316,17 @@ export function compactionHeaderText(
   } else if (count > 0) {
     parts.push(
       resolve(
-        msg("{count, plural, one {{count} compaction} other {{count} compactions}}", { count }),
+        msg`${plural({ count }, { one: part`${{ count }} compaction`, other: part`${{ count }} compactions` })}`,
       ),
     );
   }
   const recall = input.stats?.recall;
   if (recall && (compactor === VCC_COMPACTOR || recall.calls > 0)) {
     const label = resolve(
-      msg("{count, plural, one {{count} recall} other {{count} recalls}}", { count: recall.calls }),
+      msg`${plural({ count: recall.calls }, { one: part`${{ count: recall.calls }} recall`, other: part`${{ count: recall.calls }} recalls` })}`,
     );
     parts.push(
-      recall.errors > 0
-        ? resolve(msg("{label} ({errors} err)", { label, errors: recall.errors }))
-        : label,
+      recall.errors > 0 ? resolve(msg`${{ label }} (${{ errors: recall.errors }} err)`) : label,
     );
   }
   return parts.length > 0 ? parts.join(" · ") : null;
@@ -339,28 +337,23 @@ export function recallText(stats: ThreadUsageStats, resolve: MessageResolver = m
   const { calls, errors } = stats.recall;
   if (stats.compaction.compactor !== VCC_COMPACTOR && calls === 0) return null;
   const count = resolve(
-    msg("{count, plural, one {{count} call} other {{count} calls}}", { count: calls }),
+    msg`${plural({ count: calls }, { one: part`${{ count: calls }} call`, other: part`${{ count: calls }} calls` })}`,
   );
   if (calls > 0 || errors > 0) {
     const errorText = resolve(
-      msg("{count, plural, one {{count} error} other {{count} errors}}", { count: errors }),
+      msg`${plural({ count: errors }, { one: part`${{ count: errors }} error`, other: part`${{ count: errors }} errors` })}`,
     );
-    return resolve(msg("{count} ({errors})", { count, errors: errorText }));
+    return resolve(msg`${{ count }} (${{ errors: errorText }})`);
   }
   return count;
 }
 
 export function bucketUsageText(bucket: ThreadUsageBucket, resolve: MessageResolver = m): string {
   if (bucket.costUsd <= 0 && totalRawTokens(bucket.totals) > 0) {
-    return resolve(
-      msg("{tokens} tok", { tokens: formatTokenCount(totalRawTokens(bucket.totals)) }),
-    );
+    return resolve(msg`${{ tokens: formatTokenCount(totalRawTokens(bucket.totals)) }} tok`);
   }
   return resolve(
-    msg("~{cost} eq. · {tokens} eff.", {
-      cost: formatUsd(bucket.costUsd),
-      tokens: formatTokenCount(bucket.effectiveTokens),
-    }),
+    msg`~${{ cost: formatUsd(bucket.costUsd) }} eq. · ${{ tokens: formatTokenCount(bucket.effectiveTokens) }} eff.`,
   );
 }
 
@@ -571,11 +564,7 @@ export function buildSawtoothGeometry(
         compactAtTokens,
         sharePercent,
         text: resolve(
-          msg("High floor after compact: {floor} ({share}% of {limit})", {
-            floor: formatTokenCount(lastPeak.afterCompactionTokens),
-            share: sharePercent,
-            limit: formatTokenCount(compactAtTokens),
-          }),
+          msg`High floor after compact: ${{ floor: formatTokenCount(lastPeak.afterCompactionTokens) }} (${{ share: sharePercent }}% of ${{ limit: formatTokenCount(compactAtTokens) }})`,
         ),
       };
     }
@@ -630,20 +619,18 @@ export function sawtoothHoverReadout(
       ? Math.round(((turn.contextTokens - afterCompactionTokens) / turn.contextTokens) * 100)
       : null;
     const badges: string[] = [];
-    if (!hasDrop) badges.push(resolve(msg("compacted", { $context: "context compaction status" })));
+    if (!hasDrop) badges.push(resolve(msg({ context: "context compaction status" })`compacted`));
     if (cycleTurns !== null) {
       badges.push(
         resolve(
-          msg("{count, plural, one {{count} turn} other {{count} turns}}", { count: cycleTurns }),
+          msg`${plural({ count: cycleTurns }, { one: part`${{ count: cycleTurns }} turn`, other: part`${{ count: cycleTurns }} turns` })}`,
         ),
       );
     }
     if (turn.recallCalls > 0) {
       badges.push(
         resolve(
-          msg("{count, plural, one {{count} recall} other {{count} recalls}}", {
-            count: turn.recallCalls,
-          }),
+          msg`${plural({ count: turn.recallCalls }, { one: part`${{ count: turn.recallCalls }} recall`, other: part`${{ count: turn.recallCalls }} recalls` })}`,
         ),
       );
     }
@@ -655,7 +642,7 @@ export function sawtoothHoverReadout(
       cacheText: hasDrop
         ? null
         : cachePercent !== null
-          ? resolve(msg("{percent}% cache", { percent: cachePercent }))
+          ? resolve(msg`${{ percent: cachePercent }}% cache`)
           : null,
       badge: badges.length > 0 ? { text: badges.join(" · "), tone: "warning" } : null,
     };
@@ -666,16 +653,14 @@ export function sawtoothHoverReadout(
     cachePercent < FRESH_DIP_MAX_CACHE_PCT &&
     freshTokens >= FRESH_DIP_MIN_TOKENS;
   const freshLabel = isFreshDip
-    ? resolve(msg("+{tokens} fresh", { tokens: formatTokenCount(freshTokens) }))
+    ? resolve(msg`+${{ tokens: formatTokenCount(freshTokens) }} fresh`)
     : null;
 
   let badge: SawtoothHoverReadout["badge"] = null;
   if (turn.recallCalls > 0) {
     const parts = [
       resolve(
-        msg("{count, plural, one {{count} recall} other {{count} recalls}}", {
-          count: turn.recallCalls,
-        }),
+        msg`${plural({ count: turn.recallCalls }, { one: part`${{ count: turn.recallCalls }} recall`, other: part`${{ count: turn.recallCalls }} recalls` })}`,
       ),
     ];
     if (freshLabel !== null) parts.push(freshLabel);
@@ -684,7 +669,7 @@ export function sawtoothHoverReadout(
     badge = { text: freshLabel, tone: "fresh" };
   } else if (turn.outputTokens > 0) {
     badge = {
-      text: resolve(msg("{tokens} out", { tokens: formatTokenCount(turn.outputTokens) })),
+      text: resolve(msg`${{ tokens: formatTokenCount(turn.outputTokens) }} out`),
       tone: "muted",
     };
   }
@@ -692,8 +677,7 @@ export function sawtoothHoverReadout(
   return {
     stepLabel: `#${turn.index}`,
     contextText: formatTokenCount(turn.contextTokens),
-    cacheText:
-      cachePercent !== null ? resolve(msg("{percent}% cache", { percent: cachePercent })) : null,
+    cacheText: cachePercent !== null ? resolve(msg`${{ percent: cachePercent }}% cache`) : null,
     badge,
   };
 }
@@ -742,24 +726,20 @@ export function usageShareModel(
     if (cachedCost > 0) {
       segments.push({
         id: "cached",
-        label: resolve(msg("Cached", { $context: "prompt cache read tokens" })),
+        label: resolve(msg({ context: "prompt cache read tokens" })`Cached`),
         shortValue: formatUsd(cachedCost),
         hoverPrimary: `~${formatUsd(cachedCost)}`,
-        hoverSecondary: resolve(
-          msg("eq. · {tokens} eff.", { tokens: formatTokenCount(cachedEffective) }),
-        ),
+        hoverSecondary: resolve(msg`eq. · ${{ tokens: formatTokenCount(cachedEffective) }} eff.`),
         share: cachedCost / totalCost,
       });
     }
     if (freshCost > 0) {
       segments.push({
         id: "fresh",
-        label: resolve(msg("Fresh/out", { $context: "uncached input and output tokens" })),
+        label: resolve(msg({ context: "uncached input and output tokens" })`Fresh/out`),
         shortValue: formatUsd(freshCost),
         hoverPrimary: `~${formatUsd(freshCost)}`,
-        hoverSecondary: resolve(
-          msg("eq. · {tokens} eff.", { tokens: formatTokenCount(freshEffective) }),
-        ),
+        hoverSecondary: resolve(msg`eq. · ${{ tokens: formatTokenCount(freshEffective) }} eff.`),
         share: freshCost / totalCost,
       });
     }
@@ -769,20 +749,15 @@ export function usageShareModel(
       segments.push({
         id: "helpers",
         label: resolve(
-          msg("{count, plural, one {{count} helper} other {{count} helpers}}", {
-            count: helperCount,
-          }),
+          msg`${plural({ count: helperCount }, { one: part`${{ count: helperCount }} helper`, other: part`${{ count: helperCount }} helpers` })}`,
         ),
         shortValue: formatUsd(helpers.costUsd),
         hoverPrimary: `+${formatUsd(helpers.costUsd)}`,
         hoverSecondary:
           helperCache === null
-            ? resolve(msg("eq. · {tokens} eff.", { tokens: effTokens }))
+            ? resolve(msg`eq. · ${{ tokens: effTokens }} eff.`)
             : resolve(
-                msg("eq. · {tokens} eff. · {percent}% cache", {
-                  tokens: effTokens,
-                  percent: Math.round(helperCache * 100),
-                }),
+                msg`eq. · ${{ tokens: effTokens }} eff. · ${{ percent: Math.round(helperCache * 100) }}% cache`,
               ),
         share: helpers.costUsd / totalCost,
       });
@@ -791,9 +766,7 @@ export function usageShareModel(
       kind: "priced",
       title: resolve(msg("Effective spend")),
       totalPrimary: `~${formatUsd(totalCost)}`,
-      totalSecondary: resolve(
-        msg("eq. · {tokens} eff.", { tokens: formatTokenCount(totalEffective) }),
-      ),
+      totalSecondary: resolve(msg`eq. · ${{ tokens: formatTokenCount(totalEffective) }} eff.`),
       segments,
     };
   }
@@ -813,30 +786,30 @@ export function usageShareModel(
   if (cachedTokens > 0) {
     segments.push({
       id: "cached",
-      label: resolve(msg("Cached", { $context: "prompt cache read tokens" })),
+      label: resolve(msg({ context: "prompt cache read tokens" })`Cached`),
       shortValue: formatTokenCount(cachedTokens),
       hoverPrimary: formatTokenCount(cachedTokens),
-      hoverSecondary: resolve(msg("cache read · {percent}%", { percent: pct(cachedTokens) })),
+      hoverSecondary: resolve(msg`cache read · ${{ percent: pct(cachedTokens) }}%`),
       share: cachedTokens / totalTokens,
     });
   }
   if (freshTokens > 0) {
     segments.push({
       id: "fresh",
-      label: resolve(msg("Fresh", { $context: "uncached input tokens" })),
+      label: resolve(msg({ context: "uncached input tokens" })`Fresh`),
       shortValue: formatTokenCount(freshTokens),
       hoverPrimary: formatTokenCount(freshTokens),
-      hoverSecondary: resolve(msg("fresh input · {percent}%", { percent: pct(freshTokens) })),
+      hoverSecondary: resolve(msg`fresh input · ${{ percent: pct(freshTokens) }}%`),
       share: freshTokens / totalTokens,
     });
   }
   if (outputTokens > 0) {
     segments.push({
       id: "output",
-      label: resolve(msg("Output", { $context: "model output tokens" })),
+      label: resolve(msg({ context: "model output tokens" })`Output`),
       shortValue: formatTokenCount(outputTokens),
       hoverPrimary: formatTokenCount(outputTokens),
-      hoverSecondary: resolve(msg("output · {percent}%", { percent: pct(outputTokens) })),
+      hoverSecondary: resolve(msg`output · ${{ percent: pct(outputTokens) }}%`),
       share: outputTokens / totalTokens,
     });
   }
@@ -846,9 +819,7 @@ export function usageShareModel(
     segments.push({
       id: "helpers",
       label: resolve(
-        msg("{count, plural, one {{count} helper} other {{count} helpers}}", {
-          count: helperCount,
-        }),
+        msg`${plural({ count: helperCount }, { one: part`${{ count: helperCount }} helper`, other: part`${{ count: helperCount }} helpers` })}`,
       ),
       shortValue: formatTokenCount(helpersTokens),
       hoverPrimary: `+${formatTokenCount(helpersTokens)}`,
@@ -856,10 +827,7 @@ export function usageShareModel(
         helperCache === null
           ? `${sharePct}%`
           : resolve(
-              msg("{share}% · {cache}% cache", {
-                share: sharePct,
-                cache: Math.round(helperCache * 100),
-              }),
+              msg`${{ share: sharePct }}% · ${{ cache: Math.round(helperCache * 100) }}% cache`,
             ),
       share: helpersTokens / totalTokens,
     });
@@ -886,47 +854,36 @@ export function usageBreakdownLines(
     if (totalCost > 0) {
       lines.push(
         resolve(
-          msg("Total with helpers: ~{cost} eq. · {tokens} eff.", {
-            cost: formatUsd(totalCost),
-            tokens: formatTokenCount(stats.thread.effectiveTokens + stats.helpers.effectiveTokens),
-          }),
+          msg`Total with helpers: ~${{ cost: formatUsd(totalCost) }} eq. · ${{ tokens: formatTokenCount(stats.thread.effectiveTokens + stats.helpers.effectiveTokens) }} eff.`,
         ),
       );
     } else {
       lines.push(
         resolve(
-          msg("Total with helpers: {tokens} tokens", {
+          msg`Total with helpers: ${{
             tokens: formatTokenCount(
               totalRawTokens(stats.thread.totals) + totalRawTokens(stats.helpers.totals),
             ),
-          }),
+          }} tokens`,
         ),
       );
     }
   }
   const totals = stats.thread.totals;
   lines.push(
-    resolve(
-      msg("Uncached input {tokens}", { tokens: formatTokenCount(totals.uncachedInputTokens) }),
-    ),
-    resolve(msg("Cache read {tokens}", { tokens: formatTokenCount(totals.cachedInputTokens) })),
-    resolve(msg("Cache write {tokens}", { tokens: formatTokenCount(totals.cacheCreationTokens) })),
+    resolve(msg`Uncached input ${{ tokens: formatTokenCount(totals.uncachedInputTokens) }}`),
+    resolve(msg`Cache read ${{ tokens: formatTokenCount(totals.cachedInputTokens) }}`),
+    resolve(msg`Cache write ${{ tokens: formatTokenCount(totals.cacheCreationTokens) }}`),
     totals.reasoningTokens > 0
       ? resolve(
-          msg("Output {output} ({reasoning} reasoning)", {
-            output: formatTokenCount(totals.outputTokens),
-            reasoning: formatTokenCount(totals.reasoningTokens),
-          }),
+          msg`Output ${{ output: formatTokenCount(totals.outputTokens) }} (${{ reasoning: formatTokenCount(totals.reasoningTokens) }} reasoning)`,
         )
-      : resolve(msg("Output {tokens}", { tokens: formatTokenCount(totals.outputTokens) })),
+      : resolve(msg`Output ${{ tokens: formatTokenCount(totals.outputTokens) }}`),
   );
   if (stats.thread.unpricedRecords > 0) {
     lines.push(
       resolve(
-        msg(
-          "{count, plural, one {{count} turn without a known price} other {{count} turns without a known price}}",
-          { count: stats.thread.unpricedRecords },
-        ),
+        msg`${plural({ count: stats.thread.unpricedRecords }, { one: part`${{ count: stats.thread.unpricedRecords }} turn without a known price`, other: part`${{ count: stats.thread.unpricedRecords }} turns without a known price` })}`,
       ),
     );
   }
@@ -948,20 +905,11 @@ export interface QuotaBarRow {
 
 function quotaHint(estimate: ThreadUsageQuotaEstimate, resolve: MessageResolver): string {
   const base = resolve(
-    msg(
-      "Estimated from this thread's share of {account}'s usage since its weekly quota last reset × the {used} of it used so far.",
-      {
-        account: estimate.label,
-        used: formatQuotaPercent(estimate.windowUsedPercent),
-      },
-    ),
+    msg`Estimated from this thread's share of ${{ account: estimate.label }}'s usage since its weekly quota last reset × the ${{ used: formatQuotaPercent(estimate.windowUsedPercent) }} of it used so far.`,
   );
   if (estimate.helpersPercent > 0) {
     const split = resolve(
-      msg("~{thread} thread + ~{helpers} helpers.", {
-        thread: formatQuotaPercent(estimate.threadPercent),
-        helpers: formatQuotaPercent(estimate.helpersPercent),
-      }),
+      msg`~${{ thread: formatQuotaPercent(estimate.threadPercent) }} thread + ~${{ helpers: formatQuotaPercent(estimate.helpersPercent) }} helpers.`,
     );
     return `${base} ${split}`;
   }
@@ -996,16 +944,11 @@ export function quotaBars(
       return {
         label: estimate.label,
         totalText: `~${formatQuotaPercent(rawThread + rawHelpers)}`,
-        usedText: resolve(
-          msg("of {used} used", { used: formatQuotaPercent(estimate.windowUsedPercent) }),
-        ),
+        usedText: resolve(msg`of ${{ used: formatQuotaPercent(estimate.windowUsedPercent) }} used`),
         splitText:
           rawHelpers > 0
             ? resolve(
-                msg("~{thread} thread + ~{helpers} helpers", {
-                  thread: formatQuotaPercent(rawThread),
-                  helpers: formatQuotaPercent(rawHelpers),
-                }),
+                msg`~${{ thread: formatQuotaPercent(rawThread) }} thread + ~${{ helpers: formatQuotaPercent(rawHelpers) }} helpers`,
               )
             : null,
         hint: quotaHint(estimate, resolve),

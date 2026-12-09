@@ -642,7 +642,7 @@
 }
 :root[data-composer-finish="auto"][data-theme-needle="notch"] .device-dial__knob::after {
   width: 2px;
-  height: calc(var(--dial-size)*0.16);
+  height: calc(var(--dial-size) * 0.16);
 }
 
 /* ---- Send glyphs ---- */

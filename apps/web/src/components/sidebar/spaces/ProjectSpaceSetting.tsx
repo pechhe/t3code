@@ -98,29 +98,24 @@ export function ProjectSpaceSetting({
   return (
     <>
       <SettingsRow
-        title={gt("Separate space")}
-        description={gt(
-          "Gives this project its own sidebar tab on this device and keeps it out of Coding and project pickers. The first time, it turns auto-settlement off for this project.",
-        )}
+        title={gt`Separate space`}
+        description={gt`Gives this project its own sidebar tab on this device and keeps it out of Coding and project pickers. The first time, it turns auto-settlement off for this project.`}
         control={
           <Switch
             checked={enabled}
             onCheckedChange={(checked) => toggle(Boolean(checked))}
-            aria-label={gt("Separate space")}
+            aria-label={gt`Separate space`}
           />
         }
       >
         {enabled && unapplied.length > 0 ? (
           <Alert variant="warning" className="mt-3">
             <AlertDescription>
-              {gt(
-                "Auto-settlement is still on for {checkouts}. Connect them and turn it off under Threads, or leave it.",
-                { checkouts: unapplied.map((checkout) => checkout.label).join(", ") },
-              )}
+              {gt`Auto-settlement is still on for ${{ checkouts: unapplied.map((checkout) => checkout.label).join(", ") }}. Connect them and turn it off under Threads, or leave it.`}
             </AlertDescription>
             <AlertAction>
               <Button size="xs" variant="outline" onClick={() => void applyDefaults()}>
-                {gt("Retry")}
+                {gt`Retry`}
               </Button>
             </AlertAction>
           </Alert>
@@ -129,15 +124,13 @@ export function ProjectSpaceSetting({
       {enabled ? (
         <SettingsRow
           className="ps-6"
-          title={gt("Hide Git and worktree controls")}
-          description={gt(
-            "Tucks away branch, worktree and landing controls in this space. The machine picker stays, and new threads work in place.",
-          )}
+          title={gt`Hide Git and worktree controls`}
+          description={gt`Tucks away branch, worktree and landing controls in this space. The machine picker stays, and new threads work in place.`}
           control={
             <Switch
               checked={config.hideGitControls}
               onCheckedChange={(checked) => setHideGitControls(group.projectKey, Boolean(checked))}
-              aria-label={gt("Hide Git and worktree controls")}
+              aria-label={gt`Hide Git and worktree controls`}
             />
           }
         />

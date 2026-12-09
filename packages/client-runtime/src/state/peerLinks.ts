@@ -1,6 +1,8 @@
 import {
-  type OrchestrationV2ThreadShell,
   type EnvironmentId,
+  isMovedThreadId,
+  linkOriginIsFenced,
+  type OrchestrationV2ThreadShell,
   type PeerLinkSummary,
   type PeerLinkThreadInput,
   WS_METHODS,
@@ -79,7 +81,11 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
           environmentId,
           Stream.suspend(() =>
             followLinkedThread({
-              items: subscribe(WS_METHODS.peerLinksSubscribeThread, input),
+              items: subscribe(WS_METHODS.peerLinksSubscribeThread, {
+                ...input,
+                acceptCompactTurnItems: true,
+                acceptDedupedBodies: true,
+              }),
               historyPage: (cursor) =>
                 request(WS_METHODS.peerLinksThreadHistoryPage, { ...input, cursor }),
               previous: registry.get(kept),
@@ -174,67 +180,94 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
 export function createThreadHandoffEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
+  const sameThread = {
+    mode: "singleFlight" as const,
+    key: (target: {
+      readonly environmentId: EnvironmentId;
+      readonly input: { threadId: string };
+    }) => JSON.stringify([target.environmentId, target.input.threadId]),
+  };
+  const adopt = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:thread-handoff:adopt",
+    tag: WS_METHODS.threadHandoffAdopt,
+    concurrency: sameThread,
+  });
   return {
+    adopt,
     options: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:thread-handoff:options",
       tag: WS_METHODS.threadHandoffOptions,
-      // Each read probes every linked environment for a matching project.
+      // Each read asks every linked environment for a matching project.
       staleTimeMs: 15_000,
     }),
     start: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:thread-handoff:start",
       tag: WS_METHODS.threadHandoffStart,
+      concurrency: sameThread,
+      // The user who moved the thread makes it theirs where it landed, when this client has
+      // its own connection there. Otherwise the thread offers that itself once they open it.
+      onSuccess: (_target, registry, moved) =>
+        moved.state === "departed"
+          ? adopt
+              .run(registry, {
+                environmentId: moved.environmentId,
+                input: { threadId: moved.threadId },
+              })
+              .pipe(Effect.ignore)
+          : Effect.void,
     }),
     cancel: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:thread-handoff:cancel",
       tag: WS_METHODS.threadHandoffCancel,
+      concurrency: sameThread,
     }),
   };
 }
 
-/** What a thread's banner says about its move, or nothing when there is none to show. */
-export function threadHandoffNotice(
-  handoff: NonNullable<OrchestrationV2ThreadShell["handoff"]> | null | undefined,
-): {
-  readonly tone: "info" | "warning" | "error";
-  readonly title: string;
-  readonly detail: string | null;
-} | null {
-  if (handoff === null || handoff === undefined) return null;
-  switch (handoff.state) {
-    case "pending": {
-      const tasks = handoff.wrapUp?.taskIds.length ?? 0;
-      return {
-        tone: "info",
-        title:
-          tasks === 0
-            ? `Moving to ${handoff.label} when this turn ends`
-            : `Moving to ${handoff.label} once ${tasks === 1 ? "its delegated task hands" : `${tasks} delegated tasks hand`} off`,
-        detail: "Send a message to keep it here instead.",
-      };
-    }
-    case "departing":
-      return handoff.lastError === undefined
-        ? { tone: "info", title: `Moving to ${handoff.label}…`, detail: null }
-        : {
-            tone: "warning",
-            title: `Checking whether it reached ${handoff.label}`,
-            detail: `${handoff.lastError} It stays read-only here until ${handoff.label} answers, or until you unlink ${handoff.label}.`,
-          };
-    case "departed":
-      return {
-        tone: "info",
-        title: `This thread continues on ${handoff.label}`,
-        detail: "This copy is read-only.",
-      };
-    case "failed":
-      return {
-        tone: "error",
-        title: `Could not move to ${handoff.label}`,
-        detail: handoff.lastError,
-      };
-  }
-}
+type ThreadHandoff = NonNullable<OrchestrationV2ThreadShell["handoff"]>;
+
+/**
+ * Whether a thread was moved here over a link below full access and nobody here has taken it
+ * over yet: its agent may still change only what that link started.
+ */
+export const threadAwaitsAdoption = (thread: {
+  readonly id: string;
+  readonly linkOrigin?: OrchestrationV2ThreadShell["linkOrigin"] | null;
+}): boolean =>
+  isMovedThreadId(thread.id) && thread.linkOrigin != null && linkOriginIsFenced(thread.linkOrigin);
+
+/** A thread can start a move unless one is waiting, under way or done. */
+export const threadCanStartHandoff = (handoff: ThreadHandoff | null | undefined): boolean =>
+  handoff == null || handoff.state === "failed";
+
+/**
+ * The machine a move starts on before the user picks: `preferred` while it can take the thread,
+ * else the only one that can. Several with no preference leave the choice blank.
+ */
+export const defaultHandoffTarget = <
+  Option extends {
+    readonly environmentId: EnvironmentId;
+    readonly reason: string | null;
+    readonly projectSelectionRequired?: boolean;
+  },
+>(
+  options: ReadonlyArray<Option>,
+  preferred: EnvironmentId | null | undefined,
+): Option | undefined => {
+  const movable = options.filter(
+    (option) => option.reason === null || option.projectSelectionRequired,
+  );
+  return (
+    movable.find((option) => option.environmentId === preferred) ??
+    (movable.length === 1 ? movable[0] : undefined)
+  );
+};
+
+/** The copy left behind takes no messages once the move is under way. */
+export const threadHandoffClosesComposer = (
+  handoff: ThreadHandoff | null | undefined,
+): handoff is Extract<ThreadHandoff, { state: "departing" | "departed" }> =>
+  handoff?.state === "departing" || handoff?.state === "departed";
 
 /** Links expire after 30 days and cannot be renewed yet, so warn this long before. */
 const EXPIRY_WARNING_DAYS = 5;

@@ -2,6 +2,7 @@ import {
   CommandId,
   EventId,
   MessageId,
+  threadMoveMessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2LinkOrigin,
@@ -12,8 +13,8 @@ import {
   type RunId,
   type RuntimeMode,
   ThreadId,
-  TurnItemId,
 } from "@t3tools/contracts";
+import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -21,19 +22,24 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
+import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
+import * as ImportedHistory from "./importedHistory.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const IMPORT_EVENT_PREFIX = "thread-import:v1";
 
-/** An import whose project here is already resolved, `scratch` included. */
+/** An import whose project here is already resolved, a No project (`scratch`) one included. */
 export type ThreadImportInput = Omit<OrchestratorMcpThreadImportInput, "projectId" | "scratch"> & {
   readonly projectId: ProjectId;
 };
+
+type ThreadWaitCommand = Extract<
+  Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0],
+  { readonly type: "thread.thread-watch" | "thread.pull-request.watch" }
+>;
 
 /** The imported thread's events could not be written. */
 export class ThreadImportWriteError extends Schema.TaggedError<ThreadImportWriteError>()(
@@ -55,30 +61,20 @@ export class ThreadImportProjectMismatchError extends Schema.TaggedError<ThreadI
   }
 }
 
-/**
- * The thread was imported, but its continuation prompt could not start a run.
- * `rejection` is the orchestrator's own reason when it refused the message.
- */
-export class ThreadImportContinuationError extends Schema.TaggedError<ThreadImportContinuationError>()(
-  "ThreadImportContinuationError",
-  { threadId: ThreadId, rejection: Schema.optional(Schema.String), cause: Schema.Defect() },
+/** A retried import came over another link than the one that moved the thread here. */
+export class ThreadImportOtherLinkError extends Schema.TaggedError<ThreadImportOtherLinkError>()(
+  "ThreadImportOtherLinkError",
+  { threadId: ThreadId },
 ) {
   override get message(): string {
-    return this.rejection === undefined
-      ? "The thread was imported, but its first message could not start."
-      : `The thread was imported, but its first message could not start: ${this.rejection}`;
+    return "This handoff was already imported over another link.";
   }
 }
 
 export type ThreadImportError =
   | ThreadImportWriteError
-  | ThreadImportProjectMismatchError
-  | ThreadImportContinuationError;
-
-type ThreadWaitCommand = Extract<
-  Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0],
-  { readonly type: "thread.thread-watch" | "thread.pull-request.watch" }
->;
+  | ThreadImportOtherLinkError
+  | ThreadImportProjectMismatchError;
 
 /** A checkout an import prepared for its thread. */
 export interface ImportedWorkspace {
@@ -88,9 +84,9 @@ export interface ImportedWorkspace {
 }
 
 /**
- * Creates a thread seeded with a moved thread's conversation, runless and marked
- * imported so its first run gets it as a text handoff. Ids derive from the source
- * thread and handoff, so a retried import returns the thread the first created.
+ * Creates a thread here from another environment's conversation. Its history is run-less and
+ * marked imported, so the first run gets it as context whatever the provider. Ids derive from
+ * the source thread and the handoff, so a retried import returns the first one's thread.
  */
 export class ThreadImportService extends Context.Service<
   ThreadImportService,
@@ -100,10 +96,7 @@ export class ThreadImportService extends Context.Service<
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
-        /**
-         * Prepares the checkout the thread works in, run only when this import
-         * creates the thread; `undo` runs if the thread then cannot be written.
-         */
+        /** Prepares the thread's checkout, only when this import creates the thread. */
         readonly workspace?: Effect.Effect<ImportedWorkspace, E>;
       },
     ) => Effect.Effect<OrchestratorMcpThreadImportResult, ThreadImportError | E>;
@@ -111,121 +104,57 @@ export class ThreadImportService extends Context.Service<
 >()("t3/orchestration-v2/ThreadImportService") {}
 
 /**
- * The thread an import of `source` creates, the same on every retry and on
- * either side of a move, so the moving side can ask whether it landed.
+ * The thread an import of `source` creates here, the same on every retry and on either side of
+ * a move, so the moving side can ask whether it landed.
  */
 export const importedThreadId = Effect.fn("ThreadImportService.importedThreadId")(function* (
   source: OrchestratorMcpThreadImportInput["source"],
 ) {
-  const digest = yield* Digest.Digest;
-  const hash = yield* digest
+  const crypto = yield* Digest.Digest;
+  const digest = yield* crypto
     .digest(
       Digest.sha256,
       new TextEncoder().encode(`${source.environmentId}\n${source.threadId}\n${source.handoffId}`),
     )
     .pipe(Effect.orDie);
-  return ThreadId.make(`thread:import:${Hex.encode(hash).slice(0, 32)}`);
+  return ThreadId.make(`thread:import:${Hex.encode(digest).slice(0, 32)}`);
 });
 
 const make = Effect.gen(function* () {
   const sink = yield* EventSink.EventSinkV2;
   const threads = yield* ThreadManagement.ThreadManagementService;
-  const digest = yield* Digest.Digest;
-  const importLock = yield* KeyedLock.make<ThreadId>();
+  const crypto = yield* Digest.Digest;
+  const imports = yield* KeyedLock.make<ThreadId>();
 
   const historyEvents = (
     threadId: ThreadId,
-    messages: ReadonlyArray<
-      OrchestratorMcpThreadImportInput["messages"][number] & { readonly byAgent?: boolean }
-    >,
+    messages: ReadonlyArray<ImportedHistory.ImportedHistoryMessage>,
     /** How many messages the history already holds. */
     offset = 0,
   ): ReadonlyArray<OrchestrationV2DomainEvent> =>
-    messages.flatMap((message, position) => {
-      const index = offset + position;
-      const suffix = String(index).padStart(6, "0");
-      const messageId = MessageId.make(`${threadId}:${suffix}`);
-      const turnItemId = TurnItemId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${threadId}:${suffix}`);
-      const at = DateTime.makeUnsafe(message.createdAt);
-      const common = {
-        id: turnItemId,
+    messages.flatMap((message, position) =>
+      ImportedHistory.importedMessageEvents({
+        prefix: IMPORT_EVENT_PREFIX,
         threadId,
-        runId: null,
-        nodeId: null,
-        providerThreadId: null,
-        providerTurnId: null,
-        nativeItemRef: null,
-        parentItemId: null,
-        // Imported items are numbered before any run here by the position store.
-        ordinal: index + 1,
-        status: "completed" as const,
-        title: null,
-        startedAt: at,
-        completedAt: at,
-        updatedAt: at,
-      };
-      return [
-        {
-          id: EventId.make(`${IMPORT_EVENT_PREFIX}:message:${threadId}:${suffix}`),
-          type: "message.updated",
-          threadId,
-          occurredAt: at,
-          payload: {
-            createdBy: message.role === "user" && message.byAgent !== true ? "user" : "agent",
-            creationSource: "server",
-            id: messageId,
-            threadId,
-            runId: null,
-            nodeId: null,
-            role: message.role,
-            text: message.text,
-            attachments: [],
-            streaming: false,
-            createdAt: at,
-            updatedAt: at,
-          },
-        },
-        {
-          id: EventId.make(`${IMPORT_EVENT_PREFIX}:turn-item:${threadId}:${suffix}`),
-          type: "turn-item.updated",
-          threadId,
-          occurredAt: at,
-          payload:
-            message.role === "user"
-              ? {
-                  ...common,
-                  createdBy: message.byAgent === true ? "agent" : "user",
-                  creationSource: "server",
-                  type: "user_message",
-                  messageId,
-                  inputIntent: "turn_start",
-                  text: message.text,
-                  attachments: [],
-                }
-              : {
-                  ...common,
-                  type: "assistant_message",
-                  messageId,
-                  text: message.text,
-                  streaming: false,
-                },
-        },
-      ] satisfies ReadonlyArray<OrchestrationV2DomainEvent>;
-    });
+        index: offset + position,
+        message,
+      }),
+    );
 
   const importThread: ThreadImportService["Service"]["importThread"] = Effect.fn(
     "ThreadImportService.importThread",
   )(function* (input) {
     const threadId = yield* importedThreadId(input.source).pipe(
-      Effect.provideService(Digest.Digest, digest),
+      Effect.provideService(Digest.Digest, crypto),
     );
-    // One import of a handoff at a time here, so a resend waits for the first and reuses its thread and workspace.
-    const created = yield* importLock.withLock(
+    // A resend waits for an import still running and reuses its thread and workspace.
+    const created = yield* imports.withLock(
       threadId,
       Effect.gen(function* () {
         const existing = yield* threads
           .getThreadShell(threadId)
           .pipe(Effect.orElseSucceed(() => null));
+        let landed = existing;
         if (existing === null) {
           const workspace = input.workspace === undefined ? undefined : yield* input.workspace;
           const now = yield* DateTime.now;
@@ -235,6 +164,7 @@ const make = Effect.gen(function* () {
             id: threadId,
             projectId: input.projectId,
             title: input.title,
+            ...(input.group ? { group: input.group } : {}),
             providerInstanceId: input.modelSelection.instanceId,
             modelSelection: input.modelSelection,
             runtimeMode: input.runtimeMode,
@@ -242,8 +172,13 @@ const make = Effect.gen(function* () {
             branch: workspace === undefined ? (input.branch ?? null) : workspace.branch,
             worktreePath:
               workspace === undefined ? (input.worktreePath ?? null) : workspace.worktreePath,
+            linkedPullRequest: null,
+            branchPullRequest: null,
             activeProviderThreadId: null,
             historyOrigin: "v1_import",
+            ...(workspace && input.subagentBranches?.length
+              ? { movedSubagentBranches: input.subagentBranches.map(({ branch }) => branch) }
+              : {}),
             ...(input.linkOrigin === undefined ? {} : { linkOrigin: input.linkOrigin }),
             lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
             forkedFrom: null,
@@ -252,12 +187,16 @@ const make = Effect.gen(function* () {
             archivedAt: null,
             settledOverride: null,
             settledAt: null,
+            unsettledAt: null,
             snoozedUntil: null,
             snoozedAt: null,
+            pinnedAt: null,
+            pinOrderKey: null,
+            activeOrderKey: null,
             lastVisitedAt: null,
             deletedAt: null,
           };
-          yield* sink
+          landed = yield* sink
             .write({
               events: [
                 {
@@ -272,27 +211,47 @@ const make = Effect.gen(function* () {
               ],
             })
             .pipe(
+              Effect.as(null),
               // A concurrent retry may have written the same events first.
               Effect.catchCause((cause) =>
                 threads.getThreadShell(threadId).pipe(
                   Effect.orElseSucceed(() => null),
-                  // The thread that won keeps its own workspace; this attempt's is undone.
-                  Effect.flatMap((raced) =>
-                    raced === null ? Effect.failCause(cause) : (workspace?.undo ?? Effect.void),
+                  Effect.filterOrElse(
+                    (raced): raced is NonNullable<typeof raced> => raced !== null,
+                    () => Effect.failCause(cause),
                   ),
+                  // The thread that won keeps its own checkout; this attempt's is undone.
+                  Effect.tap(() => workspace?.undo ?? Effect.void),
                 ),
               ),
+              // The checkout was made for a thread that now does not exist.
               Effect.tapError(() => workspace?.undo ?? Effect.void),
+              // An interrupt can land after the write committed; the thread then owns the checkout.
+              Effect.onInterrupt(() =>
+                threads.getThreadShell(threadId).pipe(
+                  Effect.flatMap((written) =>
+                    written === null ? (workspace?.undo ?? Effect.void) : Effect.void,
+                  ),
+                  // A lookup that fails says nothing about the write: keep the checkout.
+                  Effect.ignore,
+                ),
+              ),
               Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })),
             );
-          return true;
-        } else if (existing.projectId !== input.projectId) {
-          return yield* new ThreadImportProjectMismatchError({
-            threadId,
-            existingProjectId: existing.projectId,
-          });
         }
-        return false;
+        // A retry, or the loser of a race, continues the thread only as the import that made it.
+        if (landed !== null) {
+          if (landed.projectId !== input.projectId) {
+            return yield* new ThreadImportProjectMismatchError({
+              threadId,
+              existingProjectId: landed.projectId,
+            });
+          }
+          if (landed.linkOrigin?.sessionId !== input.linkOrigin?.sessionId) {
+            return yield* new ThreadImportOtherLinkError({ threadId });
+          }
+        }
+        return landed === null;
       }),
     );
     const skipped = yield* keepWaits(threadId, input);
@@ -301,28 +260,28 @@ const make = Effect.gen(function* () {
       skipped.length === 0
         ? text
         : `${text}\n\nThese waits could not move with the thread and need setting up again: ${skipped.join("; ")}.`;
-    // The notice closes the history once the waits are known; it starts no run. A resend after a
+    // The notice closes the history once the waits are known and starts no run. A resend after a
     // lost answer writes it if the first attempt did not get that far.
-    const noticeId = MessageId.make(
-      `${threadId}:${String(input.messages.length).padStart(6, "0")}`,
-    );
-    const noticeMissing =
-      input.notice !== undefined &&
-      !(yield* threads.getThreadRecords(threadId, ["messages"]).pipe(
+    if (input.notice !== undefined) {
+      const noticeId = MessageId.make(
+        `${threadId}:${String(input.messages.length).padStart(6, "0")}`,
+      );
+      const written = yield* threads.getThreadRecords(threadId, ["messages"]).pipe(
         Effect.map((records) => records.messages.some((message) => message.id === noticeId)),
         Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })),
-      ));
-    if (noticeMissing && input.notice !== undefined) {
-      const at = DateTime.formatIso(yield* DateTime.now);
-      yield* sink
-        .write({
-          events: historyEvents(
-            threadId,
-            [{ role: "user", text: told(input.notice), createdAt: at, byAgent: true }],
-            input.messages.length,
-          ),
-        })
-        .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
+      );
+      if (!written) {
+        const at = DateTime.formatIso(yield* DateTime.now);
+        yield* sink
+          .write({
+            events: historyEvents(
+              threadId,
+              [{ role: "user", text: told(input.notice), createdAt: at, byAgent: true }],
+              input.messages.length,
+            ),
+          })
+          .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
+      }
     }
     const runId = yield* startContinuation(threadId, {
       ...input,
@@ -416,8 +375,8 @@ const make = Effect.gen(function* () {
   /** Sends the continuation prompt once; a retry replays the same command. */
   const startContinuation = (
     threadId: ThreadId,
-    input: ThreadImportInput,
-  ): Effect.Effect<RunId | null, ThreadImportContinuationError> =>
+    input: Parameters<ThreadImportService["Service"]["importThread"]>[0],
+  ): Effect.Effect<RunId | null> =>
     input.continuationPrompt === undefined
       ? Effect.succeed(null)
       : threads
@@ -425,7 +384,13 @@ const make = Effect.gen(function* () {
             type: "message.dispatch",
             commandId: CommandId.make(`command:thread-import:${threadId}:continue`),
             threadId,
-            messageId: MessageId.make(`${threadId}:continue`),
+            messageId: threadMoveMessageId(threadId),
+            // Names where the thread came from; clients draw this message as the move's divider.
+            linkedSender: {
+              environmentId: input.source.environmentId,
+              threadId: input.source.threadId,
+              title: input.title,
+            },
             text: input.continuationPrompt,
             attachments: [],
             modelSelection: input.modelSelection,
@@ -434,22 +399,22 @@ const make = Effect.gen(function* () {
             creationSource: "mcp",
           })
           .pipe(
+            // The user there may have raised the thread's modes since it was imported.
+            Effect.provideService(DispatchModeLimit, {
+              runtimeMode: input.runtimeMode,
+              interactionMode: input.interactionMode,
+            }),
             Effect.flatMap(() => threads.getThreadRecords(threadId, ["runs"])),
-            Effect.map((records) => Option.fromNullishOr(records.runs.at(-1)?.id)),
-            Effect.map(Option.getOrNull),
-            Effect.mapError(
-              (cause) =>
-                new ThreadImportContinuationError({
-                  threadId,
-                  // Decider refusals are public; storage and other causes are not.
-                  ...((cause._tag === "OrchestratorDispatchError" ||
-                    cause._tag === "OrchestratorCommandRejectedError") &&
-                  typeof cause.cause === "string" &&
-                  cause.cause.length > 0
-                    ? { rejection: Array.from(cause.cause).slice(0, 1000).join("") }
-                    : {}),
-                  cause,
-                }),
+            Effect.map(
+              (records) =>
+                records.runs.find((run) => run.userMessageId === threadMoveMessageId(threadId))
+                  ?.id ?? null,
+            ),
+            // The thread already exists. Confirm the import even if its first run could not start.
+            Effect.catch((cause) =>
+              Effect.logWarning("thread-import.continuation-failed", { threadId, cause }).pipe(
+                Effect.as(null),
+              ),
             ),
           );
 

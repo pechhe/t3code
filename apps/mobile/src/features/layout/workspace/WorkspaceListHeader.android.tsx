@@ -1,14 +1,15 @@
 import { useAway } from "../../../state/away";
 import { useGT } from "gt-react-native";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigation, useNavigationState } from "@react-navigation/native";
-import { BackHandler, Keyboard } from "react-native";
+import { BackHandler, Keyboard, type TextInputInstance } from "react-native";
 
 import { AppBar } from "../../../components/ui/AppBar";
 import { useWorkspaceConnectionState } from "../../../state/workspace";
 import { useHardwareKeyboardCommand } from "../../keyboard/hardwareKeyboardCommands";
 import { WorkspaceBrandTitle } from "./WorkspaceBrandTitle";
-import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { useWorkspaceTabControls, useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
+import { useThreadSearchHistory } from "../../home/useThreadSearchHistory";
 import {
   workspaceListFilterIcon,
   type WorkspaceListHeaderProps,
@@ -18,14 +19,22 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   const away = useAway();
   const gt = useGT();
   const navigation = useNavigation();
-  const workspace = useWorkspaceTabs();
+  const workspace = useWorkspaceTabControls();
+  const threadsSelected = useWorkspaceTabsSelector((state) => state.selectedTab === "threads");
   const isTabActive = workspace?.isTabActive;
   const homeFocused = useNavigationState((state) => state.routes[state.index]?.name === "Home");
-  const listFocused =
-    homeFocused && (workspace === null || workspace.state.selectedTab === "threads");
+  const listFocused = homeFocused && (workspace === null || threadsSelected === true);
   const connectionState = useWorkspaceConnectionState();
   const { search, sidebar } = props;
   const onSearchQueryChange = search.onChangeText;
+  const searchInputRef = useRef<TextInputInstance>(null);
+  const searchHistory = useThreadSearchHistory(
+    (query) => {
+      onSearchQueryChange(query);
+      searchInputRef.current?.focus();
+    },
+    () => onSearchQueryChange(""),
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const searching = searchOpen || search.value.length > 0;
   const openSearch = () => {
@@ -36,6 +45,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
   useHardwareKeyboardCommand("focusSearch", openSearch);
 
   const closeSearch = () => {
+    searchHistory.remember(search.value);
     onSearchQueryChange("");
     setSearchOpen(false);
     Keyboard.dismiss();
@@ -70,6 +80,7 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         />
       }
       search={{
+        inputRef: searchInputRef,
         value: search.value,
         onChangeText: onSearchQueryChange,
         placeholder: search.placeholder,
@@ -77,15 +88,17 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         active: searching,
         onOpen: openSearch,
         onClose: closeSearch,
+        onSubmit: () => searchHistory.remember(search.value),
+        onClear: () => searchHistory.remember(search.value),
       }}
       actions={[
         {
           accessibilityLabel:
             away.state === "mixed"
-              ? gt("Away on for {on} of {total}", { on: away.on, total: away.total })
+              ? gt`Away on for ${{ on: away.on }} of ${{ total: away.total }}`
               : away.state === "on"
-                ? gt("Away on")
-                : gt("Away off"),
+                ? gt`Away on`
+                : gt`Away off`,
           icon: "moon",
           selected: away.state !== "off",
           disabled: away.total === 0,
@@ -96,9 +109,20 @@ export function WorkspaceListHeader(props: WorkspaceListHeaderProps) {
         connectionState.hasConnections
           ? [
               {
-                title: gt("Filter threads"),
+                title: gt`Filter threads`,
                 icon: workspaceListFilterIcon(props.filter.customized),
-                items: props.filter.items,
+                items: [
+                  ...props.filter.items,
+                  ...(searchHistory.menu
+                    ? [
+                        {
+                          id: "search-history",
+                          title: searchHistory.menu.title,
+                          items: searchHistory.menu.items,
+                        },
+                      ]
+                    : []),
+                ],
               },
             ]
           : undefined

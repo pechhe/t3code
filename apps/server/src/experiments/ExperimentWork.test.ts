@@ -40,6 +40,7 @@ import * as Experiments from "./ExperimentService.ts";
 const layerExperiments = Experiments.layer.pipe(Layer.provide(NodeCrypto.layer));
 const dependencies = Layer.merge(ProjectionStore.layer, AgentPolicyStore.layer).pipe(
   Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provide(NodeCrypto.layerDigest),
 );
 const layer = layerExperiments.pipe(Layer.provideMerge(dependencies));
 const selection: ModelSelection = {

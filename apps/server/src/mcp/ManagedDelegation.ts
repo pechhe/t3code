@@ -65,6 +65,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
 import { followupBinding, followupPrompt, isAbbreviatedRevision } from "../agents/followup.ts";
 import { managedTaskTitle } from "../agents/taskTitle.ts";
+import { firstLineTitle } from "./firstLineTitle.ts";
 import { threadOwner } from "../agents/workspaceIdentity.ts";
 import { liveWorkspaceAttachments } from "@t3tools/shared/workspaceAttachments";
 import { weaveRepositoryKeyOf } from "@t3tools/shared/projectIdentity";
@@ -351,6 +352,7 @@ export interface ManagedDelegationDeps {
     readonly skipProjectEnablementFilter?: boolean;
     readonly roleSelection?: boolean;
     readonly pinned?: boolean;
+    readonly skipAgentModeRefusal?: boolean;
   }) => Effect.Effect<
     {
       readonly modelSelection: ModelSelection;
@@ -756,8 +758,10 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         yield* requireCapability(callerScope);
         const scope = yield* requireThreadScope(callerScope, "delegate_task");
         // The task's child runs as an ordinary thread there; this thread keeps the task.
+        const title = firstLineTitle(input.title);
         const linked = yield* remoteDelegation.delegate(scope, {
           ...input,
+          ...(title === undefined ? {} : { title }),
           target: { ...input.target, environmentId },
         });
         if (input.followup === undefined && linked.acceptedWriterCommandId !== undefined) {
@@ -1425,6 +1429,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
               },
         providers,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
+        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
         roleSelection: prepared !== undefined,
         ...(prepared === undefined ? {} : { pinned: prepared.binding.requested.pinned === true }),
       });
@@ -1513,6 +1518,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
             options: experimentSelection.options,
           },
           skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
+          skipAgentModeRefusal: isRetryOfAcceptedDelegation,
           roleSelection: prepared !== undefined,
         }).pipe(Effect.tapError(() => recordExperimentFailure()));
       }
@@ -1545,8 +1551,27 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         !isRetryOfAcceptedDelegation &&
         (yield* threadLaunch.isNonGitProject(parent.thread.projectId))
       ) {
-        // A plain project folder has no commit of its own; `HEAD` leaves each repository on its default branch.
-        workspaceStrategy = { type: "worktree", baseRef: "HEAD" };
+        const repositories = yield* threadLaunch
+          .childWorktreeRepositories({
+            projectId: parent.thread.projectId,
+            parentWorktreePath: parent.thread.worktreePath,
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              failure(
+                "invalid_request",
+                `${error.detail} Use isolation "shared" to work in the parent's folder.`,
+              ),
+            ),
+            Effect.tapError((error) => recordExperimentFailure(error.message)),
+          );
+        // A plain project folder has no commit of its own: each repository starts from the
+        // parent's branch where it has it, and `HEAD` leaves it on its default branch.
+        workspaceStrategy = {
+          type: "worktree",
+          baseRef: parent.thread.branch ?? "HEAD",
+          ...(repositories === undefined ? {} : { repositories }),
+        };
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
         const project = yield* requireProject(parent.thread.projectId).pipe(
           Effect.tapError((error) => recordExperimentFailure(error.message)),
@@ -1712,9 +1737,9 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                 ? taskPrompt(input)
                 : `${prepared.brief}\n\n${taskPrompt(input)}`,
             ...(prepared === undefined
-              ? input.title === undefined
+              ? firstLineTitle(input.title) === undefined
                 ? {}
-                : { title: input.title }
+                : { title: firstLineTitle(input.title) }
               : { title: managedTaskTitle(prepared.binding.role, input.task, input.title) }),
             modelSelection: target.modelSelection,
             runtimeMode,

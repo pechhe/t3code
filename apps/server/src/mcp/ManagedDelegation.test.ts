@@ -89,7 +89,6 @@ const encodeDelegateTaskFingerprint = Schema.encodeSync(
 );
 const persistence = ProjectionStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
 const dependencies = Layer.mergeAll(
-  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
   persistence,
   Layer.succeed(Processes.ProcessRunner, {
     run: () =>
@@ -104,7 +103,7 @@ const dependencies = Layer.mergeAll(
         stderrInvalidUtf8: false,
       }),
   }),
-);
+).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 const services = Layer.mergeAll(Managed.layer, Experiments.layer).pipe(
   Layer.provideMerge(dependencies),
 );
@@ -178,6 +177,7 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
         let dispatches = 0;
         const transportDependencies = Layer.mergeAll(
           Layer.mock(Threads.ThreadManagementService)({
+            findAppOwnedTaskThreadId: () => Effect.succeed(null),
             getThreadRecords: () => Effect.succeed(parent),
             hasReceipt: () => Effect.succeed(false),
             isProviderInstanceEnabledForProject: () => Effect.succeed(true),
@@ -496,6 +496,7 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       const listedOccupants = new Map<ThreadId, OrchestrationV2ThreadShell>();
       const transport = Layer.mergeAll(
         Layer.mock(Threads.ThreadManagementService)({
+          findAppOwnedTaskThreadId: () => Effect.succeed(null),
           getThreadRecords: (id) => Effect.succeed(childRecords.get(id) ?? parent),
           getThreadShell: (id) =>
             Effect.succeed(

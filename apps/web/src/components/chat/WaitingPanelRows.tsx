@@ -12,7 +12,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, T, useGT, useMessages, type Msg } from "gt-react";
 import {
   ChevronRightIcon,
   CircleDashedIcon,
@@ -60,13 +60,13 @@ const KIND_PRESENTATION = {
   command: { label: msg("Command"), icon: TerminalIcon },
 } satisfies Record<PanelWaitKind, { label: string; icon: LucideIcon }>;
 
-const KIND_LABEL_BY_GROUP: Partial<Record<PendingBackgroundWorkItem["group"], string>> = {
-  thread: msg("Thread", { $context: "wait kind label for a watched thread" }),
-  pull_request: msg("PR", { $context: "wait kind label for a watched pull request" }),
-  build_item: msg("Forge", { $context: "wait kind label for a Forge work item" }),
-  landing: msg("Landing", { $context: "wait kind label for a branch landing" }),
-  monitor: msg("Monitor", { $context: "wait kind label for a background monitor" }),
-  background_task: msg("Task", { $context: "wait kind label for a background task" }),
+const KIND_LABEL_BY_GROUP: Partial<Record<PendingBackgroundWorkItem["group"], string | Msg>> = {
+  thread: msg({ context: "wait kind label for a watched thread" })`Thread`,
+  pull_request: msg({ context: "wait kind label for a watched pull request" })`PR`,
+  build_item: msg({ context: "wait kind label for a Forge work item" })`Forge`,
+  landing: msg({ context: "wait kind label for a branch landing" })`Landing`,
+  monitor: msg({ context: "wait kind label for a background monitor" })`Monitor`,
+  background_task: msg({ context: "wait kind label for a background task" })`Task`,
 };
 
 export interface PanelLinkHandlers {
@@ -126,7 +126,7 @@ function WaitLabel({
     return (
       <InlineButton
         tone="muted"
-        aria-label={gt("Open subagent {label}", { label: item.label })}
+        aria-label={gt`Open subagent ${{ label: item.label }}`}
         onClick={() => handlers.onOpenThread(childThreadId)}
       >
         {item.label}
@@ -150,7 +150,7 @@ function WaitLabel({
     return (
       <InlineButton
         tone="muted"
-        aria-label={gt("Open watched pull request {label}", { label: item.label })}
+        aria-label={gt`Open watched pull request ${{ label: item.label }}`}
         onClick={(event) => handlers.onOpenPullRequest(event, watching.url)}
       >
         {item.label}
@@ -182,7 +182,7 @@ function WatchedThreadLink({
     <>
       <InlineButton
         tone="muted"
-        aria-label={gt("Open watched thread {label}", { label })}
+        aria-label={gt`Open watched thread ${{ label }}`}
         disabled={environmentId !== undefined && !remote.connected}
         onClick={() => handlers.onOpenThread(threadId, environmentId)}
       >
@@ -191,7 +191,7 @@ function WatchedThreadLink({
       {remote.environmentLabel === null ? null : (
         <span className="font-normal text-muted-foreground">
           {" "}
-          {gt("on {environment}", { environment: remote.environmentLabel })}
+          {gt`on ${{ environment: remote.environmentLabel }}`}
         </span>
       )}
     </>
@@ -404,6 +404,7 @@ export function WaitRow(props: {
             tasks={[wait.task]}
             turnItems={props.turnItems}
             onOpenThread={handlers.onOpenThread}
+            lineLabel={displayItem.label}
           />
         ) : null}
         {item.childThreadId !== undefined || item.watching?.kind === "thread" ? (
@@ -458,7 +459,7 @@ export function WaitsOnYouRow(props: {
           rel="noopener noreferrer"
           className="flex-none text-2xs font-semibold whitespace-nowrap text-accent-foreground hover:underline"
         >
-          {gt("Open {ref} →", { ref: waits.ref })}
+          {gt`Open ${{ ref: waits.ref }} →`}
         </a>
       ) : null}
     </div>

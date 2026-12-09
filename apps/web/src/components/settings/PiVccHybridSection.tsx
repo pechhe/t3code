@@ -73,7 +73,7 @@ export function PiVccHybridSection({
   const modelTriggerLabel = resolveVccHybridModelTriggerLabel(
     state.model,
     filteredInstanceOptions,
-    gt("Session model"),
+    gt`Session model`,
   );
   const locked = readOnly || !canManage;
   const effortId = `provider-instance-${instanceId}-vcc-hybrid-thinking`;
@@ -89,14 +89,11 @@ export function PiVccHybridSection({
       input: { instanceId, ...patch },
     });
     setSaving(false);
-    const error = atomCommandFailureText(
-      result,
-      gt("T3 could not update Pi's Hybrid VCC settings."),
-    );
+    const error = atomCommandFailureText(result, gt`T3 could not update Pi's Hybrid VCC settings.`);
     if (error !== null) {
       toastManager.add({
         type: "error",
-        title: gt("Could not update Hybrid VCC settings"),
+        title: gt`Could not update Hybrid VCC settings`,
         description: error,
       });
     }
@@ -105,13 +102,13 @@ export function PiVccHybridSection({
   return (
     <SettingsSection
       id={`provider-instance-${instanceId}-vcc-hybrid`}
-      title={gt("Hybrid VCC")}
+      title={gt`Hybrid VCC`}
       inert={locked}
       aria-disabled={locked || undefined}
       className={locked ? "opacity-50 select-none" : undefined}
     >
       <SettingsRow
-        title={gt("Compaction model")}
+        title={gt`Compaction model`}
         description={
           <T>
             Model used to update the Hybrid VCC state index in Pi&apos;s{" "}
@@ -123,15 +120,15 @@ export function PiVccHybridSection({
           <div className="flex items-center justify-end gap-1.5">
             {state.model !== null ? (
               <SettingResetButton
-                ariaLabel={gt("Reset compaction model to session default")}
-                tooltip={gt("Use session model")}
+                ariaLabel={gt`Reset compaction model to session default`}
+                tooltip={gt`Use session model`}
                 disabled={saving}
                 onClick={() => void applyPatch({ model: null })}
               />
             ) : null}
             <ProviderModelPicker
               environmentId={environmentId}
-              triggerAriaLabel={gt("Hybrid VCC compaction model")}
+              triggerAriaLabel={gt`Hybrid VCC compaction model`}
               triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
               activeInstanceId={instanceId}
               model={state.model ?? ""}
@@ -150,10 +147,8 @@ export function PiVccHybridSection({
         }
       />
       <SettingsRow
-        title={<label htmlFor={effortId}>{gt("Compaction effort")}</label>}
-        description={gt(
-          "Reasoning effort for the Hybrid VCC state writer. Changes apply on the next Pi session start.",
-        )}
+        title={<label htmlFor={effortId}>{gt`Compaction effort`}</label>}
+        description={gt`Reasoning effort for the Hybrid VCC state writer. Changes apply on the next Pi session start.`}
         control={
           <Select
             value={thinkingValue}
@@ -169,7 +164,7 @@ export function PiVccHybridSection({
               id={effortId}
               size="sm"
               className="w-full max-w-full @min-[32rem]/settings-row:w-56"
-              aria-label={gt("Hybrid VCC compaction effort")}
+              aria-label={gt`Hybrid VCC compaction effort`}
             >
               <SelectValue>{m(thinkingOption.label)}</SelectValue>
             </SelectTrigger>
@@ -184,16 +179,14 @@ export function PiVccHybridSection({
         }
       />
       <SettingsRow
-        title={gt("Recall reranking")}
-        description={gt(
-          "Rerank noisy vcc_hybrid_recall lexical hits with TypeSafe Jev when available.",
-        )}
+        title={gt`Recall reranking`}
+        description={gt`Rerank noisy vcc_hybrid_recall lexical hits with TypeSafe Jev when available.`}
         control={
           <Switch
             checked={state.recallRerank}
             disabled={saving}
             onCheckedChange={(checked) => void applyPatch({ recallRerank: Boolean(checked) })}
-            aria-label={gt("Hybrid VCC recall reranking")}
+            aria-label={gt`Hybrid VCC recall reranking`}
           />
         }
       />

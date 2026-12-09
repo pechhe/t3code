@@ -16,7 +16,12 @@ import * as ProjectionMaintenance from "./ProjectionMaintenance.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const maintenanceLayer = ProjectionMaintenance.layer.pipe(
-  Layer.provide(Layer.merge(EventStore.layer, ProjectionStore.layer)),
+  Layer.provide(
+    Layer.merge(
+      EventStore.layer,
+      ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest)),
+    ),
+  ),
 );
 
 const seed = Effect.gen(function* () {

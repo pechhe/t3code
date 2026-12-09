@@ -1107,9 +1107,7 @@ export function jobsFor(manifest: Manifest, groups: ReadonlyArray<RoleGroup>): J
       ?.roles.filter((role) => role !== "reviewer");
     return others?.length
       ? m(
-          msg("Also used by {roles}", {
-            roles: others.map((role) => AGENT_ROLE_TITLE_LABEL[role]).join(", "),
-          }),
+          msg`Also used by ${{ roles: others.map((role) => AGENT_ROLE_TITLE_LABEL[role]).join(", ") }}`,
         )
       : undefined;
   };

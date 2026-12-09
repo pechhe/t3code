@@ -109,14 +109,14 @@ const make = Effect.gen(function* () {
         ),
       );
     yield* custody.settle(input.runId).pipe(Effect.ignore);
-    const projection = yield* projections
-      .getCheckpointContext(input.threadId)
+    const refresh = yield* projections
+      .getCheckpointRefresh(input.threadId, input.runId)
       .pipe(
         Effect.mapError(
           (cause) => new RunFinalizationError({ ...input, operation: "refresh-workspace", cause }),
         ),
       );
-    const cwd = projection.checkpointScopes.find((scope) => scope.id === input.scopeId)?.cwd;
+    const cwd = refresh.scopes.find((scope) => scope.id === input.scopeId)?.cwd;
     if (cwd !== undefined) {
       // The refresh only updates the display, so the thread's next turn must not wait for it.
       // Never replaced by a newer one: back-to-back turns would interrupt each before it publishes.
@@ -131,16 +131,7 @@ const make = Effect.gen(function* () {
         FiberSet.run(refreshes),
       );
     }
-    const repositoryScopeIds = new Set(
-      projection.checkpoints.flatMap((checkpoint) =>
-        checkpoint.runId === input.runId ? [checkpoint.scopeId] : [],
-      ),
-    );
-    const cwds = projection.checkpointScopes.flatMap((scope) =>
-      typeof scope.repositoryPath === "string" && repositoryScopeIds.has(scope.id)
-        ? [scope.cwd]
-        : [],
-    );
+    const cwds = refresh.scopes.flatMap((scope) => (scope.hasCheckpointForRun ? [scope.cwd] : []));
     if (cwds.length > 0) yield* observer.refreshRepositories({ threadId: input.threadId, cwds });
   });
   const abandonCapture: RunFinalizationService["Service"]["abandonCapture"] = Effect.fn(
@@ -230,7 +221,7 @@ export const layerObserver = Layer.effect(
       refresh: Effect.fn("RunFinalizationService.refresh")(
         function* ({ cwd, threadId, runId }) {
           const [, local] = yield* Effect.all(
-            [workspaceEntries.refresh(cwd), vcsStatus.refreshLocalStatus(cwd)],
+            [workspaceEntries.refresh(cwd, "passive"), vcsStatus.refreshLocalStatus(cwd)],
             { concurrency: "unbounded" },
           );
           const thread = yield* projections.getThreadShell(threadId);

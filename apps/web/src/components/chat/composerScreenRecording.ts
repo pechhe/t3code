@@ -172,9 +172,9 @@ export function screenSourceLabel(source: DesktopScreenRecordingSource): string 
     case "screen":
       return m(msg("Entire screen"));
     case "app":
-      return name ? m(msg("{name} app", { name })) : m(msg("An app"));
+      return name ? m(msg`${{ name }} app`) : m(msg("An app"));
     case "window":
-      return name ? m(msg("{name} window", { name })) : m(msg("A window"));
+      return name ? m(msg`${{ name }} window`) : m(msg("A window"));
   }
 }
 

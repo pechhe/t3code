@@ -25,7 +25,7 @@ import {
   type ModelSelection,
   type ThreadId,
 } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -163,11 +163,9 @@ export function metricTargetLabel(
   const { minimum, maximum, unit } = metric;
   if (minimum !== null && maximum !== null) {
     return resolve(
-      msg("{minimum} to {maximum}", {
-        minimum: formatChampionValue(minimum, unit),
-        maximum: formatChampionValue(maximum, unit),
-        $context: "a metric's target range",
-      }),
+      msg({
+        context: "a metric's target range",
+      })`${{ minimum: formatChampionValue(minimum, unit) }} to ${{ maximum: formatChampionValue(maximum, unit) }}`,
     );
   }
   if (maximum !== null) return `≤ ${formatChampionValue(maximum, unit)}`;
@@ -443,7 +441,7 @@ export function activityTitle(kind: string, resolve: MessageResolver = m): strin
   const words = kind.replace(/[-_]+/g, " ").trim();
   return words
     ? `${words.charAt(0).toUpperCase()}${words.slice(1)}`
-    : resolve(msg("Activity", { $context: "a Champion activity entry" }));
+    : resolve(msg({ context: "a Champion activity entry" })`Activity`);
 }
 
 /** A genuine web link from a report, or null: agent-reported text must not become a script URL. */
@@ -697,9 +695,7 @@ export function championMachineGap(
     machines.length === 1
       ? machines[0]!.label
       : resolve(
-          msg("{count, plural, one {{count} machine} other {{count} machines}}", {
-            count: machines.length,
-          }),
+          msg`${plural({ count: machines.length }, { one: part`${{ count: machines.length }} machine`, other: part`${{ count: machines.length }} machines` })}`,
         );
   const connecting = environments.filter(
     ({ connection, environmentId }) =>
@@ -718,37 +714,25 @@ export function championMachineGap(
       return {
         waiting: true,
         status: resolve(msg("Reconnecting…")),
-        title: resolve(msg("Reconnecting to {machine}", { machine })),
+        title: resolve(msg`Reconnecting to ${{ machine }}`),
         notice: options?.showingLastKnown
           ? resolve(
-              msg(
-                "Reconnecting to {machine}. Showing its last known champions; changes are off until it's back.",
-                { machine },
-              ),
+              msg`Reconnecting to ${{ machine }}. Showing its last known champions; changes are off until it's back.`,
             )
           : resolve(
-              msg(
-                "Reconnecting to {machine}. Champions there aren't shown until the connection returns.",
-                { machine },
-              ),
+              msg`Reconnecting to ${{ machine }}. Champions there aren't shown until the connection returns.`,
             ),
       };
     return {
       waiting: true,
       status: resolve(msg("Connecting…")),
-      title: resolve(msg("Connecting to {machine}", { machine })),
+      title: resolve(msg`Connecting to ${{ machine }}`),
       notice: options?.showingLastKnown
         ? resolve(
-            msg(
-              "Connecting to {machine}. Showing its last known champions; changes are off until it's back.",
-              { machine },
-            ),
+            msg`Connecting to ${{ machine }}. Showing its last known champions; changes are off until it's back.`,
           )
         : resolve(
-            msg(
-              "Connecting to {machine}. Champions there aren't shown until the connection returns.",
-              { machine },
-            ),
+            msg`Connecting to ${{ machine }}. Champions there aren't shown until the connection returns.`,
           ),
     };
   }
@@ -760,8 +744,8 @@ export function championMachineGap(
   return {
     waiting: false,
     status: resolve(msg("Not connected")),
-    title: resolve(msg("Can't reach {machine}", { machine })),
-    notice: resolve(msg("Can't reach {machine}, so champions there aren't shown.", { machine })),
+    title: resolve(msg`Can't reach ${{ machine }}`),
+    notice: resolve(msg`Can't reach ${{ machine }}, so champions there aren't shown.`),
   };
 }
 
@@ -845,7 +829,7 @@ export function goalScoreReading(
       ),
     ),
     unit: resolve(msg("score out of 10")),
-    source: resolve(msg("goal review", { $context: "where a goal score comes from" })),
+    source: resolve(msg({ context: "where a goal score comes from" })`goal review`),
     context: "",
     direction: "higher",
     minimum: target,

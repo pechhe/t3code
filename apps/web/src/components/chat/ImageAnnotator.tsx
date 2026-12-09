@@ -624,10 +624,10 @@ export function ImageAnnotator(props: {
       rows={1}
       data-note-id={mark.id}
       className="image-annotator-note-input"
-      placeholder={gt("What should change here?")}
+      placeholder={gt`What should change here?`}
       value={mark.note}
       maxLength={COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS}
-      aria-label={gt("Annotation note")}
+      aria-label={gt`Annotation note`}
       onChange={(event) => {
         const value = event.currentTarget.value;
         growNote(event.currentTarget);
@@ -641,7 +641,7 @@ export function ImageAnnotator(props: {
     <button
       type="button"
       className="image-annotator-note-delete"
-      aria-label={gt("Delete annotation")}
+      aria-label={gt`Delete annotation`}
       onClick={() => removeMark(mark.id)}
     >
       <XIcon className="size-3.5" />
@@ -657,7 +657,7 @@ export function ImageAnnotator(props: {
       data-layout={layout}
       role="dialog"
       aria-modal="true"
-      aria-label={gt("Annotate image")}
+      aria-label={gt`Annotate image`}
       tabIndex={-1}
     >
       <div className="image-annotator-bar">
@@ -667,7 +667,7 @@ export function ImageAnnotator(props: {
         <div
           className="image-annotator-segments"
           role="radiogroup"
-          aria-label={gt("Annotation tool")}
+          aria-label={gt`Annotation tool`}
         >
           <button
             type="button"
@@ -677,7 +677,7 @@ export function ImageAnnotator(props: {
             onClick={() => setBaseTool("mark")}
           >
             <MousePointer2Icon className="size-3.5" />
-            {gt("Mark", { $context: "noun, point or box annotation tool" })}
+            {gt({ context: "noun, point or box annotation tool" })`Mark`}
             <kbd>M</kbd>
           </button>
           <button
@@ -692,7 +692,7 @@ export function ImageAnnotator(props: {
             <kbd>A</kbd>
           </button>
         </div>
-        <div className="image-annotator-segments" role="radiogroup" aria-label={gt("Note layout")}>
+        <div className="image-annotator-segments" role="radiogroup" aria-label={gt`Note layout`}>
           <button
             type="button"
             role="radio"
@@ -716,7 +716,7 @@ export function ImageAnnotator(props: {
           <button
             type="button"
             className="image-annotator-action"
-            aria-label={gt("Undo")}
+            aria-label={gt`Undo`}
             disabled={history.past.length === 0}
             onClick={undo}
           >
@@ -725,7 +725,7 @@ export function ImageAnnotator(props: {
           <button
             type="button"
             className="image-annotator-action"
-            aria-label={gt("Redo")}
+            aria-label={gt`Redo`}
             disabled={history.future.length === 0}
             onClick={redo}
           >
@@ -766,7 +766,7 @@ export function ImageAnnotator(props: {
           <div
             ref={frameRef}
             role="application"
-            aria-label={gt("Annotation canvas")}
+            aria-label={gt`Annotation canvas`}
             className="image-annotator-frame"
             data-arrow={tool === "arrow" || undefined}
             onPointerDown={onPointerDown}
@@ -776,7 +776,7 @@ export function ImageAnnotator(props: {
           >
             <img
               ref={imageRef}
-              alt={gt("Image to annotate")}
+              alt={gt`Image to annotate`}
               className="image-annotator-image"
               draggable={false}
             />
@@ -871,7 +871,7 @@ export function ImageAnnotator(props: {
           </div>
         </div>
         {layout === "rail" ? (
-          <ol className="image-annotator-rail" aria-label={gt("Annotation notes")}>
+          <ol className="image-annotator-rail" aria-label={gt`Annotation notes`}>
             {marks.map((mark, index) => (
               <li
                 key={mark.id}

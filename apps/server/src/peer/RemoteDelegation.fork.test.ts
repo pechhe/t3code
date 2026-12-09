@@ -1040,6 +1040,7 @@ const laptopLayers = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(SqlitePersistence.layerMemory)),
+        Layer.provideMerge(NodeCrypto.layerDigest),
       ),
     ),
   );

@@ -262,7 +262,7 @@ function SubagentRow(props: {
               delay={HOVER_CARD_DELAY_MS}
               render={
                 <SubagentRowLink
-                  aria-label={gt("Open {title}", { title })}
+                  aria-label={gt`Open ${{ title }}`}
                   onClick={() => props.onOpenThread(threadRef.threadId)}
                 />
               }
@@ -455,7 +455,7 @@ function FinishedSubagentRow(props: {
               delay={HOVER_CARD_DELAY_MS}
               render={
                 <SubagentRowLink
-                  aria-label={gt("Open {title}", { title })}
+                  aria-label={gt`Open ${{ title }}`}
                   className={
                     settled
                       ? "font-normal text-foreground/75 transition-colors duration-100 group-hover/subagent:text-foreground"
@@ -681,7 +681,7 @@ export function SubagentPanel(props: {
               <button
                 type="button"
                 aria-expanded={open}
-                aria-label={open ? gt("Collapse waiting list") : gt("Show waiting list")}
+                aria-label={open ? gt`Collapse waiting list` : gt`Show waiting list`}
                 onClick={() => {
                   setFoldState(toggleSubagentPanelOpen(activeFoldState, !open));
                   if (open && recentIds.length > 0) settle(recentIds);
@@ -726,21 +726,16 @@ export function SubagentPanel(props: {
                     {activeFoldState.finishedDrawerOpen ? (
                       <T>Hide earlier</T>
                     ) : failedSettledCount > 0 ? (
-                      gt("+ {count} earlier · {failed} failed", {
-                        count: settledFinished.length,
-                        failed: failedSettledCount,
-                      })
+                      gt`+ ${{ count: settledFinished.length }} earlier · ${{ failed: failedSettledCount }} failed`
                     ) : (
-                      gt("+ {count} earlier", { count: settledFinished.length })
+                      gt`+ ${{ count: settledFinished.length }} earlier`
                     )}
                   </Button>
                 ) : null}
                 {stoppable ? stopAll : null}
                 {showCollapsedTimestamp ? (
                   <span className="pe-0.5 text-2xs whitespace-nowrap text-muted-foreground tabular-nums">
-                    {gt("Last {time}", {
-                      time: formatDayAwareTimestamp(latestCompletedAt, timestampFormat),
-                    })}
+                    {gt`Last ${{ time: formatDayAwareTimestamp(latestCompletedAt, timestampFormat) }}`}
                   </span>
                 ) : null}
               </span>
@@ -906,7 +901,7 @@ function StalledChildRow(props: {
     <div className="group/subagent relative flex min-w-0 items-center gap-2 px-3 py-1.5 transition-colors duration-100 hover:bg-foreground/[0.035] not-first:border-t not-first:border-border/50">
       <SubagentLiveStatusMark status={null} stalled />
       <SubagentRowLink
-        aria-label={gt("Open {title}", { title: props.title })}
+        aria-label={gt`Open ${{ title: props.title }}`}
         className="font-normal text-foreground/80"
         onClick={props.onOpen}
       >

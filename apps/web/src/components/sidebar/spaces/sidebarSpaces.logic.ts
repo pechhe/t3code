@@ -148,17 +148,13 @@ export function intersectProjectScopes(
   return new Set([...scope].filter((key) => space.has(key)));
 }
 
-/** Server message search takes bare project ids, so excluded hits never use its result budget. */
-export function spaceSearchProjectIds<TRef extends SpaceProjectRef>(
+/** Thread search takes the scope's project refs, so excluded hits never use its result budget. */
+export function spaceSearchProjectRefs<TRef extends SpaceProjectRef>(
   refs: readonly TRef[],
   scope: ReadonlySet<string> | null,
-): TRef["projectId"][] | null {
+): TRef[] | null {
   if (scope === null) return null;
-  return [
-    ...new Set(
-      refs.filter((ref) => scope.has(scopedSpaceProjectKey(ref))).map((ref) => ref.projectId),
-    ),
-  ];
+  return refs.filter((ref) => scope.has(scopedSpaceProjectKey(ref)));
 }
 
 /** `All | Champions` belongs to Coding; a separate space always lists everything it holds. */
@@ -409,23 +405,8 @@ export function resolveMissingThreadSpace(input: {
   return rememberedBy.find(isSeparate) ?? (isSeparate(selectedSpace) ? selectedSpace : null);
 }
 
-/**
- * What a foreground route does once its thread is confirmed missing. A separate space opens a
- * fresh draft even when the thread was its machine's last, since the space still has a project
- * to start in; only the home redirect waits for the machine to hold other threads or drafts.
- */
-export function resolveMissingThreadFallback(input: {
-  readonly background: boolean;
-  readonly environmentHasAnyThreads: boolean;
-}): { readonly launchesSpaceDraft: boolean; readonly goesHome: boolean } {
-  return {
-    launchesSpaceDraft: !input.background,
-    goesHome: !input.background && input.environmentHasAnyThreads,
-  };
-}
-
 export interface SpaceAttentionSignal {
-  /** The row status the sidebar shows (`resolveSidebarRowStatus`). */
+  /** The row status the sidebar shows (`resolveThreadListRowStatus`). */
   readonly status: string;
   /** When a snooze woke the thread (`threadWokeAt`), or null. */
   readonly wokeAt: string | null;

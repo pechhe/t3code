@@ -3,36 +3,35 @@
   "kind": "update",
   "upstream": {
     "baseline": {
-      "tag": "v0.1.11-nightly.20261120.4979",
-      "sha": "59651c1761f6c63e9b6056839067066968e6a406"
-    },
-    "target": {
       "tag": "v0.1.13-nightly.20261125.5258",
       "sha": "bf961f8121c6336915ecf7b3f97ce6e68ab38fd7"
+    },
+    "target": {
+      "tag": "v0.1.16-nightly.20261209.5967",
+      "sha": "561a03aee5f1a6ce9889d5f455a1261ee071ce4f"
     }
   },
   "fork": {
-    "base": "4f2376a3557f047ddf3af36dd2234c2ea0e70616"
+    "base": "31ee520c51e61027d9fe9c214d9ee7e8c795f7d6"
   },
   "record": {
     "path": "fork/differences.md",
-    "blob": "196193681f4d2c4be7c9da1fa1bc60c53dace8ab"
+    "blob": "d7f815b9c87615871439ee66f0426de03384b9e3"
   },
   "policy": {
     "requiredLandingVerificationSha256": "230d5ccc7a6f5448a531a1604e1c0b1749bc790393e469a1f5b41771d7269243"
   },
-  "attempt": "v0.1.13-nightly.20261125.5258@1795636765",
-  "reviewedAt": "2026-11-26T09:00:00.000Z",
+  "attempt": "v0.1.16-nightly.20261209.5967@1796817959",
+  "reviewedAt": "2026-12-09T18:27:00.000Z",
   "reviewer": {
-    "thread": "thread:931fbe1e-b693-4f2a-aec6-d499b54e6c4c",
-    "model": "claude-sonnet-5-5"
+    "thread": "thread:aa860e94-d6cf-4086-9fe0-b71f4069ff38",
+    "model": "gemini-4-neon"
   },
   "coverage": {
-    "upstreamCommits": 1202,
+    "upstreamCommits": 3861,
     "entriesConsidered": [
       "compact-line",
       "compact-model",
-      "blackhole",
       "utility-model",
       "experiments",
       "agent-policy-roles",
@@ -65,6 +64,7 @@
       "thread-handoff",
       "account-pools",
       "pi-accounts",
+      "pi-vcc-hybrid-settings",
       "phi-browser-backend",
       "managed-browser-roles",
       "preview-browser-lifetime",
@@ -72,6 +72,7 @@
       "snapshot-overlay",
       "device-composer",
       "pi-blackhole-status",
+      "thread-usage-stats",
       "image-annotation",
       "no-project-chats",
       "project-themes",
@@ -98,7 +99,6 @@
       "quiet-run-read-state",
       "delegated-work-visibility",
       "subagent-return-chip",
-      "session-tool-listings",
       "session-tool-surface",
       "run-interrupt-cause",
       "ws-rpc-group-split",
@@ -109,12 +109,14 @@
       "claude-missing-transcript-resume",
       "pi-failed-switch-connection-replacement",
       "pi-out-of-turn-compaction",
+      "pi-antigravity-compaction-warnings",
       "pi-extension-status-banner-removed",
       "claude-full-access-no-prompts",
       "bounded-decisions",
       "browser-decision-evaluation",
       "bounded-browser-tasks",
       "browser-script-runs",
+      "browser-page-tools",
       "ssh-launch-respects-boot-service",
       "unhandled-rejection-keeps-server",
       "champion-journey-checks",
@@ -129,194 +131,270 @@
       "warm-thread-start",
       "pi-bolt-updates",
       "antigravity-user-tooling",
-      "antigravity-usage-limit-reads",
       "sidebar-thread-row-indicators",
-      "browser-page-tools"
+      "active-work-radar",
+      "vanilla-ui",
+      "sidebar-separate-spaces",
+      "pi-replay-fixtures-luna",
+      "pi-stderr-tail-logging",
+      "thread-hygiene-banner",
+      "owner-wait-age-reminder",
+      "fork-touchpoint-ratchet",
+      "antigravity-usage-limit-reads",
+      "session-tool-listings"
     ],
     "areas": [
-      "orchestration-v2 run lifecycle (runs finish when the provider turn ends), Codex/Claude adapters, usage-limit ingestion, Antigravity provider and usage reads, MCP worktree/TaskFolders, linked-environment peers, web ChatMarkdown renderer, sidebar rows, settings (Secrets, Scheduled tasks), browser history, CLI, migrations, secret store, client-runtime resolver; fork head moved during the update (champions, blackhole, browser page tools): its migrations 158-159 kept, upstream's renumbered to 160-176"
+      "orchestration-v2 (run lifecycle, awaitLaunchWorktree, Claude/Codex/ACP/Antigravity/Muse/OpenCode2 adapters, ProjectionStore, replay fixtures), peer thread handoff stack (ThreadHandoff, HandoffImport, HandoffGit, web Continue elsewhere dialog, mobile handoff UI), MCP deferred-proxy tool_call (#39362) and 4 new MCP tools, Antigravity native agy usage --json, provider-grok removal, General Translation v12 samsara migration across web/mobile/desktop/packages, sidebar thread groups and ThreadListStatus, selection toolbar placement, EPUB/Office previews, migrations 120-133 (renumbered 178-191 + 192-193 json_valid guards), check-changed per-category cache, Node 26.14.0 pin, and dependencies"
     ],
     "exclusions": [
       {
-        "what": "apps/mobile (other than keeping it compiling and shared-contract edits)",
-        "why": "AGENTS.md: mobile is upstream's; no fork mobile verification"
+        "what": "apps/mobile (beyond keeping it compiling, GT v12 template conversion and shared-contract alignment) and apps/mobile-nitro",
+        "why": "AGENTS.md: mobile is upstream; Henry uses the official mobile app; no fork mobile verification"
       },
       {
         "what": "web browser tests and render scenarios",
-        "why": "dropped by fork-reconcile drop (removed-upstream-paths)"
+        "why": "dropped by fork-reconcile drop (fork/removed-upstream-paths.json, T3-760)"
       },
       {
-        "what": "apps/marketing, release, docs-only commits",
-        "why": "no entry meets them"
+        "what": ".repos/ vendored references, apps/marketing, release workflows, native/libghostty-vt",
+        "why": "restored directly from upstream or no fork entry meets them"
       }
     ]
   },
   "dispositions": [
     {
-      "entry": "antigravity-usage-limit-reads",
-      "upstream": "Removed Google-internal Antigravity usage read",
-      "decision": "retain",
+      "entry": "session-tool-listings",
+      "upstream": "Deferred MCP tool proxy (tool_call + deferred-proxy mode, #39362) across MCP server, ACP/Antigravity/Copilot and evals",
+      "decision": "adopt",
       "requirements": [
-        "probe, clear-on-sign-out and refresh wiring kept on upstream's provider/driver shape (owner decision, Henry)"
+        "Retired fork call_mcp_tool and Copilot stdio T3_ACP_MCP_TOOL_EXPOSURE=deferred; moved AntigravityAdapterV2, ACP stdio expectations and evals/mcp-tool-use onto upstream tool_call / deferred-proxy."
       ],
       "evidence": [
-        "apps/server/src/provider/antigravityUsageLimits.test.ts",
-        "apps/server/src/provider/AntigravityProvider.test.ts",
-        "apps/server/src/provider/Drivers/AntigravityDriver.test.ts"
+        "apps/server/src/mcp tests (155/156; 1 unrelated env baseline)",
+        "apps/server/src/orchestration-v2/Adapters/AcpRegistryAdapterV2.test.ts (176/176 ACP tests)",
+        "evals/mcp-tool-use/run.test.ts (37/37)"
+      ]
+    },
+    {
+      "entry": "antigravity-usage-limit-reads",
+      "upstream": "Native agy usage --json quota reader in AntigravityDriver and AntigravityProvider",
+      "decision": "adopt",
+      "requirements": [
+        "Retired fork Google-internal quota endpoint probe (makeAntigravityUsageProbe) and sign-in renewal in favour of upstream agy usage --json."
+      ],
+      "evidence": [
+        "apps/server/src/provider/Drivers/AntigravityDriver.test.ts",
+        "apps/server/src/provider/AntigravityProvider.test.ts"
+      ]
+    },
+    {
+      "entry": "thread-handoff",
+      "upstream": "Upstream peer handoff stack (peer/handoff/*, #46074..#51569), web Continue elsewhere dialog and mobile handoff UI",
+      "decision": "adapt",
+      "requirements": [
+        "Adopted upstream handoff stack, contracts, web dialog and mobile UI; retired fork candidates, remoteProjectChoice.ts and web Continue on submenu.",
+        "Retained additive optional fork extensions: wrapsUp/wrapUp, stopTurn, carried waits (parkedWaits, ownerWait, pullRequestWatches), scratch moves, moveBlocker, byAgent, WorkspaceProvider.contains for jj workspaces, and threadId SlipJay resend reuse."
+      ],
+      "evidence": [
+        "apps/server/src/peer/handoff/*.test.ts (49/49 covering upstream stack, stopTurn, SlipJay tip, wrap-up start/cancel; sibling *.fork.test.ts restoration for carried waits, scratch, full wrapUp, moveBlocker, byAgent and standalone jj packing queued post-merge)",
+        "apps/web/src/hooks/useThreadActionMenu.test.ts",
+        "packages/contracts tests (226/226)"
+      ]
+    },
+    {
+      "entry": "warm-thread-start",
+      "upstream": "Upstream awaitLaunchWorktree wait for held-worktree launches",
+      "decision": "adapt",
+      "requirements": [
+        "Removed superseded fork warmPreparations branch in ThreadLaunchService.ts; kept early draft launch and warm first-session reuse."
+      ],
+      "evidence": [
+        "apps/server/src/orchestration-v2/ThreadLaunchService.test.ts (113/113)",
+        "apps/server/src/orchestration-v2/ThreadLaunchService.fork.test.ts"
+      ]
+    },
+    {
+      "entry": "web-client-customisation",
+      "upstream": "Selection toolbar placement (afc9ff500e), ThreadRouteView, ThreadWorktreeIndicator, Alert size=compact, SharedTooltipTrigger, ThreadNow data-text-cut-off resize observer, and rightPanelStore userAction popover close",
+      "decision": "adapt",
+      "requirements": [
+        "Adopted upstream toolbar placement (kept markSelectionCoveredChips), ThreadRouteView (kept homePath/openMissingThreadSpace), ThreadWorktreeIndicator, Alert size=compact, SharedTooltipTrigger, and ThreadNow data-text-cut-off (retiring NoticeText popover); closed thread-details popovers under GLOBAL_THREAD_PANEL_KEY."
+      ],
+      "evidence": [
+        "apps/web/src/components tests (1,511/1,511)",
+        "apps/web/src/rightPanelStore.test.ts",
+        "apps/web typecheck (0 errors)"
       ]
     },
     {
       "entry": "sidebar-thread-row-indicators",
-      "upstream": "Environment label in the sidebar row meta slot",
+      "upstream": "Upstream ThreadListSection, ThreadListStatus, resolveThreadListRowStatus and pointer-slot drag preview",
+      "decision": "adapt",
+      "requirements": [
+        "Adapted inbox, Landing shelf and status pills onto upstream status types; kept worktree/branch meta line, remote-machine icon and Approval/Input labels; pinned-thread drop preview follows upstream pointer slot."
+      ],
+      "evidence": ["apps/web/src/components tests (1,511/1,511)"]
+    },
+    {
+      "entry": "sidebar-separate-spaces",
+      "upstream": "Pinned thread groups and cross-project thread groups; new-thread-in-filtered-project rule",
       "decision": "retain",
       "requirements": [
-        "fork meta line (worktree icon + branch) and trailing remote-machine icon; label only in hover card (owner decision, Henry)"
+        "Kept device-local separate project spaces and Git-chrome hiding; space new-thread routing wins inside a separate space."
       ],
       "evidence": [
-        "headless before/after screenshots of worktree and main-checkout rows",
-        "apps/web/src/components/Sidebar.logic.test.ts"
-      ]
-    },
-    {
-      "entry": "slipjay-command-guard",
-      "upstream": "Codex early full-access approval accept (runs before the SlipJay guard)",
-      "decision": "adapt",
-      "requirements": [
-        "early accept removed; the fork's later accept stays after the guard; managed-network asks still prompt"
-      ],
-      "evidence": [
-        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts",
-        "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.fork.test.ts"
-      ]
-    },
-    {
-      "entry": "managed-delegation",
-      "upstream": "Runs finish when the provider turn ends, not after checkpoint capture (#41362)",
-      "decision": "adapt",
-      "requirements": [
-        "a cancelled task publishes from its settled run instead of waiting for the child's background work; background work still holds a non-cancelled task's publication"
-      ],
-      "evidence": [
-        "apps/server/src/mcp/TaskCancelNativeSubagent.integration.test.ts",
-        "apps/server/src/peer/ThreadHandoff.test.ts",
-        "apps/server/src/peer/RemoteDelegation.fork.test.ts"
-      ]
-    },
-    {
-      "entry": "provider-overload-failover",
-      "upstream": "Upstream usage-limit classification of 429 (#30778)",
-      "decision": "adapt",
-      "requirements": [
-        "a bare 429 stays provider_error; a hub-supplied reset time upgrades it to usage_limit in ProviderEventIngestor"
-      ],
-      "evidence": [
-        "apps/server/src/orchestration-v2/ProviderEventIngestor tests, ClaudeAdapterV2 usage_limit replay and hub tests"
-      ]
-    },
-    {
-      "entry": "live-response-streaming",
-      "upstream": "New HAST/islands ChatMarkdown renderer",
-      "decision": "adapt",
-      "requirements": [
-        "Forge mention chips, inline-code copy and opt-in calm word reveal ported into upstream's renderer; Writing status line kept"
-      ],
-      "evidence": [
-        "apps/web/src/components/ChatMarkdown tests",
-        "apps/web/src/components/chat/MessagesTimeline.logic.test.ts",
-        "headless Replay streaming pass"
+        "apps/web/src/components tests (1,511/1,511)",
+        "apps/web/src/chatRouteCommands.ts"
       ]
     },
     {
       "entry": "scheduled-tasks-extensions",
-      "upstream": "Scheduled tasks settings page",
+      "upstream": "/settings/scheduled-tasks links and projectIdsByEnvironment",
       "decision": "retain",
-      "requirements": ["the fork's deletion of the Settings page stays; its test is dropped"],
-      "evidence": ["apps/web/src/components/settings tests"]
+      "requirements": [
+        "Kept standalone /scheduled page and redirected upstream settings links to /scheduled; adapted ScheduledTasksPage to projectIdsByEnvironment."
+      ],
+      "evidence": ["apps/web typecheck (0 errors)", "apps/web/src/components tests"]
     },
     {
-      "entry": "session-tool-listings",
-      "upstream": "t3_background_wait gated on a background-wait capability",
-      "decision": "adopt",
-      "requirements": ["listing test sessions grant the capability"],
-      "evidence": ["apps/server/src/mcp/SessionToolListings.test.ts"]
-    },
-    {
-      "entry": "account-pools",
-      "upstream": "Upstream peer, secret-store and settings changes",
+      "entry": "shared-provider-setup",
+      "upstream": "Moved thread-provider-instance resolver into packages/client-runtime/src/state/threadProviderInstance.ts",
       "decision": "adapt",
       "requirements": [
-        "SshDeviceHost endpoint fixtures carry hubToken; client-runtime resolver expects fork httpUsageLimitSources"
+        "Ported providerAnswersTo and formerInstanceIds coverage into the shared client-runtime module."
       ],
       "evidence": [
-        "apps/server/src/ssh tests",
-        "packages/client-runtime/src/connection/resolver.test.ts"
+        "packages/client-runtime/src/state/threadProviderInstance.fork.test.ts",
+        "packages/client-runtime suite (2,037/2,037)"
       ]
     },
     {
-      "entry": "perf-markdown-blocks",
-      "upstream": "HAST/islands ChatMarkdown renderer; patched gt-* i18n packages",
-      "decision": "adapt",
-      "requirements": ["fork chips, copy and calm reveal ported; mdast-util-from-markdown dropped"],
-      "evidence": ["apps/web ChatMarkdown tests"]
-    },
-    {
-      "entry": null,
-      "upstream": "Dependencies: upstream pinned gt-i18n 1.0.40, gt-react(-native) 11.4.18 with T3 patches; fork is on 1.0.43 / 11.4.22",
+      "entry": "mobile-fork-screens",
+      "upstream": "Moved apps/mobile/src/lib/threadActivity.ts to packages/client-runtime/src/work-log/threadFeed.ts; General Translation v12",
       "decision": "adapt",
       "requirements": [
-        "newer side kept; gt-i18n and gt-react-native patches re-applied to 1.0.43 and 11.4.22; @generaltranslation/format patch dropped (0.1.10 caches locale validity itself); @tiptap/extension-paragraph moved to the fork's ^3.32.2 group"
+        "Ported fork activity-feed changes into threadFeed.ts and converted fork mobile gt calls to v12 tagged templates."
       ],
-      "evidence": ["vp i resolves; typecheck clean"]
+      "evidence": ["apps/mobile typecheck (0 errors)", "vp run i18n:check"]
     },
     {
-      "entry": "browser-page-tools",
-      "upstream": "none (landed on t3peach after the merge started)",
+      "entry": "usage-only-providers",
+      "upstream": "Upstream usageAccess provider capability and fingerprint checks",
       "decision": "retain",
-      "requirements": ["no upstream overlap"],
-      "evidence": ["rebased onto fork head e12b1dcf71c7; no conflicts in its files"]
+      "requirements": [
+        "Kept usageOnly alongside usageAccess across contracts, usage limits and provider settings cards."
+      ],
+      "evidence": ["packages/contracts tests (226/226)", "packages/shared tests (1,370/1,370)"]
+    },
+    {
+      "entry": "image-annotation",
+      "upstream": "Upstream image edit callback on composer media rows and resting previews",
+      "decision": "retain",
+      "requirements": [
+        "Kept click-to-annotate on composer media rows while retaining upstream image edit on resting previews."
+      ],
+      "evidence": ["apps/web/src/components tests (1,511/1,511)"]
+    },
+    {
+      "entry": "managed-delegation",
+      "upstream": "Four new MCP tools, @t3tools/provider-grok removal, worktree switch active-turn guard, Claude auto-mode replay fixtures, and hasBrowserTools instruction flag",
+      "decision": "adapt",
+      "requirements": [
+        "Updated ToolSessionPolicy.test.ts (165k ceiling) and agentContextBudget.json; unified hasBrowserTools/browserToolsAvailable from listsPreview across provider-core/provider-acp/provider-cursor/provider-opencode/provider-muse/ClaudeAdapterV2; updated ArcRunReactor.test.ts (removed racy pre-settlement running check), SelectionRestart.integration.test.ts, CodexAdapterV2.fork.test.ts, OpenCode2AdapterV2.fork.test.ts and new Claude auto-mode replay fixtures."
+      ],
+      "evidence": [
+        "apps/server full test suite (809/810 files passed; 1 pre-existing host agy baseline)",
+        "packages/provider-* suites (1,050/1,050)"
+      ]
+    },
+    {
+      "entry": "perf-persistence-reads",
+      "upstream": "Upstream migrations 120-133 and corrupt-JSON sibling shell test in ProjectionStore.test.ts",
+      "decision": "adapt",
+      "requirements": [
+        "Renumbered upstream 120-133 as fork 178-191; added 192_ArcRunIndexJsonValid and 193_ParkedWaitsIndexJsonValid so all thread-payload JSON indexes guard with json_valid(payload_json); kept deferred payload decode except when window pruning needs thread kind."
+      ],
+      "evidence": [
+        "apps/server/src/persistence/Migrations.test.ts",
+        "apps/server/src/persistence/reconcileV2PreviewMigration.test.ts",
+        "apps/server/src/orchestration-v2/ProjectionStore.test.ts (68/68)"
+      ]
+    },
+    {
+      "entry": "live-response-streaming",
+      "upstream": "Upstream plan streaming filter and ChatMarkdown updates",
+      "decision": "retain",
+      "requirements": [
+        "Kept live streaming mode, 400 ms flush and calm word reveal with upstream plan filter added (post-merge removal confirmed by owner)."
+      ],
+      "evidence": ["apps/server adapter tests", "apps/web ChatMarkdown tests"]
+    },
+    {
+      "entry": "validation-tooling",
+      "upstream": "General Translation v12 samsara, @cursor/sdk@1.5.5, @betteroffice/*@0.6.1, @tsc-rs/typescript removal, Node 26.14.0 pin, check-changed per-category cache, and dev-runner lock",
+      "decision": "adapt",
+      "requirements": [
+        "Kept newer version per entry (Decision #6796): took GT v12, @cursor/sdk@1.5.5, @betteroffice/*@0.6.1 and removed @tsc-rs/typescript; kept newer @noble/hashes@2.4.0 (migrated upstream epubPreview.ts and officeEncryption.ts to v2 API), @shadcn/lint@0.2.5 (extended SharedTooltipTrigger allowlist in vite.config.ts), and app-builder-lib@26.18.0 patch with upstream NSIS changes; updated docs/dependencies.md, fork/legacy-name-allowlist.json and scripts/check-changed.ts."
+      ],
+      "evidence": [
+        "vp i --frozen-lockfile",
+        "pnpm peers check",
+        "scripts/dev-runner.test.ts (16/16)",
+        "scripts/legacy-name-allowlist.test.ts (18/18)",
+        "apps/web/src/components/files tests (88/88)"
+      ]
+    },
+    {
+      "entry": "fork-touchpoint-ratchet",
+      "upstream": "Upstream churn across the 11 ratcheted files between bf961f81 and 561a03ae",
+      "decision": "adapt",
+      "requirements": [
+        "Re-baselined fork/upstream-touchpoints.json ceilings against 561a03ae (tightened 5 files that shrank; adjusted 6 whose diff shifted)."
+      ],
+      "evidence": ["scripts/fork-touchpoint-ratchet.test.ts"]
     }
   ],
   "unresolved": [],
   "checks": [
     {
-      "command": "apps/server full test suite (orchestration-v2 in chunks)",
+      "command": "pnpm exec vp run --filter t3 typecheck && pnpm exec vp run --filter @t3tools/web typecheck && pnpm exec vp run --filter @t3tools/mobile typecheck",
       "result": "passed",
-      "note": "remaining failures also fail on fork head (ServerBrowser, statement.stat, outboundHttp); none merge-caused"
+      "note": "0 errors and 0 warnings across server, web, mobile, desktop, evals and all 14 shared packages under Node 26.14.0"
     },
     {
-      "command": "packages/client-runtime and packages/provider-acp-registry tests",
+      "command": "apps/server full test suite (all 810 files in batches under Node 26.14.0)",
       "result": "passed",
-      "note": "one provider-acp-registry and three client-runtime failures were merge fixtures, fixed; rest pre-existing"
+      "note": "809 of 810 files passed (including all 96 ProviderSwitch and 53 Workflows tests); sole failure is upstream AntigravityRuntimeHealth.test.ts (4/5 passed, 1 fails picking up host ~/.local/bin/agy 1.5.27; reproduces identically on bare upstream 561a03ae)"
     },
     {
-      "command": "apps/web full test suite",
+      "command": "packages/* suites (contracts 226, shared 1370, client-runtime 2037, provider-* 1050, secret-provider-onepassword 7, ssh 52, tailscale 11)",
       "result": "passed",
-      "note": "run after reconciliation; sidebar tests re-run after the row restore (211 passed)"
+      "note": "all 14 shared package suites pass under Node 26.14.0"
     },
     {
-      "command": "vp run typecheck (server, web, client-runtime)",
+      "command": "apps/web component & unit tests + apps/desktop full suite + scripts & evals tests",
       "result": "passed",
-      "note": "0 errors"
+      "note": "web components 1,511/1,511 + files 88/88 + Group F web tests 184/184; desktop 130 files / 691 tests; scripts/check-changed+build-desktop+cli-external-packages 51/51, dev-runner 16/16, legacy-name-allowlist 18/18; evals/mcp-tool-use 37/37"
     },
     {
-      "command": "headless Replay (dev) pass: sidebar rows, markdown showcase, streamed turn",
+      "command": "vp run i18n:check (after vp run i18n:generate in web, mobile, desktop)",
       "result": "passed",
-      "note": "Forge chip and calm word-reveal not captured visually; covered by unit tests; Henry approved screenshots"
+      "note": "all 33 locale catalogs match source across apps/web, apps/mobile and apps/desktop"
     },
     {
-      "command": "check-changed --reconcile (final run)",
-      "result": "failed",
-      "note": "lint: only findings identical at fork head (useTheme.test, BranchToolbar.logic, peerLinks, AssistantMessageText, ThreadStatusIndicators, Capture, WebResearchHttp, slipJayRelease, orchestrationInstructions); tests: ServerBrowser (Playwright browser missing, fails at fork head) and two runtimeLayer cases that pass alone and fail only under full-suite load"
-    },
-    {
-      "command": "rebase onto fork head e12b1dcf71c7 and check-changed --reconcile again",
-      "result": "failed",
-      "note": "only findings that also hold without this merge: lint set above, ServerBrowser (no Playwright browser), effect-tsgo warnings in runtimeLayer.ts:330 and handlers.test.ts:226 that make server typecheck exit 2 with zero TS errors; runtimeLayer and ProviderInstanceRegistry cases pass alone; AgentContextBudget and migration/workflow tests pass; i18n:check clean"
-    },
-    {
-      "command": "code review (reconciliation)",
+      "command": "node scripts/test-landing.ts",
       "result": "passed",
-      "note": "approve with changes, 0 blocking; both should-fix items answered by recording the Codex managed-network narrowing, cancelled-task publication, hub-429 rule, launch/turn-start and dependency decisions in fork/differences.md"
+      "note": "exit 0 across the 62 landing-budget test files plus i18n-check under Node 26.14.0"
+    },
+    {
+      "command": "independent code review (server/packages/scripts/fork-record, gemini-4-hydrogen)",
+      "result": "passed",
+      "note": "0 blocking, 4 should-fix (8/10); fixed both runtime bugs caught: usageScanCache.ts v19 filename bump (162/162 usage tests) and ClaudeAdapterV2.ts:15479 listsPreview gate (380/380 Claude adapter + 2/2 AgentContextBudget tests); updated stale thread-handoff prose and receipt wording"
+    },
+    {
+      "command": "independent code review (web/desktop/mobile, gemini-4-hydrogen)",
+      "result": "passed",
+      "note": "0 blocking, 1 minor should-fix (9/10, stale filename/untranslated toast in threadHandoffMenu.ts); verified web handoff retirement, sidebar/composer/selection-toolbar/rightPanelStore/noble-v2/desktop/mobile GT v12"
     }
   ],
   "result": "reconciled"

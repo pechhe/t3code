@@ -281,7 +281,7 @@ it.layer(
                 ),
               getSnapshot: Effect.succeed(cachedProvider),
               refresh: Effect.die(new Error("usage refresh must not run the whole probe")),
-              refreshUsage,
+              refreshUsage: () => refreshUsage,
               streamChanges: Stream.empty,
               applyUsageLimits: () => Effect.void,
               replaceUsageLimits: () => Effect.void,

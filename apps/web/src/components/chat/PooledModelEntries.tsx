@@ -8,7 +8,7 @@ import {
   type PooledModel,
 } from "@t3tools/shared/accountPools";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, PencilIcon, StarIcon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 import { type ReactNode, useState } from "react";
 
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -237,19 +237,17 @@ export function usePooledPickerEntries(input: {
             <span className="min-w-0 truncate text-xs text-muted-foreground/70">
               {current !== undefined
                 ? active?.pinned === null
-                  ? gt("via {account}", { account: current.account.label })
-                  : gt("pinned: {account}", { account: current.account.label })
-                : gt("{count, plural, one {{count} account} other {{count} accounts}}", {
-                    count: accounts.length,
-                  })}
+                  ? gt`via ${{ account: current.account.label }}`
+                  : gt`pinned: ${{ account: current.account.label }}`
+                : gt`${plural({ count: accounts.length }, { one: part`${{ count: accounts.length }} account`, other: part`${{ count: accounts.length }} accounts` })}`}
             </span>
           </span>
           <Button
             size="icon-xs"
             variant="ghost-muted"
             className="hidden group-hover:inline-flex group-data-highlighted:inline-flex focus-visible:inline-flex pointer-coarse:inline-flex"
-            title={gt("Rename (F2)")}
-            aria-label={gt("Rename {model}", { model: row.model.displayName })}
+            title={gt`Rename (F2)`}
+            aria-label={gt`Rename ${{ model: row.model.displayName }}`}
             onPointerDown={(event) => {
               event.preventDefault();
               event.stopPropagation();
@@ -266,11 +264,11 @@ export function usePooledPickerEntries(input: {
           <Button
             size="icon-xs"
             variant="ghost-muted"
-            title={isFavorite ? gt("Remove from favorites") : gt("Add to favorites")}
+            title={isFavorite ? gt`Remove from favorites` : gt`Add to favorites`}
             aria-label={
               isFavorite
-                ? gt("Remove {model} from favorites", { model: row.model.displayName })
-                : gt("Add {model} to favorites", { model: row.model.displayName })
+                ? gt`Remove ${{ model: row.model.displayName }} from favorites`
+                : gt`Add ${{ model: row.model.displayName }} to favorites`
             }
             onPointerDown={(event) => {
               event.preventDefault();
@@ -298,8 +296,8 @@ export function usePooledPickerEntries(input: {
             aria-expanded={isOpen}
             aria-label={
               isOpen
-                ? gt("Hide accounts for {model}", { model: row.model.displayName })
-                : gt("Show accounts for {model}", { model: row.model.displayName })
+                ? gt`Hide accounts for ${{ model: row.model.displayName }}`
+                : gt`Show accounts for ${{ model: row.model.displayName }}`
             }
             onPointerDown={(event) => {
               event.preventDefault();
@@ -338,7 +336,7 @@ export function usePooledPickerEntries(input: {
           ) : null}
           {next !== undefined ? (
             <span className="min-w-0 truncate text-xs text-muted-foreground/70">
-              {gt("next: {account}", { account: next.account.label })}
+              {gt`next: ${{ account: next.account.label }}`}
             </span>
           ) : null}
         </ComboboxItem>
@@ -353,7 +351,7 @@ export function usePooledPickerEntries(input: {
         selectedFill={false}
         index={index}
         value={key}
-        title={gt("Pinning runs this account even while it's held back.")}
+        title={gt`Pinning runs this account even while it's held back.`}
         className="w-full !min-w-0 max-w-full cursor-pointer"
       >
         <span aria-hidden="true" className="w-4 shrink-0" />

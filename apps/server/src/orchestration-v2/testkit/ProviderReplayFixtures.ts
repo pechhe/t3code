@@ -35,7 +35,6 @@ const REPLAY_FIXTURE_FILES: Readonly<Record<string, { stem: string; files: numbe
   cursor: { stem: "CursorReplayFixtures", files: 1 },
   fx: { stem: "FxReplayFixtures", files: 1 },
   kiro: { stem: "KiroReplayFixtures", files: 1 },
-  grok: { stem: "GrokReplayFixtures", files: 2 },
   muse: { stem: "MuseReplayFixtures", files: 1 },
   opencode: { stem: "OpenCodeReplayFixtures", files: 2 },
   pi: { stem: "PiReplayFixtures", files: 1 },

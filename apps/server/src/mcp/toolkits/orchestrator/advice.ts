@@ -39,7 +39,7 @@ export const AdvicePeerTool = Tool.make("t3_advice_peer", {
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies: [McpInvocationContext.McpInvocationContext, AdviceMcpService.AdviceMcpService],
-}).annotate(McpSchema.EnabledWhen, McpInvocationContext.onlyForLinkedEnvironments);
+}).annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
 const decodeAdvice = Schema.decodeUnknownEffect(OrchestratorMcpAskAdviceInput);
 

@@ -24,7 +24,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import * as Schema from "effect/Schema";
 import { ChevronDownIcon, ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { useState } from "react";
@@ -55,7 +55,7 @@ const ENTRIES_SHOWN = 3;
 const DECISION_ANSWER_MAX_LENGTH = 500;
 const RUNS_SHOWN = 10;
 const RUN_KIND_LABELS = {
-  readings: msg("Readings", { $context: "a Champion run that takes readings" }),
+  readings: msg({ context: "a Champion run that takes readings" })`Readings`,
   review: msg("Goal review"),
   setup: msg("Metric setup"),
 } as const;
@@ -96,7 +96,7 @@ function RelayedApproval(props: {
       <ThreadLink
         environmentId={approval.sourceEnvironment?.id ?? props.environmentId}
         threadId={approval.threadId}
-        label={approval.threadTitle.trim() || gt("an agent thread")}
+        label={approval.threadTitle.trim() || gt`an agent thread`}
       />
       {approval.sourceEnvironment ? (
         <span>
@@ -252,7 +252,7 @@ function DecisionAnswer(props: {
       const conflict = isChampionError(failure) && failure.reason === "conflict";
       setError(
         conflict
-          ? gt("This changed before your answer arrived, so it wasn't sent. It's still here.")
+          ? gt`This changed before your answer arrived, so it wasn't sent. It's still here.`
           : championFailureMessage(failure, "decision", m),
       );
       if (conflict) props.onChanged();
@@ -280,8 +280,8 @@ function DecisionAnswer(props: {
       ) : null}
       {writing ? (
         <Textarea
-          aria-label={gt("Your answer")}
-          placeholder={gt("Your answer goes to this finding's case.")}
+          aria-label={gt`Your answer`}
+          placeholder={gt`Your answer goes to this finding's case.`}
           maxLength={DECISION_ANSWER_MAX_LENGTH}
           value={answer}
           autoFocus
@@ -292,7 +292,7 @@ function DecisionAnswer(props: {
         {writing ? (
           <>
             <Button size="sm" type="submit" disabled={!canAct || busy || !answer.trim()}>
-              {busy ? gt("Sending…") : gt("Send my answer")}
+              {busy ? gt`Sending…` : gt`Send my answer`}
             </Button>
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => setWriting(false)}>
               <T>Cancel</T>
@@ -306,7 +306,7 @@ function DecisionAnswer(props: {
                 disabled={!canAct || busy}
                 onClick={() => void submit(championApprovalAnswer(proposal.action))}
               >
-                {busy ? gt("Sending…") : gt("Approve proposed")}
+                {busy ? gt`Sending…` : gt`Approve proposed`}
               </Button>
             ) : null}
             <Button
@@ -315,7 +315,7 @@ function DecisionAnswer(props: {
               disabled={!canAct || busy}
               onClick={() => setWriting(true)}
             >
-              {proposal ? gt("Answer differently") : gt("Answer", { $context: "verb" })}
+              {proposal ? gt`Answer differently` : gt({ context: "verb" })`Answer`}
             </Button>
           </>
         )}
@@ -334,7 +334,7 @@ function HowItGotHere(props: { readonly events: ReadonlyArray<ChampionActivity> 
   const m = useMessages();
   if (props.events.length === 0) return null;
   return (
-    <Disclosure label={gt("How it got here")}>
+    <Disclosure label={gt`How it got here`}>
       <div className="flex flex-col gap-2 text-xs">
         {props.events.length > 0 ? (
           <ol className="flex flex-col gap-1">
@@ -441,13 +441,13 @@ function FindingControls(props: {
             nativeInput
             size="sm"
             autoFocus
-            aria-label={asking === "dismiss" ? gt("Why dismiss this?") : gt("Why reopen this?")}
-            placeholder={asking === "dismiss" ? gt("Why dismiss this?") : gt("Why reopen this?")}
+            aria-label={asking === "dismiss" ? gt`Why dismiss this?` : gt`Why reopen this?`}
+            placeholder={asking === "dismiss" ? gt`Why dismiss this?` : gt`Why reopen this?`}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
           />
           <Button size="xs" type="submit" disabled={!canAct || busy || !reason.trim()}>
-            {asking === "dismiss" ? gt("Dismiss") : gt("Reopen")}
+            {asking === "dismiss" ? gt`Dismiss` : gt`Reopen`}
           </Button>
           <Button
             size="xs"
@@ -528,7 +528,7 @@ function FindingEntry(props: {
       <WorkLinks
         environmentId={props.environmentId}
         threadId={finding.escalationThreadId ?? null}
-        threadLabel={closed ? gt("Case", { $context: "an Inbox case thread" }) : gt("Open case")}
+        threadLabel={closed ? gt({ context: "an Inbox case thread" })`Case` : gt`Open case`}
         specUrl={null}
         revision={finding.revision}
       />
@@ -567,7 +567,7 @@ function FindingEntry(props: {
           </span>
         </div>
         {decisionAnswer}
-        <Disclosure label={gt("Details")}>
+        <Disclosure label={gt`Details`}>
           <div className="flex flex-col gap-3 text-xs">
             <p>
               <T>
@@ -685,7 +685,7 @@ function RecentRuns(props: {
   const runs = championRecentRuns(props.state);
   if (runs.length === 0) return null;
   return (
-    <Disclosure label={gt("Recent runs and models")}>
+    <Disclosure label={gt`Recent runs and models`}>
       <p className="text-muted-foreground text-xs">
         <T>
           Each run keeps the model it started with. Changing Champion models only affects later
@@ -711,7 +711,7 @@ function RecentRuns(props: {
               <ThreadLink
                 environmentId={props.environmentId}
                 threadId={run.threadId}
-                label={gt("Open", { $context: "verb, opens a thread" })}
+                label={gt({ context: "verb, opens a thread" })`Open`}
               />
             </span>
             <span className="flex flex-wrap items-center gap-x-1 text-muted-foreground">
@@ -781,7 +781,7 @@ function EventEntry(props: {
         <WorkLinks
           environmentId={props.environmentId}
           threadId={event.threadId}
-          threadLabel={gt("Open thread")}
+          threadLabel={gt`Open thread`}
           specUrl={event.specUrl}
           revision={event.revision}
         />
@@ -873,7 +873,7 @@ export function ChampionActivityList(props: ActivityListProps) {
           onClick={() => setAllShown(true)}
         >
           <ChevronRightIcon aria-hidden />
-          {gt("{count} older", { count: entries.length - shown.length })}
+          {gt`${{ count: entries.length - shown.length }} older`}
         </Button>
       ) : null}
       {view.quiet.length > 0 ? (
@@ -886,9 +886,7 @@ export function ChampionActivityList(props: ActivityListProps) {
             onClick={() => setQuietOpen((value) => !value)}
           >
             <QuietChevron aria-hidden />
-            {gt("{count, plural, =1 {1 quiet check} other {{count} quiet checks}}", {
-              count: view.quiet.length,
-            })}
+            {gt`${plural({ count: view.quiet.length }, { "=1": "1 quiet check", other: part`${{ count: view.quiet.length }} quiet checks` })}`}
           </Button>
           {quietOpen ? (
             <ul className="flex flex-col gap-1 text-xs">
@@ -897,12 +895,12 @@ export function ChampionActivityList(props: ActivityListProps) {
                   <span className="w-24 shrink-0 text-muted-foreground">
                     <ScheduledRelativeLabel value={event.at} />
                   </span>
-                  <span className="min-w-0 flex-1">{event.text || gt("Check reported.")}</span>
+                  <span className="min-w-0 flex-1">{event.text || gt`Check reported.`}</span>
                   {event.threadId !== null ? (
                     <ThreadLink
                       environmentId={props.environmentId}
                       threadId={event.threadId}
-                      label={gt("Open", { $context: "verb, opens a thread" })}
+                      label={gt({ context: "verb, opens a thread" })`Open`}
                     />
                   ) : null}
                 </li>

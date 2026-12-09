@@ -22,11 +22,10 @@ export interface ThreadMcpServer {
 
 const MCP_TOOL_RELOAD_SETTLE = "250 millis";
 
-// OpenCode hides tools over 64 chars and rejects names over 100; hash long thread IDs.
+// OpenCode names tools `<server>_<tool>` and models reject names over 64 chars; a short hashed
+// server name leaves room for the longest T3 tool name.
 // Untraced: both exported wrappers already name the span.
 export const threadMcpServerName = Effect.fnUntraced(function* (threadId: string, suffix: string) {
-  const name = `t3-code-${threadId.replaceAll(/[^a-zA-Z0-9_-]/g, "_")}${suffix}`;
-  if (name.length <= 64) return name;
   const crypto = yield* Digest.Digest;
   const digest = yield* crypto
     .digest(Digest.sha256, new TextEncoder().encode(threadId))

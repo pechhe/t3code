@@ -77,7 +77,7 @@ export function useCommandPaletteThemeItems() {
     kind: "submenu",
     value: "action:change-theme",
     searchTerms: ["change theme", "appearance", "colors", "palette"],
-    title: gt("Change theme"),
+    title: gt`Change theme`,
     icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
     addonIcon: <PaletteIcon className={ADDON_ICON_CLASS} />,
     shortcutCommand: "theme.select",
@@ -85,10 +85,10 @@ export function useCommandPaletteThemeItems() {
       {
         value: "themes",
         label: inRotation
-          ? gt("Use theme today")
+          ? gt`Use theme today`
           : themedProjectKey === null
-            ? gt("Change theme")
-            : gt("Change project theme"),
+            ? gt`Change theme`
+            : gt`Change project theme`,
         items: [
           ...(nextRotationTheme === null
             ? []
@@ -96,8 +96,8 @@ export function useCommandPaletteThemeItems() {
                 {
                   kind: "action",
                   value: "theme:next",
-                  title: gt("Next theme"),
-                  description: gt("Show the next favourite for today"),
+                  title: gt`Next theme`,
+                  description: gt`Show the next favourite for today`,
                   searchTerms: ["next theme", "cycle", "rotation", "favourite", "today"],
                   icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
                   run: async () => {
@@ -110,8 +110,8 @@ export function useCommandPaletteThemeItems() {
                 {
                   kind: "action",
                   value: "theme:rotation",
-                  title: gt("Back to rotation"),
-                  description: gt("Stop overriding today's theme"),
+                  title: gt`Back to rotation`,
+                  description: gt`Stop overriding today's theme`,
                   searchTerms: ["rotation", "theme", "appearance", "reset", "today"],
                   icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
                   run: async () => {
@@ -126,8 +126,8 @@ export function useCommandPaletteThemeItems() {
                 {
                   kind: "action",
                   value: "theme:app",
-                  title: gt("App theme"),
-                  description: gt("Stop overriding the theme in this project"),
+                  title: gt`App theme`,
+                  description: gt`Stop overriding the theme in this project`,
                   searchTerms: ["app theme", "theme", "appearance", "reset"],
                   icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
                   run: async () => setProjectTheme(themedProjectKey, null),
@@ -140,8 +140,8 @@ export function useCommandPaletteThemeItems() {
             description:
               previews.length === 1 && !inRotation
                 ? previews[0]!.mode === "light"
-                  ? gt("For light mode")
-                  : gt("For dark mode")
+                  ? gt`For light mode`
+                  : gt`For dark mode`
                 : undefined,
             searchTerms: [label, "theme", "appearance"],
             icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
@@ -193,14 +193,14 @@ export function useCommandPaletteThemeItems() {
     kind: "submenu",
     value: "action:change-appearance",
     searchTerms: ["change appearance", "light", "dark", "system", "mode", "toggle"],
-    title: gt("Change appearance"),
+    title: gt`Change appearance`,
     icon: <MonitorIcon className={ITEM_ICON_CLASS} />,
     addonIcon: <MonitorIcon className={ADDON_ICON_CLASS} />,
     shortcutCommand: "appearance.cycle",
     groups: [
       {
         value: "appearance",
-        label: gt("Change appearance"),
+        label: gt`Change appearance`,
         items: APPEARANCE_OPTIONS.map(({ mode, label, icon: Icon }) => ({
           kind: "action",
           value: `appearance:${mode}`,
@@ -225,7 +225,7 @@ export function useCommandPaletteThemeItems() {
     kind: "action",
     value: "action:theme-editor",
     searchTerms: ["theme", "appearance", "colors", "palette", "customize"],
-    title: gt("Toggle theme editor"),
+    title: gt`Toggle theme editor`,
     icon: <PaletteIcon className={ITEM_ICON_CLASS} />,
     shortcutCommand: "themeEditor.toggle",
     run: async () => {

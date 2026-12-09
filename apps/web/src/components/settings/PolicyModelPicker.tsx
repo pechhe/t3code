@@ -102,10 +102,10 @@ export function PolicyModelPicker(props: {
         ? activePool
           ? { triggerLabel: activePool.displayName }
           : {}
-        : { triggerLabel: gt("Choose model") })}
+        : { triggerLabel: gt`Choose model` })}
       getModelDisabledReason={(pickedInstance, slug) => {
         const picked = catalogModel(pickedInstance, slug);
-        if (picked === undefined) return gt("Not listed by an installed account");
+        if (picked === undefined) return gt`Not listed by an installed account`;
         return props.pickDisabledReason?.(picked) ?? null;
       }}
       onInstanceModelChange={(pickedInstance, slug) => {

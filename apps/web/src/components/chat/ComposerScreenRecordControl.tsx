@@ -101,11 +101,11 @@ export function ComposerScreenRecordControl({
 }) {
   const gt = useGT();
   const tooltip = busy
-    ? gt("A recording is in progress")
-    : gt("Record a screen or window (up to 1 minute)");
+    ? gt`A recording is in progress`
+    : gt`Record a screen or window (up to 1 minute)`;
   if (device) {
     return (
-      <DeviceUnit caption={gt("Rec")}>
+      <DeviceUnit caption={gt`Rec`}>
         <Tooltip>
           <TooltipTrigger
             render={
@@ -115,7 +115,7 @@ export function ComposerScreenRecordControl({
                 data-recording={busy || undefined}
                 disabled={busy}
                 {...momentaryKeyProps(onStart)}
-                aria-label={gt("Record screen")}
+                aria-label={gt`Record screen`}
               />
             }
           >
@@ -137,7 +137,7 @@ export function ComposerScreenRecordControl({
             disabled={busy}
             onPointerDown={(event) => event.preventDefault()}
             onClick={onStart}
-            aria-label={gt("Record screen")}
+            aria-label={gt`Record screen`}
           />
         }
       >
@@ -175,8 +175,8 @@ function RecordingMarkButton({
             disabled={paused}
             aria-label={
               markCount > 0
-                ? gt("Mark this moment ({count} marked)", { count: markCount })
-                : gt("Mark this moment")
+                ? gt`Mark this moment (${{ count: markCount }} marked)`
+                : gt`Mark this moment`
             }
             onClick={screenRecordingControls.mark}
           />
@@ -207,7 +207,7 @@ export function ScreenRecordingBar() {
   return (
     <div
       role="region"
-      aria-label={gt("Screen recording")}
+      aria-label={gt`Screen recording`}
       className="bg-popover text-popover-foreground fixed top-2 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border py-1 pr-1 pl-3 shadow-lg"
     >
       <span
@@ -219,7 +219,7 @@ export function ScreenRecordingBar() {
       <RecordingElapsed state={state} />
       {origin ? (
         <span className="text-muted-foreground max-w-48 truncate text-xs">
-          {gt("for {title}", { title: origin.title })}
+          {gt`for ${{ title: origin.title }}`}
         </span>
       ) : null}
       {state.canChangeSource ? (
@@ -232,8 +232,8 @@ export function ScreenRecordingBar() {
                 size="sm"
                 aria-label={
                   state.source
-                    ? gt("Recording {source}. Change what's recorded", { source: state.source })
-                    : gt("Change what's recorded")
+                    ? gt`Recording ${{ source: state.source }}. Change what's recorded`
+                    : gt`Change what's recorded`
                 }
                 onClick={screenRecordingControls.changeSource}
               />
@@ -254,7 +254,7 @@ export function ScreenRecordingBar() {
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={paused ? gt("Resume recording") : gt("Pause recording")}
+        aria-label={paused ? gt`Resume recording` : gt`Pause recording`}
         onClick={paused ? screenRecordingControls.resume : screenRecordingControls.pause}
       >
         {paused ? <PlayIcon /> : <PauseIcon />}
@@ -267,7 +267,7 @@ export function ScreenRecordingBar() {
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={gt("Discard recording")}
+        aria-label={gt`Discard recording`}
         onClick={screenRecordingControls.discard}
       >
         <Trash2Icon />

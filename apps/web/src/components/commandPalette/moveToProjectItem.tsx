@@ -15,7 +15,7 @@ import {
   type CommandPaletteActionItem,
   type CommandPaletteSubmenuItem,
 } from "../CommandPalette.logic";
-import { projectFaviconIcon } from "../CommandPaletteProjectItems";
+import { ProjectFavicon } from "../ProjectFavicon";
 
 export function buildMoveToProjectItem(input: {
   readonly resolve: MessageResolver;
@@ -63,7 +63,7 @@ export function buildMoveToProjectItem(input: {
           value: `move-thread-to-project:${project.id}`,
           title: project.title,
           searchTerms: [project.title, "move", "project"],
-          icon: projectFaviconIcon(project),
+          icon: <ProjectFavicon project={project} className={ITEM_ICON_CLASS} />,
           disabled: threadRuntimeIsActive(activeThread.runtime),
           run: async () => {
             await moveThreadToProject(activeThread, project.id);

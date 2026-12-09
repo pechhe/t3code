@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -194,7 +195,10 @@ const withHarness = <A, E>(
             makeAdapter(counts, warmInstance),
             makeAdapter(counts, otherInstance),
           ]),
-          ProjectionStore.layer.pipe(Layer.provide(database)),
+          ProjectionStore.layer.pipe(
+            Layer.provide(NodeCrypto.layerDigest),
+            Layer.provide(database),
+          ),
           Layer.succeed(RuntimePolicy.RuntimePolicyV2, {
             resolve: (input) =>
               Effect.succeed({

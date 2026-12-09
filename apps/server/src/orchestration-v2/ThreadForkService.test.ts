@@ -1,6 +1,5 @@
 import { assert, it } from "@effect/vitest";
 import {
-  CommandId,
   ContextTransferId,
   EnvironmentId,
   MessageId,
@@ -86,12 +85,9 @@ function makeSourceRun(status: OrchestrationV2Run["status"]): OrchestrationV2Run
   };
 }
 
-function makeSourceProjection(
-  sourceRun: OrchestrationV2Run,
-  thread: OrchestrationV2AppThread = makeSourceThread(),
-): OrchestrationV2ThreadProjection {
+function makeSourceProjection(sourceRun: OrchestrationV2Run): OrchestrationV2ThreadProjection {
   return {
-    thread,
+    thread: makeSourceThread(),
     runs: [sourceRun],
     attempts: [],
     nodes: [],
@@ -121,7 +117,6 @@ const planFork = (
     const service = yield* ThreadForkService.ThreadForkServiceV2;
     return yield* service.plan({
       sourceProjection,
-      ...(options.sideChat === undefined ? {} : { sideChat: options.sideChat }),
       sourceRun,
       sourceProviderThread: undefined,
       canonicalSourcePoint: {
@@ -138,21 +133,68 @@ const planFork = (
     });
   }).pipe(Effect.provide(ThreadForkService.layer));
 
-it.effect("starts a fork without the source thread's pending title regeneration", () =>
+it.effect("resets a fork's pin, snooze, settle and delegation state but keeps its origin", () =>
   Effect.gen(function* () {
+    const linkOrigin = { sessionId: "mcp-session:fork-source", label: "Linked laptop" };
+    const sourceThread: OrchestrationV2AppThread = {
+      ...makeSourceThread(),
+      lastSnoozeWakeAt: snoozedAt,
+      pinnedAt: snoozedAt,
+      pinOrderKey: "a0",
+      activeOrderKey: "a1",
+      autoSettleDisabledAt: snoozedAt,
+      delegatedFrom: {
+        environmentId: EnvironmentId.make("linked-environment"),
+        threadId: ThreadId.make("linked-parent"),
+        title: "Linked parent",
+      },
+      handoff: {
+        state: "departed",
+        handoffId: "handoff:fork-source",
+        environmentId: EnvironmentId.make("linked-environment"),
+        label: "Linked laptop",
+        threadId: ThreadId.make("linked-moved-source"),
+      },
+      historyOrigin: "v1_import",
+      linkOrigin,
+      tags: ["private"],
+    };
     const sourceRun = makeSourceRun("completed");
-    const titleRegeneration = {
-      requestId: CommandId.make("command:fork-source-title"),
-      startedAt: snoozedAt,
-    };
-    const sourceProjection = {
+    const result = yield* planFork(sourceRun, {
       ...makeSourceProjection(sourceRun),
-      thread: { ...makeSourceThread(), titleRegeneration },
-    };
-    const result = yield* planFork(sourceRun, sourceProjection);
+      thread: sourceThread,
+    });
 
-    assert.isNull(result.targetThread.titleRegeneration);
-    assert.deepEqual(sourceProjection.thread.titleRegeneration, titleRegeneration);
+    assert.isNull(result.targetThread.snoozedUntil);
+    assert.isNull(result.targetThread.snoozedAt);
+    assert.isNull(result.targetThread.lastSnoozeWakeAt);
+    assert.isNull(result.targetThread.pinnedAt);
+    assert.isNull(result.targetThread.pinOrderKey);
+    assert.isNull(result.targetThread.activeOrderKey);
+    assert.isNull(result.targetThread.autoSettleDisabledAt);
+    assert.isUndefined(result.targetThread.delegatedFrom);
+    assert.isUndefined(result.targetThread.handoff);
+    assert.equal(result.targetThread.historyOrigin, "v1_import");
+    assert.deepEqual(result.targetThread.linkOrigin, linkOrigin);
+    assert.deepEqual(result.targetThread.tags, ["private"]);
+    assert.equal(result.targetThread.projectId, sourceThread.projectId);
+    assert.equal(result.targetThread.providerInstanceId, sourceThread.providerInstanceId);
+    assert.deepEqual(result.targetThread.modelSelection, sourceThread.modelSelection);
+    assert.equal(result.targetThread.runtimeMode, sourceThread.runtimeMode);
+    assert.equal(result.targetThread.interactionMode, sourceThread.interactionMode);
+    assert.equal(result.targetThread.branch, sourceThread.branch);
+    assert.equal(result.targetThread.worktreePath, sourceThread.worktreePath);
+    assert.isNull(result.targetThread.activeProviderThreadId);
+    assert.deepEqual(result.targetThread.lineage, {
+      parentThreadId: sourceThreadId,
+      relationshipToParent: "fork",
+      rootThreadId: sourceThreadId,
+    });
+    assert.deepEqual(result.targetThread.forkedFrom, {
+      type: "run",
+      threadId: sourceThreadId,
+      runId: sourceRunId,
+    });
   }),
 );
 

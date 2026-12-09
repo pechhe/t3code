@@ -590,6 +590,9 @@ const makeVcsDriverShape = Effect.fn("makeJjVcsDriverShape")(function* () {
       checkpointCommit(input.cwd, input.checkpointRef).pipe(
         Effect.map((commit) => commit !== null),
       ),
+    // Copying is only a shortcut: false makes the caller capture the folder instead.
+    copyCheckpointRef: () => Effect.succeed(false),
+    copyCheckpointRefIfUnchanged: () => Effect.succeed(false),
     restoreCheckpoint: Effect.fn("JjVcsDriver.checkpoints.restore")(function* (input) {
       const target =
         (yield* checkpointCommit(input.cwd, input.checkpointRef)) ??

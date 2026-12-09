@@ -39,7 +39,7 @@ export function SidebarSpaceSwitcher(props: {
   return (
     <div
       role="tablist"
-      aria-label={gt("Sidebar spaces")}
+      aria-label={gt`Sidebar spaces`}
       data-space-switcher=""
       data-compact={props.tabs.length > 2 ? "true" : undefined}
     >
@@ -55,9 +55,7 @@ export function SidebarSpaceSwitcher(props: {
                   role="tab"
                   aria-selected={selected}
                   aria-label={
-                    showsAttention
-                      ? gt("{label}, needs attention", { label: tab.label })
-                      : tab.label
+                    showsAttention ? gt`${{ label: tab.label }}, needs attention` : tab.label
                   }
                   data-space-tile=""
                   data-space-kind={tab.space === null ? "coding" : "separate"}
@@ -75,7 +73,7 @@ export function SidebarSpaceSwitcher(props: {
             <TooltipPopup side="bottom">
               {tab.label}
               {showsAttention ? (
-                <span className="block text-muted-foreground">{gt("Needs attention")}</span>
+                <span className="block text-muted-foreground">{gt`Needs attention`}</span>
               ) : null}
             </TooltipPopup>
           </Tooltip>

@@ -284,14 +284,11 @@ const attach = (
     ],
     { appendReference: true },
   );
-  if (stored.length === 0) {
+  if (stored.addedIds.length === 0) {
     reportUnattached(
       file,
       m(
-        msg(
-          'The draft in "{title}" is full or no longer exists. Save the video to attach it yourself.',
-          { title: origin.title },
-        ),
+        msg`The draft in "${{ title: origin.title }}" is full or no longer exists. Save the video to attach it yourself.`,
       ),
     );
     return;
@@ -301,14 +298,14 @@ const attach = (
     toastManager.add({
       type: "success",
       title: m(msg("Recording attached")),
-      description: m(msg('Added to the draft in "{title}".', { title: origin.title })),
+      description: m(msg`Added to the draft in "${{ title: origin.title }}".`),
     });
     return;
   }
   const id = toastManager.add({
     type: "success",
     title: m(msg("Recording attached")),
-    description: m(msg('Added to the draft in "{title}".', { title: origin.title })),
+    description: m(msg`Added to the draft in "${{ title: origin.title }}".`),
     actionProps: {
       children: m(msg("Open")),
       onClick: () => {

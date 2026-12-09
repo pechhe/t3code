@@ -102,7 +102,7 @@ import { cn } from "~/lib/utils";
 import { PolicyEffortPicker, PolicyModelPicker } from "./PolicyModelPicker";
 import { SettingsChoice as Choice } from "./SettingsChoice";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { useAgentPolicies } from "./useAgentPolicies";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -1394,6 +1394,7 @@ const IDLE_CLOSE_CHOICES: ReadonlyArray<{ value: string; label: string }> = [
 
 /** Runtime behaviour lives in each server's settings, separately from the policy file. */
 function PermissionsSection() {
+  const searchableSetting = useSearchableSetting();
   const delegation = useScopedSettings((settings) => settings.delegation);
   const updateSettings = useUpdateScopedSettings();
   const update = (patch: Partial<typeof delegation>) =>

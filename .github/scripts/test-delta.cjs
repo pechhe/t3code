@@ -2,7 +2,8 @@
 // say when a change grows the suite. Counting declarations keeps the number deterministic, unlike
 // CI timings, which move with runner load.
 const MARKER = "<!-- test-delta -->";
-const NET_CASES_TO_REPORT = 20;
+const NET_CASES_TO_REPORT = 8;
+const NET_LINES_TO_REPORT = 150;
 const TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 // `<` admits type arguments, as in `it.each<Row>(...)`, which may span lines.
 const TEST_CASE = /^\s*(?:it|test)(?:\.\w+)*\s*[(<]/;
@@ -16,8 +17,23 @@ function kindOf(path) {
 /** @param {string} diff output of `git diff -U0 base...head` */
 function countTestDelta(diff) {
   const kinds = { server: 0, unit: 0 };
+  const newTestFiles = [];
+  let netLines = 0;
   let path = null;
+  // A test file is new when added, or renamed from a file that was not one.
+  let file = null;
+  const flush = () => {
+    if (file?.isNewTest && TEST_FILE.test(file.target)) newTestFiles.push(file.target);
+  };
   for (const line of diff.split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      flush();
+      path = null;
+      file = { target: line.replace(/^diff --git a\/\S+ b\//, ""), isNewTest: false };
+      continue;
+    }
+    if (line.startsWith("new file mode") && file) file.isNewTest = true;
+    if (line.startsWith("rename from ") && file) file.isNewTest = !TEST_FILE.test(line.slice(12));
     if (line.startsWith("--- ")) {
       const source = line.slice(4).replace(/^a\//, "");
       path = TEST_FILE.test(source) ? source : null;
@@ -31,22 +47,42 @@ function countTestDelta(diff) {
     }
     if (line.startsWith("new file mode") || !path) continue;
     const sign = line[0] === "+" ? 1 : line[0] === "-" ? -1 : 0;
-    if (sign !== 0 && TEST_CASE.test(line.slice(1))) kinds[kindOf(path)] += sign;
+    if (sign !== 0) {
+      netLines += sign;
+      if (TEST_CASE.test(line.slice(1))) kinds[kindOf(path)] += sign;
+    }
   }
-  return { kinds, net: kinds.server + kinds.unit };
+  flush();
+  return { kinds, net: kinds.server + kinds.unit, netLines, newTestFiles };
 }
 
 /** Returns the comment body, or null when the change does not grow the suite enough to mention. */
 function render(delta) {
-  if (delta.net < NET_CASES_TO_REPORT) return null;
+  if (
+    delta.net < NET_CASES_TO_REPORT &&
+    delta.netLines < NET_LINES_TO_REPORT &&
+    delta.newTestFiles.length === 0
+  ) {
+    return null;
+  }
   const signed = (n) => (n > 0 ? `+${n}` : String(n));
-  return [
+  const lines = [
     MARKER,
     `This PR changes the test suite by **${signed(delta.net)} test cases** ` +
-      `(unit ${signed(delta.kinds.unit)}, server ${signed(delta.kinds.server)}).`,
+      `(unit ${signed(delta.kinds.unit)}, server ${signed(delta.kinds.server)}; ${signed(delta.netLines)} test lines).`,
+  ];
+  if (delta.newTestFiles.length > 0) {
+    lines.push(
+      "",
+      `New test files: ${delta.newTestFiles.map((file) => `\`${file}\``).join(", ")}.`,
+      "Extend an existing test file before adding a standalone file for a single fix.",
+    );
+  }
+  lines.push(
     "",
-    "Keep tests that would fail for a real reason, and test logic below the UI where it can be. See [Testing](https://github.com/pingdotgg/t3code/blob/main/docs/internals/15_testing.md).",
-  ].join("\n");
+    "Proof of a fix is not automatically a permanent CI test—keep new tests only when they clear the keep bar in [Testing](https://github.com/pingdotgg/t3code/blob/main/docs/internals/15_testing.md).",
+  );
+  return lines.join("\n");
 }
 
 module.exports = { MARKER, countTestDelta, render };

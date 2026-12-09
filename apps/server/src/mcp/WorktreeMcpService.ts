@@ -84,6 +84,8 @@ function errorMessage(error: unknown): string {
 interface CheckoutPlan {
   readonly baseRef: string | null;
   readonly startedFromOrigin: boolean;
+  /** Set when a repository the project only contains could not get its worktree. */
+  readonly leftOutDetail?: string | undefined;
   readonly create: Effect.Effect<
     { readonly path: string; readonly branch: string | null },
     WorktreeMcpFailure
@@ -352,16 +354,17 @@ const make = Effect.gen(function* () {
 
         let setupScript: WorktreeMcpSetupScriptStatus = { status: "skipped" };
         const runSetup = input.runSetupScript ?? input.worktreePath === undefined;
-        // The saved setup script is the project's code too: below Full access it waits for a person.
-        const setupWaitsForFullAccess =
-          runSetup && (yield* projectCommandsNowFor(scope)) === "agent-below-full-access";
-        if (runSetup && !setupWaitsForFullAccess) {
+        const setupPermission = runSetup ? yield* projectCommandsNowFor(scope) : null;
+        if (setupPermission === "permitted") {
           setupScript = yield* setupScriptRunner
             .runForThread({
               threadId: scope.thread.threadId,
               projectId: projection.thread.projectId,
               projectCwd,
               worktreePath,
+              canWriteCommand: projectCommandsNowFor(scope).pipe(
+                Effect.map((policy) => policy === "permitted"),
+              ),
               project: {
                 id: project.id,
                 workspaceRoot: project.workspaceRoot,
@@ -394,10 +397,10 @@ const make = Effect.gen(function* () {
               ? "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the queued continuation prompt then starts the next turn inside the worktree with the conversation preserved. The worktree is not removed automatically when the thread is deleted."
               : "Handoff recorded. Changing the workspace detaches this provider session, so the current turn ends shortly after this call; the conversation continues inside the worktree when the thread receives its next message. Pass continuationPrompt to resume automatically. The worktree is not removed automatically when the thread is deleted."
           }${
-            setupWaitsForFullAccess
+            setupPermission === "agent-below-full-access"
               ? " Project setup scripts do not run for a handoff from a thread below Full access."
               : ""
-          }`,
+          }${checkout.leftOutDetail === undefined ? "" : ` ${checkout.leftOutDetail}`}`,
         };
         return result;
       }),
@@ -426,6 +429,9 @@ const make = Effect.gen(function* () {
     const taskPlan = yield* taskFolders
       .plan({ projectId })
       .pipe(asOperationFailed("Unable to read the project's repositories"));
+    yield* TaskFolders.requireSomeRepository(taskPlan).pipe(
+      Effect.mapError((error) => failure("invalid_request", error.detail)),
+    );
     const projectIsRepository = taskPlan === null || taskPlan.projectIsRepository;
     // The repo check runs regardless of whether baseRef was supplied, so a
     // non-repository workspace fails with an actionable error instead of an
@@ -498,10 +504,14 @@ const make = Effect.gen(function* () {
     }
 
     let createdTaskFolder: string | null = null;
+    let leftOutDetail: string | undefined;
     return {
       baseRef,
       get startedFromOrigin() {
         return startedFromOrigin;
+      },
+      get leftOutDetail() {
+        return leftOutDetail;
       },
       create: Effect.suspend(
         (): Effect.Effect<
@@ -537,6 +547,9 @@ const make = Effect.gen(function* () {
                       !created.laidOutByProject &&
                       (startedFromOrigin || created.repositoriesStartedFromOrigin);
                     createdTaskFolder = created.taskFolder.root;
+                    leftOutDetail = TaskFolders.leftOutRepositoriesDetail(
+                      created.skippedRepositories,
+                    );
                     return { path: created.taskFolder.projectPath, branch: created.branch };
                   }),
                   asOperationFailed("Unable to create the worktree"),
@@ -815,15 +828,17 @@ const make = Effect.gen(function* () {
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach);
         let setupScript: WorktreeMcpSetupScriptStatus = { status: "skipped" };
         const runSetup = input.runSetupScript ?? adopted === undefined;
-        const setupWaitsForFullAccess =
-          runSetup && (yield* projectCommandsNowFor(scope)) === "agent-below-full-access";
-        if (runSetup && !setupWaitsForFullAccess) {
+        const setupPermission = runSetup ? yield* projectCommandsNowFor(scope) : null;
+        if (setupPermission === "permitted") {
           setupScript = yield* setupScriptRunner
             .runForThread({
               threadId: scope.thread.threadId,
               projectId,
               projectCwd,
               worktreePath: created.path,
+              canWriteCommand: projectCommandsNowFor(scope).pipe(
+                Effect.map((policy) => policy === "permitted"),
+              ),
               project: { id: project.id, workspaceRoot: projectCwd, scripts: project.scripts },
             })
             .pipe(
@@ -898,11 +913,25 @@ const make = Effect.gen(function* () {
       const project = yield* loadProject(scope, projection.thread.projectId);
 
       const defaultStartFromOrigin = yield* readDefaultStartFromOrigin(project.id);
+      const { worktreePath, branch: recordedBranch } = projection.thread;
+      // The record follows HEAD only while a client watches it or at turn end; ask Git instead.
+      const checkedOutBranch =
+        worktreePath === null
+          ? null
+          : yield* gitWorkflow.currentBranch(worktreePath).pipe(Effect.orElseSucceed(() => null));
+      if (
+        worktreePath !== null &&
+        checkedOutBranch !== null &&
+        checkedOutBranch !== recordedBranch
+      ) {
+        // Publishing the branch lets WorktreeBranchSync update every thread on this worktree.
+        yield* vcsStatusBroadcaster.refreshAfterCheckout(worktreePath);
+      }
 
       const result: WorktreeMcpStatusResult = {
-        attached: projection.thread.worktreePath !== null,
-        worktreePath: projection.thread.worktreePath,
-        branch: projection.thread.branch,
+        attached: worktreePath !== null,
+        worktreePath,
+        branch: checkedOutBranch ?? recordedBranch,
         projectWorkspaceRoot: project.workspaceRoot,
         defaultStartFromOrigin,
         attachments: projection.thread.workspaceAttachments ?? [],

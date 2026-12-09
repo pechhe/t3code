@@ -71,10 +71,10 @@ function useFontDefaultFamilies() {
   const gt = useGT();
   const settings = useScopedSettings();
   const [defaults] = useState(resolveFontDefaultFamilies);
-  const sans = defaults.sans ?? gt("System default");
+  const sans = defaults.sans ?? gt`System default`;
   return {
     sans,
-    code: defaults.code ?? gt("System monospace"),
+    code: defaults.code ?? gt`System monospace`,
     interfaceFamily: settings.fontFamilySans.trim() || sans,
   };
 }
@@ -88,10 +88,8 @@ function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
   return (
     <FontFamilySettingsRow
       {...searchableSetting("interface-font")}
-      resetLabel={gt("Reset interface font to default")}
-      description={gt(
-        "Menus, labels, your messages, and everything else outside agent responses and code.",
-      )}
+      resetLabel={gt`Reset interface font to default`}
+      description={gt`Menus, labels, your messages, and everything else outside agent responses and code.`}
       defaultFamily={defaults.sans}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilySans}
       value={settings.fontFamilySans}
@@ -103,7 +101,7 @@ function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
         })
       }
       size={{
-        label: gt("Interface font size"),
+        label: gt`Interface font size`,
         min: MIN_INTERFACE_FONT_SIZE,
         max: MAX_INTERFACE_FONT_SIZE,
         value: settings.fontSizeInterface,
@@ -125,12 +123,12 @@ function ResponseFontRow() {
   return (
     <FontFamilySettingsRow
       {...searchableSetting("response-font")}
-      description={gt("What agents write: replies, plans, and reasoning.")}
+      description={gt`What agents write: replies, plans, and reasoning.`}
       defaultFamily={defaults.sans}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyResponse}
       value={settings.fontFamilyResponse}
       onValueChange={(fontFamilyResponse) => updateSettings({ fontFamilyResponse })}
-      resetLabel={gt("Reset response font to default")}
+      resetLabel={gt`Reset response font to default`}
       onReset={() =>
         updateSettings({ fontFamilyResponse: DEFAULT_UNIFIED_SETTINGS.fontFamilyResponse })
       }
@@ -147,8 +145,8 @@ function PromptFontRow() {
   return (
     <FontFamilySettingsRow
       {...searchableSetting("prompt-font")}
-      resetLabel={gt("Reset prompt font to default")}
-      description={gt("Only the box you write prompts in. Mono works well here.")}
+      resetLabel={gt`Reset prompt font to default`}
+      description={gt`Only the box you write prompts in. Mono works well here.`}
       defaultFamily={defaults.interfaceFamily}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyComposer}
       value={settings.fontFamilyComposer}
@@ -160,7 +158,7 @@ function PromptFontRow() {
         })
       }
       size={{
-        label: gt("Prompt font size"),
+        label: gt`Prompt font size`,
         min: MIN_PROMPT_FONT_SIZE,
         max: MAX_PROMPT_FONT_SIZE,
         value: settings.fontSizePrompt,
@@ -192,8 +190,8 @@ function CodeFontRow({
     <FontFamilySettingsRow
       {...searchableSetting("code-font")}
       {...(title !== undefined ? { title } : {})}
-      resetLabel={resetLabel ?? gt("Reset code font to default")}
-      description={description ?? gt("Code blocks, diffs, and file previews.")}
+      resetLabel={resetLabel ?? gt`Reset code font to default`}
+      description={description ?? gt`Code blocks, diffs, and file previews.`}
       defaultFamily={defaults.code}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyCode}
       value={settings.fontFamilyCode}
@@ -206,7 +204,7 @@ function CodeFontRow({
       }
       requireMonospace
       size={{
-        label: gt("Code font size"),
+        label: gt`Code font size`,
         min: MIN_CODE_FONT_SIZE,
         max: MAX_CODE_FONT_SIZE,
         value: settings.fontSizeCode,
@@ -227,8 +225,8 @@ function TerminalFontRow() {
   return (
     <FontFamilySettingsRow
       {...searchableSetting("terminal-font")}
-      resetLabel={gt("Reset terminal font to default")}
-      description={gt("Terminal output, independent from code blocks and diffs.")}
+      resetLabel={gt`Reset terminal font to default`}
+      description={gt`Terminal output, independent from code blocks and diffs.`}
       defaultFamily={defaults.code}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.fontFamilyTerminal}
       value={settings.fontFamilyTerminal}
@@ -241,7 +239,7 @@ function TerminalFontRow() {
       }
       requireMonospace
       size={{
-        label: gt("Terminal font size"),
+        label: gt`Terminal font size`,
         min: MIN_TERMINAL_FONT_SIZE,
         max: MAX_TERMINAL_FONT_SIZE,
         value: settings.fontSizeTerminal,
@@ -270,13 +268,11 @@ function ThemeTypefaceRow() {
   return (
     <SettingsRow
       {...searchableSetting("theme-typeface")}
-      description={gt(
-        "A theme that has its own typeface sets the interface and prompt font, over the ones chosen here. Replies keep their font.",
-      )}
+      description={gt`A theme that has its own typeface sets the interface and prompt font, over the ones chosen here. Replies keep their font.`}
       resetAction={
         settings.themeTypeface !== DEFAULT_UNIFIED_SETTINGS.themeTypeface ? (
           <SettingResetButton
-            ariaLabel={gt("Reset theme typeface to default")}
+            ariaLabel={gt`Reset theme typeface to default`}
             onClick={() =>
               updateSettings({ themeTypeface: DEFAULT_UNIFIED_SETTINGS.themeTypeface })
             }
@@ -287,7 +283,7 @@ function ThemeTypefaceRow() {
         <Switch
           checked={settings.themeTypeface}
           onCheckedChange={(checked) => updateSettings({ themeTypeface: Boolean(checked) })}
-          aria-label={gt("Let themes set the typeface")}
+          aria-label={gt`Let themes set the typeface`}
         />
       }
     />
@@ -303,11 +299,11 @@ function FontSmoothingRow() {
   return (
     <SettingsRow
       {...searchableSetting("font-smoothing")}
-      description={gt("Use thinner grayscale text smoothing instead of the macOS default.")}
+      description={gt`Use thinner grayscale text smoothing instead of the macOS default.`}
       resetAction={
         settings.fontSmoothing !== DEFAULT_UNIFIED_SETTINGS.fontSmoothing ? (
           <SettingResetButton
-            ariaLabel={gt("Reset font smoothing to default")}
+            ariaLabel={gt`Reset font smoothing to default`}
             onClick={() =>
               updateSettings({ fontSmoothing: DEFAULT_UNIFIED_SETTINGS.fontSmoothing })
             }
@@ -318,7 +314,7 @@ function FontSmoothingRow() {
         <Switch
           checked={settings.fontSmoothing}
           onCheckedChange={(checked) => updateSettings({ fontSmoothing: Boolean(checked) })}
-          aria-label={gt("Font smoothing")}
+          aria-label={gt`Font smoothing`}
         />
       }
     />
@@ -333,11 +329,11 @@ function WordWrapRow() {
   return (
     <SettingsRow
       {...searchableSetting("word-wrap")}
-      description={gt("Wrap long lines in code blocks, diffs, and file previews by default.")}
+      description={gt`Wrap long lines in code blocks, diffs, and file previews by default.`}
       resetAction={
         settings.wordWrap !== DEFAULT_UNIFIED_SETTINGS.wordWrap ? (
           <SettingResetButton
-            ariaLabel={gt("Reset word wrapping to default")}
+            ariaLabel={gt`Reset word wrapping to default`}
             onClick={() => updateSettings({ wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap })}
           />
         ) : null
@@ -346,7 +342,7 @@ function WordWrapRow() {
         <Switch
           checked={settings.wordWrap}
           onCheckedChange={(checked) => updateSettings({ wordWrap: Boolean(checked) })}
-          aria-label={gt("Wrap code, diffs, and file previews by default")}
+          aria-label={gt`Wrap code, diffs, and file previews by default`}
         />
       }
     />
@@ -361,13 +357,11 @@ function InterfaceSoundsRow() {
   return (
     <SettingsRow
       {...searchableSetting("interface-sounds")}
-      description={gt(
-        "Play a click when you press the composer's controls and a tick as you pass sidebar items.",
-      )}
+      description={gt`Play a click when you press the composer's controls and a tick as you pass sidebar items.`}
       resetAction={
         settings.interfaceSounds !== DEFAULT_UNIFIED_SETTINGS.interfaceSounds ? (
           <SettingResetButton
-            ariaLabel={gt("Reset interface sounds to default")}
+            ariaLabel={gt`Reset interface sounds to default`}
             onClick={() =>
               updateSettings({ interfaceSounds: DEFAULT_UNIFIED_SETTINGS.interfaceSounds })
             }
@@ -378,7 +372,7 @@ function InterfaceSoundsRow() {
         <Switch
           checked={settings.interfaceSounds}
           onCheckedChange={(checked) => updateSettings({ interfaceSounds: Boolean(checked) })}
-          aria-label={gt("Interface sounds")}
+          aria-label={gt`Interface sounds`}
         />
       }
     />
@@ -404,13 +398,11 @@ function SendSoundRow() {
   return (
     <SettingsRow
       {...searchableSetting("send-sound")}
-      description={gt(
-        "What the send dial sounds like when a message goes straight to the agent. Press is the dial's own click; the others play instead of it.",
-      )}
+      description={gt`What the send dial sounds like when a message goes straight to the agent. Press is the dial's own click; the others play instead of it.`}
       resetAction={
         settings.sendSound !== DEFAULT_UNIFIED_SETTINGS.sendSound ? (
           <SettingResetButton
-            ariaLabel={gt("Reset send sound to default")}
+            ariaLabel={gt`Reset send sound to default`}
             onClick={() => updateSettings({ sendSound: DEFAULT_UNIFIED_SETTINGS.sendSound })}
           />
         ) : null
@@ -425,7 +417,7 @@ function SendSoundRow() {
             previewSendSound(sound);
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Send sound")}>
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Send sound`}>
             <SelectValue>{SEND_SOUND_LABELS[settings.sendSound]}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -455,13 +447,11 @@ function QueueSoundRow() {
   return (
     <SettingsRow
       {...searchableSetting("queue-sound")}
-      description={gt(
-        "What the send dial plays, in place of its click, when the agent is busy and your message waits in the queue.",
-      )}
+      description={gt`What the send dial plays, in place of its click, when the agent is busy and your message waits in the queue.`}
       resetAction={
         settings.queueSound !== DEFAULT_UNIFIED_SETTINGS.queueSound ? (
           <SettingResetButton
-            ariaLabel={gt("Reset queue sound to default")}
+            ariaLabel={gt`Reset queue sound to default`}
             onClick={() => updateSettings({ queueSound: DEFAULT_UNIFIED_SETTINGS.queueSound })}
           />
         ) : null
@@ -476,7 +466,7 @@ function QueueSoundRow() {
             previewQueueSound(sound);
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Queue sound")}>
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Queue sound`}>
             <SelectValue>{QUEUE_SOUND_LABELS[settings.queueSound]}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -519,13 +509,11 @@ function SettleSoundRow() {
   return (
     <SettingsRow
       {...searchableSetting("settle-sound")}
-      description={gt(
-        "What plays when you settle a thread, from the sidebar, a shortcut or the thread menu.",
-      )}
+      description={gt`What plays when you settle a thread, from the sidebar, a shortcut or the thread menu.`}
       resetAction={
         settings.settleSound !== DEFAULT_UNIFIED_SETTINGS.settleSound ? (
           <SettingResetButton
-            ariaLabel={gt("Reset settle sound to default")}
+            ariaLabel={gt`Reset settle sound to default`}
             onClick={() => updateSettings({ settleSound: DEFAULT_UNIFIED_SETTINGS.settleSound })}
           />
         ) : null
@@ -540,7 +528,7 @@ function SettleSoundRow() {
             previewSettleSound(sound);
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Settle sound")}>
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Settle sound`}>
             <SelectValue>{SETTLE_SOUND_LABELS[settings.settleSound]}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -577,11 +565,9 @@ function DoneSoundRow() {
   return (
     <ThreadAlertSoundRow
       searchId="done-sound"
-      label={gt("Done sound")}
-      description={gt(
-        "What plays when a thread finishes, if Thread notifications in General include sound.",
-      )}
-      resetLabel={gt("Reset done sound to default")}
+      label={gt`Done sound`}
+      description={gt`What plays when a thread finishes, if Thread notifications in General include sound.`}
+      resetLabel={gt`Reset done sound to default`}
       value={settings.doneSound}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.doneSound}
       sounds={DoneSound.literals}
@@ -601,11 +587,9 @@ function NeedsYouSoundRow() {
   return (
     <ThreadAlertSoundRow
       searchId="needs-you-sound"
-      label={gt("Needs-you sound")}
-      description={gt(
-        "What plays when a thread needs approval or input, fails or stalls, if Thread notifications include sound.",
-      )}
-      resetLabel={gt("Reset needs-you sound to default")}
+      label={gt`Needs-you sound`}
+      description={gt`What plays when a thread needs approval or input, fails or stalls, if Thread notifications include sound.`}
+      resetLabel={gt`Reset needs-you sound to default`}
       value={settings.needsYouSound}
       defaultValue={DEFAULT_UNIFIED_SETTINGS.needsYouSound}
       sounds={NeedsYouSound.literals}
@@ -688,13 +672,11 @@ function SendMotionRow() {
   return (
     <SettingsRow
       {...searchableSetting("send-motion")}
-      description={gt(
-        "Slide fades your message in as the thread scrolls it into place; Lift flies your message from the composer into the thread; Vacuum pulls it out of the composer. Off when your system asks for reduced motion.",
-      )}
+      description={gt`Slide fades your message in as the thread scrolls it into place; Lift flies your message from the composer into the thread; Vacuum pulls it out of the composer. Off when your system asks for reduced motion.`}
       resetAction={
         settings.sendMotion !== DEFAULT_UNIFIED_SETTINGS.sendMotion ? (
           <SettingResetButton
-            ariaLabel={gt("Reset send motion to default")}
+            ariaLabel={gt`Reset send motion to default`}
             onClick={() => updateSettings({ sendMotion: DEFAULT_UNIFIED_SETTINGS.sendMotion })}
           />
         ) : null
@@ -708,7 +690,7 @@ function SendMotionRow() {
             }
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Send motion")}>
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Send motion`}>
             <SelectValue>{SEND_MOTION_LABELS[settings.sendMotion]}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -734,11 +716,11 @@ function ComposerFinishRow() {
   return (
     <SettingsRow
       {...searchableSetting("composer-finish")}
-      description={gt("The composer's metal and screen, chosen apart from the app theme.")}
+      description={gt`The composer's metal and screen, chosen apart from the app theme.`}
       resetAction={
         settings.composerFinish !== DEFAULT_UNIFIED_SETTINGS.composerFinish ? (
           <SettingResetButton
-            ariaLabel={gt("Reset composer finish to default")}
+            ariaLabel={gt`Reset composer finish to default`}
             onClick={() =>
               updateSettings({ composerFinish: DEFAULT_UNIFIED_SETTINGS.composerFinish })
             }
@@ -752,7 +734,7 @@ function ComposerFinishRow() {
             if (typeof value === "string") updateSettings({ composerFinish: value });
           }}
         >
-          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt("Composer finish")}>
+          <SelectTrigger size="sm" className="w-full sm:w-40" aria-label={gt`Composer finish`}>
             <SelectValue>{m(finish.label)}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -792,14 +774,12 @@ function SeparateFontsRow({
   return (
     <SettingsRow
       {...searchableSetting("separate-fonts")}
-      description={gt(
-        "Set the prompt, code, and terminal fonts separately instead of one monospace font.",
-      )}
+      description={gt`Set the prompt, code, and terminal fonts separately instead of one monospace font.`}
       control={
         <Switch
           checked={checked}
           onCheckedChange={(next) => onCheckedChange(Boolean(next))}
-          aria-label={gt("Separate fonts")}
+          aria-label={gt`Separate fonts`}
         />
       }
     />
@@ -814,9 +794,9 @@ function SimpleFontRows() {
       <InterfaceFontRow preview={<PromptFontPreview />} />
       <ResponseFontRow />
       <CodeFontRow
-        title={gt("Monospace font")}
-        resetLabel={gt("Reset monospace font to default")}
-        description={gt("Code blocks, diffs, file previews, and the terminal.")}
+        title={gt`Monospace font`}
+        resetLabel={gt`Reset monospace font to default`}
+        description={gt`Code blocks, diffs, file previews, and the terminal.`}
         preview={
           <>
             <CodeFontPreview />
@@ -858,7 +838,7 @@ export function TypographySection() {
     inSearchResults ||
     (searchTargetId !== null && isAdvancedTypographyTarget(searchTargetId));
   return (
-    <SettingsSection id="typography" title={gt("Typography")}>
+    <SettingsSection id="typography" title={gt`Typography`}>
       {showAdvanced ? <FontSettingsGroup /> : <SimpleFontRows />}
       <ThemeTypefaceRow />
       <WordWrapRow />
@@ -930,7 +910,7 @@ function FontFamilySettingsRow({
   const [adopted, setAdopted] = useState({ value, generation: 0 });
   if (adopted.value !== value) {
     setAdopted({ value, generation: adopted.generation + 1 });
-    setDraft(value);
+    if (draft.trim() !== value) setDraft(value);
     setDraftSettled(true);
   }
   const readAdoptedGeneration = useEffectEvent(() => adopted.generation);
@@ -943,18 +923,20 @@ function FontFamilySettingsRow({
   );
   const acceptsFamily = (candidate: string) =>
     isFontFamilyAvailable(candidate) && (!requireMonospace || isMonospaceFamily(candidate));
+  const draftTrimmed = draft.trim();
   const commitDraft = (next: string) => {
     setDraftSettled(true);
-    if (next.trim().length === 0 || acceptsFamily(next)) {
-      onValueChange(next);
-    }
+    const normalized = next.trim();
+    if (normalized.length > 0 && !acceptsFamily(normalized)) return false;
+    if (normalized !== value) onValueChange(normalized);
+    return true;
   };
   const flushDraft = () => {
     const pending = commitTimerRef.current;
     cancelPendingCommit();
-    if (pending !== null && pending.value === value) commitDraft(draft);
+    const committed = pending !== null && pending.value === value && commitDraft(draft);
+    if (committed || draftTrimmed === value) setDraft(draftTrimmed);
   };
-  const draftTrimmed = draft.trim();
   const draftPending = draftSettled && draftTrimmed.length > 0 && draftTrimmed !== trimmed;
   const resetToDefault = () => {
     cancelPendingCommit();
@@ -971,7 +953,7 @@ function FontFamilySettingsRow({
   const familyControl =
     fontEnumeration.status === "granted" ? (
       <FontFamilyPicker
-        ariaLabel={gt("{title} family", { title })}
+        ariaLabel={gt`${{ title }} family`}
         defaultFamily={defaultFamily}
         selectedFamily={trimmed}
         requireMonospace={requireMonospace}
@@ -981,7 +963,7 @@ function FontFamilySettingsRow({
     ) : (
       <Input
         size="sm"
-        aria-label={gt("{title} family", { title })}
+        aria-label={gt`${{ title }} family`}
         aria-invalid={draftPending || undefined}
         autoCapitalize="off"
         autoComplete="off"
@@ -1013,7 +995,10 @@ function FontFamilySettingsRow({
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) return;
           if (event.key === "Enter") flushDraft();
-          if (event.key === "Escape" && draft !== value) {
+          if (
+            event.key === "Escape" &&
+            (draftTrimmed !== trimmed || (!draftSettled && draft !== value))
+          ) {
             // Discard uncommitted typing without closing the settings page,
             // which is what an unhandled Escape does.
             event.preventDefault();

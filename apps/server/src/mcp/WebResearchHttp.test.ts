@@ -1,6 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - Test fixture stands up a local stub HTTP MCP server.
-import * as NodeHTTP from "node:http";
-import type { AddressInfo } from "node:net";
+import * as NodeHttp from "node:http";
+import type * as NodeNet from "node:net";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +13,7 @@ const startStub = (mode: "success" | "auth" | "malformed") =>
       () =>
         new Promise<{
           url: string;
-          server: NodeHTTP.Server;
+          server: NodeHttp.Server;
           seenAuth: Array<string | undefined>;
           terminated: boolean;
         }>((resolve, reject) => {
@@ -22,7 +22,7 @@ const startStub = (mode: "success" | "auth" | "malformed") =>
             seenAuth: [] as Array<string | undefined>,
             terminated: false,
           };
-          const server = NodeHTTP.createServer((req, res) => {
+          const server = NodeHttp.createServer((req, res) => {
             state.seenAuth.push(req.headers.authorization);
             if (req.method === "DELETE") {
               state.terminated = true;
@@ -82,7 +82,7 @@ const startStub = (mode: "success" | "auth" | "malformed") =>
           });
           server.on("error", reject);
           server.listen(0, "127.0.0.1", () => {
-            const addr = server.address() as AddressInfo;
+            const addr = server.address() as NodeNet.AddressInfo;
             state.url = `http://127.0.0.1:${addr.port}/mcp`;
             resolve({
               ...state,

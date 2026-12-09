@@ -16,6 +16,8 @@ export interface T3CodeToolAvailability {
   readonly device: boolean;
   /** False for a listing that does not carry the html tools, as the browser-only endpoint does not. */
   readonly html?: boolean;
+  /** The fork's orchestration text always routes subagents through `delegate_task`, so this is unread. */
+  readonly nativeSubagents?: boolean;
 }
 
 const normalizeAvailability = (
@@ -24,15 +26,13 @@ const normalizeAvailability = (
   typeof availability === "boolean" ? { browser: availability, device: false } : availability;
 
 /** Instructions for unavailable tools would steer the model away from its remaining automation. */
-const toolInstructions = (availability: boolean | T3CodeToolAvailability): string => {
-  const tools = normalizeAvailability(availability);
-  return [
+const toolInstructions = (tools: T3CodeToolAvailability): string =>
+  [
     tools.browser ? T3_CODE_BROWSER_TOOL_INSTRUCTIONS : "",
     tools.device ? T3_CODE_DEVICE_TOOL_INSTRUCTIONS : "",
   ]
     .filter(Boolean)
     .join("\n\n");
-};
 
 export interface CodexRuntimeInfo {
   readonly agentFeedback?: AgentFeedbackMode;

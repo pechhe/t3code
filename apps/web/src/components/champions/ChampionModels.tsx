@@ -104,7 +104,7 @@ export function ChampionModelDefaultsControl(props: {
             <SlidersHorizontalIcon className="size-3" />
             <T>Champion models</T>
             {needsModels ? (
-              <span aria-label={gt("Models needed")} className="size-1.5 rounded-full bg-warning" />
+              <span aria-label={gt`Models needed`} className="size-1.5 rounded-full bg-warning" />
             ) : null}
           </Button>
         }
@@ -141,7 +141,7 @@ export function ChampionModelDefaultsControl(props: {
                   />
                   <ChampionModelPicker
                     environmentId={environmentId}
-                    ariaLabel={gt("{models}, backup", { models: m(KIND_LABELS[kind]) })}
+                    ariaLabel={gt`${{ models: m(KIND_LABELS[kind]) }}, backup`}
                     backup
                     selection={defaults[kind]?.backup ?? null}
                     disabled={disabled || defaults[kind] === undefined}
@@ -245,12 +245,12 @@ export function ChampionModelStrip(props: {
     <>
       <NextModel
         environmentId={props.environmentId}
-        label={gt("Readings", { $context: "the model a Champion's readings run on" })}
+        label={gt({ context: "the model a Champion's readings run on" })`Readings`}
         next={next?.checks}
       />
       <NextModel
         environmentId={props.environmentId}
-        label={gt("Reviews", { $context: "the model a Champion's goal reviews run on" })}
+        label={gt({ context: "the model a Champion's goal reviews run on" })`Reviews`}
         next={next?.advice}
       />
       {own ? (
@@ -370,11 +370,8 @@ export function ChampionModelControls(props: {
       />
       <PopoverPopup align="start" className="w-[22rem] max-w-[calc(100vw-2rem)]">
         <div className="flex flex-col gap-4 p-1">
-          {section(
-            "checks",
-            gt("Readings", { $context: "the model a Champion's readings run on" }),
-          )}
-          {section("advice", gt("Goal reviews and setup"))}
+          {section("checks", gt({ context: "the model a Champion's readings run on" })`Readings`)}
+          {section("advice", gt`Goal reviews and setup`)}
           {error ? (
             <p role="alert" className="text-destructive-foreground text-xs">
               {error}

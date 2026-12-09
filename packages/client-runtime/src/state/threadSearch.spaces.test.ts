@@ -28,7 +28,9 @@ it("sends the space's project ids with and without an older settled cutoff", () 
   const projectIds = [ProjectId.make("project-home")];
 
   try {
-    registry.get(search.results(makeThreadSearchKey([envA, envB], "needle", { projectIds })));
+    registry.get(search.results(makeThreadSearchKey([envA, envB], "needle", {
+          projectIdsByEnvironment: { [envA]: projectIds, [envB]: projectIds },
+        })));
     expect(inputs).toEqual([
       [envA, { query: "needle", projectIds, olderSettledBefore: "2026-10-01T00:00:00.000Z" }],
       [envB, { query: "needle", projectIds }],

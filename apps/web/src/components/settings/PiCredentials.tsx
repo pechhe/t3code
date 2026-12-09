@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import type { PooledModel } from "@t3tools/shared/accountPools";
 import { isLoopbackHost } from "@t3tools/shared/preview";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, Var, plural, part } from "gt-react";
 import { ExternalLinkIcon, PlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -121,7 +121,7 @@ function PiInstanceCredentials({
       setEditing(null);
       return true;
     }
-    setLoginError(failureText(result, gt("Pi's sign-in could not start.")));
+    setLoginError(failureText(result, gt`Pi's sign-in could not start.`));
     return false;
   };
   return (
@@ -220,13 +220,8 @@ function SharedLoginsNotice({
   const name = shared.providerFamily === "antigravity" ? "Antigravity" : "Command Code";
   return (
     <SettingsRow
-      title={gt(
-        "{count, plural, =1 {{name} shares a login inside one provider} other {{name} shares {count} logins inside one provider}}",
-        { count: shared.count, name },
-      )}
-      description={gt(
-        "Pi switches between them itself when one runs out, so T3 cannot see or choose each one. Separating gives each its own provider ID; references to the old one move to the first.",
-      )}
+      title={gt`${plural({ count: shared.count }, { "=1": part`${{ name }} shares a login inside one provider`, other: part`${{ name }} shares ${{ count: shared.count }} logins inside one provider` })}`}
+      description={gt`Pi switches between them itself when one runs out, so T3 cannot see or choose each one. Separating gives each its own provider ID; references to the old one move to the first.`}
       status={error ?? undefined}
       control={
         <Button
@@ -240,11 +235,11 @@ function SharedLoginsNotice({
               environmentId,
               input: { instanceId, providerFamily: shared.providerFamily },
             });
-            setError(failureText(result, gt("T3 could not separate these logins.")));
+            setError(failureText(result, gt`T3 could not separate these logins.`));
             setPending(false);
           }}
         >
-          {pending ? gt("Separating…") : gt("Separate logins")}
+          {pending ? gt`Separating…` : gt`Separate logins`}
         </Button>
       }
     />
@@ -277,7 +272,7 @@ function CredentialGroup({
       title={group.title}
       headerAction={
         <span className="text-xs text-muted-foreground tabular-nums">
-          {gt("{count, plural, =1 {1 account in Pi} other {{count} accounts in Pi}}", { count })}
+          {gt`${plural({ count }, { "=1": "1 account in Pi", other: part`${{ count }} accounts in Pi` })}`}
         </span>
       }
     >
@@ -357,8 +352,8 @@ function AccountRow({
           {signIn ? (
             <Button size="xs" variant="outline" disabled={!canManage} onClick={onSignIn}>
               {account.status === "signedIn"
-                ? gt("Re-auth")
-                : gt("Sign in", { $context: "button, signs an account in" })}
+                ? gt`Re-auth`
+                : gt({ context: "button, signs an account in" })`Sign in`}
             </Button>
           ) : account.providerFamily !== "other" || account.source === "auth" ? (
             <Button
@@ -369,7 +364,7 @@ function AccountRow({
                 onEdit(hasBudget(account) ? { kind: "budget", account } : { kind: "key", account })
               }
             >
-              {hasBudget(account) ? gt("Key & budget") : gt("Update key")}
+              {hasBudget(account) ? gt`Key & budget` : gt`Update key`}
             </Button>
           ) : null}
           <Button
@@ -377,7 +372,7 @@ function AccountRow({
             size="icon-xs"
             variant="ghost-muted"
             disabled={!canManage}
-            aria-label={gt("Remove {account}", { account: account.label })}
+            aria-label={gt`Remove ${{ account: account.label }}`}
             onClick={() => onEdit({ kind: "remove", account })}
           >
             <XIcon />
@@ -397,9 +392,7 @@ function AccountRow({
           />
         ) : slot?.spentUsd !== undefined ? (
           <p className="text-xs text-muted-foreground tabular-nums">
-            {gt("{spent} spent this month · set a monthly budget to track what is left", {
-              spent: `$${slot.spentUsd.toFixed(2)}`,
-            })}
+            {gt`${{ spent: `$${slot.spentUsd.toFixed(2)}` }} spent this month · set a monthly budget to track what is left`}
           </p>
         ) : slot?.usageLimits.unavailable ? (
           <p className="text-xs text-muted-foreground">{slot.usageLimits.unavailable.message}</p>
@@ -476,7 +469,7 @@ function KeyForm({
           },
         });
         setPending(false);
-        const failure = failureText(result, gt("T3 could not save this key."));
+        const failure = failureText(result, gt`T3 could not save this key.`);
         if (failure) setError(failure);
         else onDone();
       }}
@@ -497,14 +490,14 @@ function KeyForm({
           value={key}
           placeholder={
             account.source === "models"
-              ? gt("Replaces the {file} key", { file: "models.json" })
-              : gt("Paste the new key")
+              ? gt`Replaces the ${{ file: "models.json" }} key`
+              : gt`Paste the new key`
           }
           onChange={(event) => setKey(event.currentTarget.value)}
         />
       </label>
       <Button size="xs" type="submit" disabled={pending || key.trim().length === 0}>
-        {pending ? gt("Saving…") : gt("Save key")}
+        {pending ? gt`Saving…` : gt`Save key`}
       </Button>
       <Button size="xs" variant="ghost" type="button" disabled={pending} onClick={onDone}>
         <T>Cancel</T>
@@ -548,12 +541,12 @@ function RemoveConfirm({
             input: { instanceId, providerId: account.providerId },
           });
           setPending(false);
-          const failure = failureText(result, gt("T3 could not remove this account."));
+          const failure = failureText(result, gt`T3 could not remove this account.`);
           if (failure) setError(failure);
           else onDone();
         }}
       >
-        {pending ? gt("Removing…") : gt("Remove", { $context: "button, removes an account" })}
+        {pending ? gt`Removing…` : gt({ context: "button, removes an account" })`Remove`}
       </Button>
       <Button size="xs" variant="ghost" disabled={pending} onClick={onDone}>
         <T>Cancel</T>
@@ -607,7 +600,7 @@ function AddAccountForm({
     (signIn || key.trim().length > 0) &&
     (family !== "other" || /^[a-z0-9][a-z0-9._-]*$/.test(providerId.trim()));
   return (
-    <SettingsSection title={gt("Add account")}>
+    <SettingsSection title={gt`Add account`}>
       <form
         className="flex flex-col gap-3 p-3 sm:p-4"
         onSubmit={async (event) => {
@@ -630,7 +623,7 @@ function AddAccountForm({
             },
           });
           setPending(false);
-          const failure = failureText(result, gt("T3 could not add this account."));
+          const failure = failureText(result, gt`T3 could not add this account.`);
           if (failure) setError(failure);
           else onDone();
         }}
@@ -644,7 +637,7 @@ function AddAccountForm({
               value={family}
               onValueChange={(next) => next && setFamily(next as PiAccountFamily)}
             >
-              <SelectTrigger aria-label={gt("Account type")}>
+              <SelectTrigger aria-label={gt`Account type`}>
                 <SelectValue>{PI_FAMILY_LABEL[family]}</SelectValue>
               </SelectTrigger>
               <SelectPopup>
@@ -664,8 +657,8 @@ function AddAccountForm({
               value={label}
               placeholder={
                 family === "antigravity"
-                  ? gt("The Google account, e.g. {example}", { example: "hfpetch" })
-                  : gt("e.g. {example}", { example: "yardsmith" })
+                  ? gt`The Google account, e.g. ${{ example: "hfpetch" }}`
+                  : gt`e.g. ${{ example: "yardsmith" }}`
               }
               onChange={(event) => setLabel(event.currentTarget.value)}
             />
@@ -677,7 +670,7 @@ function AddAccountForm({
               </span>
               <Input
                 value={providerId}
-                placeholder={gt("e.g. {example}", { example: "openrouter" })}
+                placeholder={gt`e.g. ${{ example: "openrouter" }}`}
                 onChange={(event) => setProviderId(event.currentTarget.value)}
               />
             </label>
@@ -722,10 +715,10 @@ function AddAccountForm({
         <div className="flex gap-2">
           <Button size="xs" type="submit" disabled={pending || !ready}>
             {pending
-              ? gt("Working…")
+              ? gt`Working…`
               : signIn
-                ? gt("Sign in", { $context: "button, signs an account in" })
-                : gt("Save account")}
+                ? gt({ context: "button, signs an account in" })`Sign in`
+                : gt`Save account`}
           </Button>
           <Button size="xs" variant="ghost" type="button" disabled={pending} onClick={onDone}>
             <T>Cancel</T>
@@ -769,12 +762,12 @@ function LoginPanel({
       environmentId,
       input: { instanceId, flowId, promptId: prompt.id, value },
     });
-    setError(failureText(result, gt("Pi did not take that answer.")));
+    setError(failureText(result, gt`Pi did not take that answer.`));
     setAnswer("");
   };
   return (
     <SettingsSection
-      title={state ? gt("Signing in {account}", { account: state.providerId }) : gt("Signing in")}
+      title={state ? gt`Signing in ${{ account: state.providerId }}` : gt`Signing in`}
       headerAction={
         loginActive(state) ? (
           <Button

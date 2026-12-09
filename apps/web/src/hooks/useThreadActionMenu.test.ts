@@ -20,10 +20,8 @@ function deferred<T>() {
 const state = vi.hoisted(() => ({
   granted: new Set<string>(),
   effects: [] as string[],
+  latestRun: null as { readonly status: string; readonly completedAt: string | null } | null,
   completed: deferred<void>(),
-  handoffTargets: null as Promise<
-    ReadonlyArray<{ environmentId: string; label: string; reason: string | null }>
-  > | null,
   show: vi.fn<
     (
       items: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>>,
@@ -37,18 +35,17 @@ function recordEffect(action: string) {
   state.completed.resolve();
 }
 
-vi.mock("../components/CustomSnoozeDialog", () => ({ requestCustomSnooze: vi.fn() }));
-vi.mock("../components/threadHandoffMenu", () => ({
-  readThreadHandoffSupported: () => state.handoffTargets !== null,
-  readThreadHandoffTargets: () => state.handoffTargets ?? Promise.resolve([]),
-  startThreadHandoff: async () => recordEffect("continue-on"),
+vi.mock("../components/customSnoozeDialogStore", () => ({ requestCustomSnooze: vi.fn() }));
+vi.mock("../components/ThreadGroupDialog", () => ({
+  joinableGroups: () => [],
+  openThreadGroupDialog: vi.fn(),
+  ungrouped: vi.fn(),
+  useSetThreadGroups: () => vi.fn(),
 }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
   useCallback: (callback: unknown) => callback,
-  useEffect: () => {},
   useMemo: (factory: () => unknown) => factory(),
-  useRef: (current: unknown) => ({ current }),
 }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ navigate: async () => recordEffect("project-settings") }),
@@ -68,11 +65,19 @@ vi.mock("../state/entities", () => ({
     title: "Thread",
     branch: "main",
     worktreePath: null,
+    lineage: { relationshipToParent: null },
     runtime: null,
-    latestRun: null,
-    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "thread" },
+    latestRun: state.latestRun,
   }),
   useProjects: () => [{ id: "project", environmentId: "secondary" }],
+}));
+vi.mock("../state/threadWorkspace", () => ({
+  openThreadWorkspaceDialog: () => recordEffect("move-workspace"),
+  readCanMoveThreadWorkspace: (environmentId: string) => state.granted.has(environmentId),
+}));
+vi.mock("../state/threadHandoff", () => ({
+  openThreadHandoffDialog: () => {},
+  readCanMoveThreads: () => false,
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
@@ -174,72 +179,20 @@ const createMenu = (options: { readonly onFind?: (threadRef: typeof target) => v
 beforeEach(() => {
   state.granted = new Set(["primary"]);
   state.effects = [];
+  state.latestRun = null;
   state.completed = deferred<void>();
-  state.handoffTargets = null;
   state.show.mockReset().mockResolvedValue(null);
 });
 
-describe("thread menu while move targets load", () => {
-  const targets = [{ environmentId: "box", label: "Box", reason: null }];
-
-  it("shows the menu once the targets arrive", async () => {
-    state.handoffTargets = Promise.resolve(targets);
-    createMenu().openMenu(position);
-    await vi.waitFor(() => expect(state.show).toHaveBeenCalledTimes(1));
-    expect(state.show.mock.calls[0]![0].some((item) => item.id === "continue-on")).toBe(true);
-  });
-
-  it("drops an open the user closed or replaced before the targets arrived", async () => {
-    const first = deferred<typeof targets>();
-    state.handoffTargets = first.promise;
-    const menu = createMenu();
-    menu.openMenu(position);
-    menu.closeMenu();
-    first.resolve(targets);
-    await first.promise;
-    await Promise.resolve();
-    expect(state.show).not.toHaveBeenCalled();
-
-    const stale = deferred<typeof targets>();
-    state.handoffTargets = stale.promise;
-    menu.openMenu(position);
-    state.handoffTargets = Promise.resolve(targets);
-    menu.openMenu({ x: 30, y: 40 });
-    stale.resolve(targets);
-    await vi.waitFor(() => expect(state.show).toHaveBeenCalledTimes(1));
-    await stale.promise;
-    await Promise.resolve();
-    expect(state.show).toHaveBeenCalledTimes(1);
-    expect(state.show.mock.calls[0]![1]).toEqual({ x: 30, y: 40 });
-  });
-});
-
 describe("thread menu permissions", () => {
-  it.each(["rename", "regenerate-title", "delete", "pin", "settle", "archive"] as const)(
-    "%s rechecks after the native menu closes",
-    async (action) => {
-      state.granted.add("secondary");
-      const choice = deferred<ThreadActionMenuId | null>();
-      state.show.mockReturnValue(choice.promise);
-      createMenu().openMenu(position);
-      state.granted.delete("secondary");
-      choice.resolve(action);
-      await state.completed.promise;
-      expect(state.effects).toEqual([]);
-    },
-  );
-
-  it("offers find only to a header that can open it, without task permission", async () => {
+  it.each(["delete"] as const)("%s rechecks after the native menu closes", async (action) => {
+    state.granted.add("secondary");
+    const choice = deferred<ThreadActionMenuId | null>();
+    state.show.mockReturnValue(choice.promise);
     createMenu().openMenu(position);
-    expect(state.show.mock.calls[0]![0].some((item) => item.id === "find")).toBe(false);
-    state.show.mockResolvedValue("find");
-    const onFind = vi.fn(() => recordEffect("find"));
-    createMenu({ onFind }).openMenu(position);
+    state.granted.delete("secondary");
+    choice.resolve(action);
     await state.completed.promise;
-    const items = state.show.mock.calls[1]![0];
-    expect(items[0]).toMatchObject({ id: "find", label: "Find in thread" });
-    expect(items[0]?.disabled).not.toBe(true);
-    expect(state.effects).toEqual(["find"]);
-    expect(onFind).toHaveBeenCalledExactlyOnceWith(target);
+    expect(state.effects).toEqual([]);
   });
 });

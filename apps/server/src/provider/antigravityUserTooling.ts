@@ -19,10 +19,8 @@ export function antigravityUserToolingLinks(
       type,
     ] as const;
   return [
-    // File symlinks need elevation or Developer Mode on Windows.
-    ...(platform === "win32"
-      ? []
-      : [entry("mcp_config.json", "file"), entry("hooks.json", "file")]),
+    // File symlinks need elevation or Developer Mode on Windows. Upstream links mcp_config.json.
+    ...(platform === "win32" ? [] : [entry("hooks.json", "file")]),
     entry("plugins", platform === "win32" ? "junction" : "dir"),
     entry("agents", platform === "win32" ? "junction" : "dir"),
   ];

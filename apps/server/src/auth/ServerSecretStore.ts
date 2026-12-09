@@ -12,6 +12,7 @@ import * as Stream from "effect/Stream";
 import * as Semaphore from "effect/Semaphore";
 
 import * as ServerConfig from "../config.ts";
+import { routineSpan } from "@t3tools/shared/observability";
 
 const secretStoreErrorContext = {
   resource: Schema.String,
@@ -232,7 +233,7 @@ const makeAtDirectory = Effect.fn("ServerSecretStore.makeAtDirectory")(function*
           ),
         ),
       ),
-      Effect.withSpan("ServerSecretStore.get"),
+      Effect.withSpan("ServerSecretStore.get", { attributes: routineSpan }),
     );
 
   const get: ServerSecretStore["Service"]["get"] = (name) =>

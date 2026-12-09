@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodePerfHooks from "node:perf_hooks";
 import * as NodeSqlite from "node:sqlite";
 
+import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -124,6 +125,7 @@ const accounting = async () => {
 const serviceLayer = Maintenance.layer.pipe(
   Layer.provideMerge(Layer.merge(EventStore.layer, ProjectionStore.layer)),
   Layer.provideMerge(NodeSqliteClient.layer({ filename })),
+  Layer.provide(PlatformNodeCrypto.layerDigest),
 );
 const differences = <A>(before: Record<string, A>, after: Record<string, A>) =>
   [...new Set([...Object.keys(before), ...Object.keys(after)])]

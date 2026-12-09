@@ -17,7 +17,7 @@ import {
   ExternalLinkIcon,
   ShieldCheckIcon,
 } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, plural, part } from "gt-react";
 import { useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -78,7 +78,7 @@ export function ChampionEscalationCard(props: {
     started: props.started,
   });
 
-  const championName = detail?.champion.name ?? props.champion.name ?? gt("Champion");
+  const championName = detail?.champion.name ?? props.champion.name ?? gt`Champion`;
   const checkModel = detail?.champion.nextModels?.checks?.model ?? null;
   const decision = finding?.decision?.status === "requested" ? finding.decision : null;
   const proposal = decision?.proposal ?? null;
@@ -107,7 +107,7 @@ export function ChampionEscalationCard(props: {
       const conflict = isChampionError(failure) && failure.reason === "conflict";
       setError(
         conflict
-          ? gt("This changed before your approval arrived, so it wasn't sent.")
+          ? gt`This changed before your approval arrived, so it wasn't sent.`
           : championFailureMessage(failure, "decision"),
       );
     }
@@ -144,32 +144,27 @@ export function ChampionEscalationCard(props: {
     try {
       await props.onInvestigate(
         finding !== null
-          ? gt("Investigate this finding and propose or implement a fix.")
-          : gt(
-              "Investigate why this Champion's checks are failing and propose or implement a fix.",
-            ),
+          ? gt`Investigate this finding and propose or implement a fix.`
+          : gt`Investigate why this Champion's checks are failing and propose or implement a fix.`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : gt("Could not start investigation."));
+      setError(err instanceof Error ? err.message : gt`Could not start investigation.`);
     }
     setBusy(null);
   };
 
   const resolvedLabel =
     state.resolution === "approved"
-      ? gt("Approved")
+      ? gt`Approved`
       : state.resolution === "dismissed"
-        ? gt("Dismissed")
+        ? gt`Dismissed`
         : state.resolution === "verified"
-          ? gt("Verified")
-          : gt("Resolved");
+          ? gt`Verified`
+          : gt`Resolved`;
 
   return (
     // The card sits in the chat lane, so the thread details card never floats over it.
-    <section
-      aria-label={gt("Champion escalation")}
-      className="chat-composer-lane shrink-0 pt-3 pb-1"
-    >
+    <section aria-label={gt`Champion escalation`} className="chat-composer-lane shrink-0 pt-3 pb-1">
       <div
         className={cn(
           "mx-auto flex w-full min-w-0 max-w-(--chat-content-max-width) flex-col gap-2.5 rounded-xl border px-4 py-3",
@@ -265,18 +260,18 @@ export function ChampionEscalationCard(props: {
             <span className="font-medium text-foreground">{metricStrip.name}</span>
             {metricStrip.reading ? (
               <span className="text-foreground">
-                <span className="text-muted-foreground">{gt("Reading")}: </span>
+                <span className="text-muted-foreground">{gt`Reading`}: </span>
                 {metricStrip.reading}
               </span>
             ) : null}
             {metricStrip.target ? (
               <span className="text-muted-foreground">
-                {gt("Target")}: {metricStrip.target}
+                {gt`Target`}: {metricStrip.target}
               </span>
             ) : null}
             {metricStrip.baseline ? (
               <span className="text-muted-foreground">
-                {gt("Baseline")}: {metricStrip.baseline}
+                {gt`Baseline`}: {metricStrip.baseline}
               </span>
             ) : null}
           </div>
@@ -286,10 +281,7 @@ export function ChampionEscalationCard(props: {
           <div className="flex flex-col gap-1 text-xs text-foreground/90">
             {(detail.champion.consecutiveCheckFailures ?? 0) > 0 ? (
               <p className="font-medium text-warning-foreground tabular-nums">
-                {gt(
-                  "{count, plural, one {{count} consecutive check failure} other {{count} consecutive check failures}}",
-                  { count: detail.champion.consecutiveCheckFailures ?? 0 },
-                )}
+                {gt`${plural({ count: detail.champion.consecutiveCheckFailures ?? 0 }, { one: part`${{ count: detail.champion.consecutiveCheckFailures ?? 0 }} consecutive check failure`, other: part`${{ count: detail.champion.consecutiveCheckFailures ?? 0 }} consecutive check failures` })}`}
               </p>
             ) : null}
             {detail.champion.attention.length > 0 ? (
@@ -341,13 +333,13 @@ export function ChampionEscalationCard(props: {
               nativeInput
               size="sm"
               autoFocus
-              aria-label={asking === "dismiss" ? gt("Why dismiss this?") : gt("Why reopen this?")}
-              placeholder={asking === "dismiss" ? gt("Why dismiss this?") : gt("Why reopen this?")}
+              aria-label={asking === "dismiss" ? gt`Why dismiss this?` : gt`Why reopen this?`}
+              placeholder={asking === "dismiss" ? gt`Why dismiss this?` : gt`Why reopen this?`}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
             <Button size="xs" type="submit" disabled={!canAct || busy !== null || !reason.trim()}>
-              {asking === "dismiss" ? gt("Confirm dismiss") : gt("Confirm reopen")}
+              {asking === "dismiss" ? gt`Confirm dismiss` : gt`Confirm reopen`}
             </Button>
             <Button
               size="xs"
@@ -369,7 +361,7 @@ export function ChampionEscalationCard(props: {
                 disabled={!canAct || busy !== null}
                 onClick={() => void handleApproveProposal()}
               >
-                {busy === "approve" ? gt("Approving…") : gt("Approve proposal")}
+                {busy === "approve" ? gt`Approving…` : gt`Approve proposal`}
               </Button>
             ) : null}
             {state.canInvestigate ? (
@@ -378,7 +370,7 @@ export function ChampionEscalationCard(props: {
                 disabled={!props.canInvestigate || busy !== null}
                 onClick={() => void handleInvestigate()}
               >
-                {busy === "investigate" ? gt("Starting…") : gt("Investigate & fix here")}
+                {busy === "investigate" ? gt`Starting…` : gt`Investigate & fix here`}
               </Button>
             ) : null}
             {state.canDismiss ? (

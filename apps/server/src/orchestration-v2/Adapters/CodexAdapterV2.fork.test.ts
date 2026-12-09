@@ -766,7 +766,10 @@ describe("CodexAdapterV2 process spawning", () => {
             default_tools_approval_mode: "approve",
             enabled_tools: ["t3_thread_wait", "delegate_task"],
             omit_tools_from: ["code_mode", "deferred"],
-            http_headers: { Authorization: "Bearer secret-codex-token" },
+            http_headers: {
+              Authorization: "Bearer secret-codex-token",
+              "t3-direct-tools": "1",
+            },
           },
           "mcp_servers.t3-code": {
             disabled_tools: ["t3_thread_wait", "delegate_task"],

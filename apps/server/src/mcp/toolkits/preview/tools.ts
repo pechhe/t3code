@@ -68,7 +68,7 @@ const readonlyBrowserTool = <T extends Tool.Any>(tool: T): T =>
 
 const PreviewStatusTool = Tool.make("preview_status", {
   description:
-    "Report preview tab state: backend identity and connectivity, supported operations, owner, pending dialog, URL, title, loading, viewport and size. Phi status can also return `humanMessages` from its console: read and follow those user instructions before continuing. A disconnected backend is not permission to use another one. Pass `tabId` to inspect a specific tab; omit it for this session's current tab, or the tab the user is viewing when you have none. `tabs` lists every tab in this thread with its owner, including tabs the user opened, and `profiles` lists logins for `preview_open`. Read any listed tab. Act only on your tab, or an unclaimed tab with no human in control.",
+    "Report preview tab state: backend identity and connectivity, supported operations, owner, pending dialog, URL, title, loading, viewport and size. No tab (`tabId:null`): try `preview_open`. Phi status can also return `humanMessages` from its console: read and follow those user instructions before continuing. A disconnected backend is not permission to use another one. Pass `tabId` to inspect a specific tab; omit it for this session's current tab, or the tab the user is viewing when you have none. `tabs` lists every tab in this thread with its owner, including tabs the user opened, and `profiles` lists logins for `preview_open`. Read any listed tab. Act only on your tab, or an unclaimed tab with no human in control.",
   parameters: PreviewAutomationTabTargetInput,
   success: PreviewAutomationStatus,
   failure: PreviewToolFailure,
@@ -102,7 +102,7 @@ const PreviewOpenTool = browserTool(
 const PreviewDialogTool = browserTool(
   Tool.make("preview_dialog", {
     description:
-      "Accept or dismiss the dialog `preview_status` reports. Pass `promptText` to accept a prompt. Needs your own tab, or an unclaimed one. Desktop hosts may not support this.",
+      "Answer `preview_status` dialogs with `promptText` for prompts. HTTP sign-in is user-only. Dismiss it with its `authChallengeId`.",
     parameters: PreviewAutomationDialogInput,
     success: PreviewAutomationStatus,
     failure: PreviewToolFailure,
@@ -307,7 +307,11 @@ const PreviewRecordingStartTool = safeBrowserTool(
   Tool.make("preview_recording_start", {
     description: "Start recording the chosen tab.",
     parameters: PreviewAutomationTabTargetInput,
-    success: Schema.Struct({ ...PreviewAutomationRecordingStatus.fields, ...presentationFields }),
+    success: Schema.Struct({
+      ...PreviewAutomationRecordingStatus.fields,
+      maxSizeBytes: Schema.Int,
+      ...presentationFields,
+    }),
     failure: PreviewToolFailure,
     dependencies,
   }).annotate(Tool.Title, "Start browser recording"),

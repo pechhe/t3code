@@ -116,14 +116,14 @@ it.effect("offers a thread import only to another environment's link", () => {
     issuedAt: 1,
   });
   const listed = (scope: McpInvocationContext.McpInvocationScope) =>
-    Effect.sync(McpInvocationContext.onlyForLinkedEnvironments).pipe(
+    Effect.sync(McpInvocationContext.linkedCallersOnly).pipe(
       Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
     );
 
   return Effect.gen(function* () {
     expect(yield* listed(caller(true))).toBe(true);
     expect(yield* listed(caller(false))).toBe(false);
-    expect(yield* Effect.sync(McpInvocationContext.onlyForLinkedEnvironments)).toBe(false);
+    expect(yield* Effect.sync(McpInvocationContext.linkedCallersOnly)).toBe(false);
   });
 });
 

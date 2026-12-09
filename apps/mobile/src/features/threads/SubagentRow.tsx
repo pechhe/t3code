@@ -29,7 +29,6 @@ type SubagentRowSubagent = Pick<
   | "childThreadId"
   | "model"
   | "modelSelection"
-  | "driver"
   | "providerInstanceId"
   | "title"
   | "prompt"
@@ -39,7 +38,9 @@ type SubagentRowSubagent = Pick<
   | "result"
   | "remoteChild"
   | "detailRemoved"
->;
+> & {
+  readonly driver?: OrchestrationV2Subagent["driver"] | undefined;
+};
 
 export function SubagentRow(props: {
   readonly environmentId: EnvironmentId;
@@ -167,7 +168,7 @@ function SubagentMetadata(props: {
     },
     messages,
   );
-  const branchLabel = messages(msg("Branch", { $context: "field label" }));
+  const branchLabel = messages(msg({ context: "field label" })`Branch`);
   const effort = formatSubagentEffort({ modelSlug, modelSelection: selection, provider });
   return (
     <View className="min-w-0 flex-row items-center gap-1.5">

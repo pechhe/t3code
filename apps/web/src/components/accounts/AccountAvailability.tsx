@@ -11,7 +11,7 @@ import type {
   AccountInfo,
   RoutingContext,
 } from "@t3tools/shared/accountPools";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, select, part } from "gt-react";
 import { useState } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -82,11 +82,9 @@ export function AccountStateBadge({
         <Badge
           variant="error"
           size="sm"
-          title={
-            until === undefined ? gt("Out of usage.") : gt("Out of usage until {until}.", { until })
-          }
+          title={until === undefined ? gt`Out of usage.` : gt`Out of usage until ${{ until }}.`}
         >
-          {gt("Exhausted", { $context: "account usage state" })}
+          {gt({ context: "account usage state" })`Exhausted`}
         </Badge>
       );
     case "reserved":
@@ -96,16 +94,11 @@ export function AccountStateBadge({
           size="sm"
           title={
             until === undefined
-              ? gt("{remaining}% left: held back for this model at its reserve.", {
-                  remaining: Math.round(availability.remainingPercent ?? 0),
-                })
-              : gt("{remaining}% left: held back for this model at its reserve until {until}.", {
-                  remaining: Math.round(availability.remainingPercent ?? 0),
-                  until,
-                })
+              ? gt`${{ remaining: Math.round(availability.remainingPercent ?? 0) }}% left: held back for this model at its reserve.`
+              : gt`${{ remaining: Math.round(availability.remainingPercent ?? 0) }}% left: held back for this model at its reserve until ${{ until }}.`
           }
         >
-          {gt("Held for reserve ({reserve}%)", { reserve: reserve ?? 0 })}
+          {gt`Held for reserve (${{ reserve: reserve ?? 0 }}%)`}
         </Badge>
       );
     case "cooldown": {
@@ -119,24 +112,16 @@ export function AccountStateBadge({
           title={
             until === undefined
               ? reported
-                ? gt("The provider reported when it resets.")
-                : gt("No reset was reported, so T3 backs off and tries it again.")
+                ? gt`The provider reported when it resets.`
+                : gt`No reset was reported, so T3 backs off and tries it again.`
               : reported
-                ? gt("The provider reported it resets at {until}.", { until })
-                : gt("No reset was reported, so T3 backs off and tries it again at {until}.", {
-                    until,
-                  })
+                ? gt`The provider reported it resets at ${{ until }}.`
+                : gt`No reset was reported, so T3 backs off and tries it again at ${{ until }}.`
           }
         >
           {until === undefined
-            ? gt(
-                "{cause, select, usage {Cooling down after a usage limit} rate {Cooling down after a rate limit} overload {Cooling down after an overload} other {Cooling down after a failed run}}",
-                { cause },
-              )
-            : gt(
-                "{cause, select, usage {Cooling down after a usage limit until {until}} rate {Cooling down after a rate limit until {until}} overload {Cooling down after an overload until {until}} other {Cooling down after a failed run until {until}}}",
-                { cause, until },
-              )}
+            ? gt`${select({ cause }, { usage: "Cooling down after a usage limit", rate: "Cooling down after a rate limit", overload: "Cooling down after an overload", other: "Cooling down after a failed run" })}`
+            : gt`${select({ cause }, { usage: part`Cooling down after a usage limit until ${{ until }}`, rate: part`Cooling down after a rate limit until ${{ until }}`, overload: part`Cooling down after an overload until ${{ until }}`, other: part`Cooling down after a failed run until ${{ until }}` })}`}
         </Badge>
       );
     }
@@ -194,8 +179,7 @@ function BlockedAccountLine({ route }: { route: RoutedAccountRoute }) {
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span className="font-medium text-foreground">{route.label}</span>
       <Badge variant="warning" size="sm">
-        {gt("Cooling down for {models} until {until}", {
-          models: blocks.map((block) => block.model).join(", "),
+        {gt`Cooling down for ${{ models: blocks.map((block) => block.model).join(", ") }} until ${{
           until: formatUpcomingTimestamp(
             latest.until,
             timestampFormat,
@@ -203,7 +187,7 @@ function BlockedAccountLine({ route }: { route: RoutedAccountRoute }) {
             undefined,
             resolve,
           ),
-        })}
+        }}`}
       </Badge>
       <TryNowButton environmentId={route.environmentId} account={route.accountId} />
     </div>

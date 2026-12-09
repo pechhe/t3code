@@ -15,7 +15,6 @@ import * as Effect from "effect/Effect";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
-import * as ProjectStore from "./ProjectStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -37,31 +36,6 @@ const layer = ProviderReplayHarness.layerWithRegistry(
   ProviderAdapterRegistry.layerFromAdapters([adapter]),
   { runEffectWorker: false },
 );
-
-const seedProject = (projectId: ProjectId, workspaceRoot: string) =>
-  Effect.flatMap(ProjectStore.ProjectStoreV2, (projects) =>
-    projects.apply({
-      sequence: 0,
-      eventId: EventId.make(`seed:${projectId}`),
-      aggregateKind: "project",
-      aggregateId: projectId,
-      occurredAt: "2026-10-16T00:00:00.000Z",
-      commandId: null,
-      causationEventId: null,
-      correlationId: null,
-      metadata: {},
-      type: "project.created",
-      payload: {
-        projectId,
-        title: projectId,
-        workspaceRoot,
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt: "2026-10-16T00:00:00.000Z",
-        updatedAt: "2026-10-16T00:00:00.000Z",
-      },
-    }),
-  );
 
 /** A No project chat in its own Scratch folder, with one finished turn. */
 const createScratchThread = (threadId: ThreadId) =>

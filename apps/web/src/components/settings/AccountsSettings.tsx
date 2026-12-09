@@ -31,7 +31,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { T, useGT, useMessages, Var, select, part } from "gt-react";
 import { useState, type ReactNode } from "react";
 
 import { useNowMinute } from "../../hooks/useNowMinute";
@@ -122,7 +122,7 @@ function AccountsViews({
     <>
       <SettingsSearchTarget id="pi-credentials" className="flex flex-col gap-6">
         <SettingsSection
-          title={gt("Accounts and credentials")}
+          title={gt`Accounts and credentials`}
           headerAction={
             environmentLabel ? (
               <span className="text-xs text-muted-foreground">
@@ -189,7 +189,7 @@ function ProviderAccountReserves(props: {
   );
   if (accounts.length === 0) return null;
   return (
-    <SettingsSection title={gt("Provider accounts")}>
+    <SettingsSection title={gt`Provider accounts`}>
       {accounts.map((provider) => {
         const windows = provider.usageLimits?.windows ?? [];
         const label = provider.displayName ?? provider.instanceId;
@@ -275,15 +275,15 @@ function EnvironmentAccounts({ environmentId }: { environmentId: EnvironmentId }
   return (
     <>
       <SettingsSection
-        title={gt("Model routing")}
+        title={gt`Model routing`}
         id="accounts"
         headerAction={
           <AddModelPicker
             candidates={candidates}
             disabled={!canManage}
             onAdd={addModel}
-            label={gt("Add model")}
-            ariaLabel={gt("Add a model T3 Code picks the account for")}
+            label={gt`Add model`}
+            ariaLabel={gt`Add a model T3 Code picks the account for`}
           />
         }
       >
@@ -391,15 +391,12 @@ function ModelRouteCard(props: {
     entries.length === 0 ? (
       <p className="rounded-lg border border-dashed border-border/70 px-3 py-2 text-xs text-muted-foreground">
         {tier === "primary"
-          ? gt("No accounts in Primary. Move one here, or add one below.")
-          : gt("No accounts in Overflow. Move one here, or add one below.")}
+          ? gt`No accounts in Primary. Move one here, or add one below.`
+          : gt`No accounts in Overflow. Move one here, or add one below.`}
       </p>
     ) : (
       <ol
-        aria-label={gt(
-          "{tier, select, primary {{model} Primary accounts, tried first at the top} other {{model} Overflow accounts, tried first at the top}}",
-          { tier, model: model.displayName },
-        )}
+        aria-label={gt`${select({ tier }, { primary: part`${{ model: model.displayName }} Primary accounts, tried first at the top`, other: part`${{ model: model.displayName }} Overflow accounts, tried first at the top` })}`}
         className="divide-y divide-border/60 rounded-lg border border-border/60"
       >
         {entries.map((entry, index) => (
@@ -430,23 +427,21 @@ function ModelRouteCard(props: {
         model.accounts.length === 0 ? null : next !== undefined ? (
           <Badge variant={next.tier === "overflow" ? "warning" : "success"} size="sm">
             {next.tier === "overflow"
-              ? gt("Overflow → {account}", { account: next.account.label })
-              : gt("Next up: {account}", { account: next.account.label })}
+              ? gt`Overflow → ${{ account: next.account.label }}`
+              : gt`Next up: ${{ account: next.account.label }}`}
           </Badge>
         ) : (
           <Badge variant="error" size="sm">
             {returnsAt === undefined
-              ? gt("All accounts unavailable")
-              : gt("All accounts unavailable until {until}", { until: returnsAt })}
+              ? gt`All accounts unavailable`
+              : gt`All accounts unavailable until ${{ until: returnsAt }}`}
           </Badge>
         )
       }
       headerAction={
         <span className="flex items-center gap-1">
           <ToggleGroup
-            aria-label={gt("How {model} picks among Primary accounts", {
-              model: model.displayName,
-            })}
+            aria-label={gt`How ${{ model: model.displayName }} picks among Primary accounts`}
             variant="segmented"
             value={[model.primaryOrder]}
             disabled={props.disabled}
@@ -478,18 +473,18 @@ function ModelRouteCard(props: {
       ) : (
         <>
           <RouteTier
-            label={gt("Primary", { $context: "account routing tier" })}
+            label={gt({ context: "account routing tier" })`Primary`}
             hint={
               model.primaryOrder === "soonest"
-                ? gt("Picks the available account whose longest allowance resets soonest")
-                : gt("Tried top to bottom")
+                ? gt`Picks the available account whose longest allowance resets soonest`
+                : gt`Tried top to bottom`
             }
           >
             {rows(primary, "primary")}
           </RouteTier>
           <RouteTier
-            label={gt("Overflow", { $context: "account routing tier" })}
-            hint={gt("API credits and backups, used only once Primary is out or past its reserve")}
+            label={gt({ context: "account routing tier" })`Overflow`}
+            hint={gt`API credits and backups, used only once Primary is out or past its reserve`}
           >
             {rows(overflow, "overflow")}
           </RouteTier>
@@ -508,10 +503,7 @@ function ModelRouteCard(props: {
             size="xs"
             variant="outline"
             disabled={props.disabled}
-            aria-label={gt("Use {account} for {model} in Overflow", {
-              account: entry.account.label,
-              model: model.displayName,
-            })}
+            aria-label={gt`Use ${{ account: entry.account.label }} for ${{ model: model.displayName }} in Overflow`}
             onClick={() => moveTier(entry.account.id, "overflow")}
           >
             <PlusIcon />
@@ -534,10 +526,7 @@ function ModelRouteCard(props: {
                   size="icon-xs"
                   variant="ghost-muted"
                   disabled={props.disabled}
-                  aria-label={gt("Stop counting {source} as {model}", {
-                    source: source.name,
-                    model: model.displayName,
-                  })}
+                  aria-label={gt`Stop counting ${{ source: source.name }} as ${{ model: model.displayName }}`}
                   onClick={() => props.onUnlink(source.key)}
                 >
                   <XIcon />
@@ -554,15 +543,13 @@ function ModelRouteCard(props: {
               const source = props.linkCandidates.find((candidate) => candidate.key === key);
               if (source !== undefined) props.onLink(source);
             }}
-            label={gt("Count another model")}
-            ariaLabel={gt("Count another model's accounts as {model}", {
-              model: model.displayName,
-            })}
+            label={gt`Count another model`}
+            ariaLabel={gt`Count another model's accounts as ${{ model: model.displayName }}`}
           />
         </span>
       </div>
       <p className="flex flex-wrap items-baseline gap-x-2 px-3 py-2 text-xs text-muted-foreground sm:px-4">
-        <span>{gt("What agents see in {tool}", { tool: "agent_roles" })}</span>
+        <span>{gt`What agents see in ${{ tool: "agent_roles" }}`}</span>
         <code className="font-mono text-foreground/80">
           {JSON.stringify({
             model: model.key,
@@ -679,9 +666,7 @@ function RouteAccountRow(props: {
             <Badge
               variant="success"
               size="sm"
-              title={gt("{model} is allowed into this account's reserve, so it can use it to 0%.", {
-                model: props.modelName,
-              })}
+              title={gt`${{ model: props.modelName }} is allowed into this account's reserve, so it can use it to 0%.`}
             >
               <T>Uses reserve</T>
             </Badge>
@@ -689,12 +674,9 @@ function RouteAccountRow(props: {
             <Badge
               variant="outline"
               size="sm"
-              title={gt(
-                "At or below {percent}% left, this account holds its reserve back from {model}.",
-                { percent: entry.reserve, model: props.modelName },
-              )}
+              title={gt`At or below ${{ percent: entry.reserve }}% left, this account holds its reserve back from ${{ model: props.modelName }}.`}
             >
-              {gt("Stops at {percent}%", { percent: entry.reserve })}
+              {gt`Stops at ${{ percent: entry.reserve }}%`}
             </Badge>
           ) : null}
           {routable ? null : (
@@ -705,7 +687,7 @@ function RouteAccountRow(props: {
         </span>
         <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
           {remaining === undefined ? (
-            <span>{entry.metered ? gt("Pay as you go") : gt("No usage reading")}</span>
+            <span>{entry.metered ? gt`Pay as you go` : gt`No usage reading`}</span>
           ) : (
             <>
               <QuotaMeter
@@ -714,21 +696,18 @@ function RouteAccountRow(props: {
                 state={availability.state}
               />
               <span className="text-foreground/80">
-                {gt("{percent}% left", { percent: Math.round(remaining) })}
+                {gt`${{ percent: Math.round(remaining) }}% left`}
               </span>
             </>
           )}
           {budget?.limitUsd !== undefined && budget.usedUsd !== undefined ? (
             <span>
-              {gt("{left} / {limit} left", {
-                left: `$${Math.max(0, budget.limitUsd - budget.usedUsd).toFixed(2)}`,
-                limit: `$${budget.limitUsd}`,
-              })}
+              {gt`${{ left: `$${Math.max(0, budget.limitUsd - budget.usedUsd).toFixed(2)}` }} / ${{ limit: `$${budget.limitUsd}` }} left`}
             </span>
           ) : null}
           {resetMs !== undefined ? (
             <span>
-              {gt("resets {when}", {
+              {gt`resets ${{
                 when: formatUpcomingTimestamp(
                   isoOf(resetMs),
                   timestampFormat,
@@ -736,7 +715,7 @@ function RouteAccountRow(props: {
                   undefined,
                   resolve,
                 ),
-              })}
+              }}`}
             </span>
           ) : null}
         </span>
@@ -756,10 +735,7 @@ function RouteAccountRow(props: {
               size="icon-xs"
               variant="ghost-muted"
               disabled={props.disabled || props.first}
-              aria-label={gt("Move {account} up for {model}", {
-                account: account.label,
-                model: props.modelName,
-              })}
+              aria-label={gt`Move ${{ account: account.label }} up for ${{ model: props.modelName }}`}
               onClick={() => props.onMove(-1)}
             >
               <ArrowUpIcon />
@@ -769,10 +745,7 @@ function RouteAccountRow(props: {
               size="icon-xs"
               variant="ghost-muted"
               disabled={props.disabled || props.last}
-              aria-label={gt("Move {account} down for {model}", {
-                account: account.label,
-                model: props.modelName,
-              })}
+              aria-label={gt`Move ${{ account: account.label }} down for ${{ model: props.modelName }}`}
               onClick={() => props.onMove(1)}
             >
               <ArrowDownIcon />
@@ -786,17 +759,14 @@ function RouteAccountRow(props: {
           disabled={props.disabled}
           onClick={() => props.onTier(props.tier === "primary" ? "overflow" : "primary")}
         >
-          {props.tier === "primary" ? gt("To Overflow") : gt("To Primary")}
+          {props.tier === "primary" ? gt`To Overflow` : gt`To Primary`}
         </Button>
         <Button
           type="button"
           size="icon-xs"
           variant="ghost-muted"
           disabled={props.disabled}
-          aria-label={gt("Don't use {account} for {model}", {
-            account: account.label,
-            model: props.modelName,
-          })}
+          aria-label={gt`Don't use ${{ account: account.label }} for ${{ model: props.modelName }}`}
           onClick={() => props.onTier("off")}
         >
           <XIcon />
@@ -816,9 +786,7 @@ function RemoveModelButton(props: { label: string; disabled: boolean; onRemove: 
       size="icon-xs"
       variant="ghost-muted"
       disabled={props.disabled}
-      aria-label={gt("Remove {model} from the models T3 Code picks an account for", {
-        model: props.label,
-      })}
+      aria-label={gt`Remove ${{ model: props.label }} from the models T3 Code picks an account for`}
       onClick={props.onRemove}
     >
       <XIcon />
@@ -873,8 +841,8 @@ function AddModelPicker(props: {
       </ComboboxTrigger>
       <ComboboxPopup align="end" className="w-80">
         <ComboboxSearchInput
-          aria-label={gt("Search models")}
-          placeholder={gt("Search models...")}
+          aria-label={gt`Search models`}
+          placeholder={gt`Search models...`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />

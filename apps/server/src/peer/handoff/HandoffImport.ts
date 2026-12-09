@@ -1,12 +1,18 @@
-import { OrchestratorMcpFailure } from "@t3tools/contracts";
+import {
+  OrchestratorMcpFailure,
+  type OrchestratorMcpThreadImportInput,
+  type ProjectId,
+} from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { deletePendingAttachment } from "../../assets/AttachmentUpload.ts";
+import * as PendingUploadOwners from "../../assets/PendingUploadOwners.ts";
 import {
   parseThreadSegmentFromAttachmentId,
   resolveAttachmentPathById,
@@ -15,29 +21,31 @@ import * as ServerConfig from "../../config.ts";
 import * as WorkspaceProvider from "../../project/WorkspaceProvider.ts";
 import type * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
 import * as ServerSettings from "../../serverSettings.ts";
-import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 
 /**
- * Applies a handed-off thread's uploaded bundle in a new worktree, or a new
- * SlipJay workspace when the project uses SlipJay, so the thread can land from
- * it. The upload is spent either way; the checkout is undone if the import fails.
+ * The checkout a handed-off thread works in here: its bundle, uploaded as a
+ * pending attachment, applied in a new worktree of the project, or a new SlipJay
+ * workspace when the project uses SlipJay, so the thread can land from it. The
+ * upload is spent either way; the checkout and branch are undone if the import fails.
  */
 export class HandoffImport extends Context.Service<
   HandoffImport,
   {
     readonly applyBundle: (input: {
+      readonly projectId: ProjectId;
       readonly repoRoot: string;
-      /** The thread the import creates: a retry adopts the workspace its first attempt made. */
-      readonly threadId: string;
       readonly handoffId: string;
-      readonly bundle: {
-        readonly attachmentId: string;
-        readonly branch: string | null;
-        readonly tip: string;
-        readonly snapshot: string;
-      };
+      readonly uploadOwner: string;
+      readonly fenced: boolean;
+      readonly bundle: NonNullable<OrchestratorMcpThreadImportInput["bundle"]>;
+      readonly subagentBranches?: OrchestratorMcpThreadImportInput["subagentBranches"];
+      /**
+       * The thread the import creates. In a SlipJay project the workspace is allocated to it,
+       * so a resent import adopts the workspace its first attempt made.
+       */
+      readonly threadId?: string;
     }) => Effect.Effect<ThreadImportService.ImportedWorkspace, OrchestratorMcpFailure>;
   }
 >()("t3/peer/handoff/HandoffImport") {}
@@ -47,32 +55,20 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
-  const processes = yield* VcsProcess.VcsProcess;
   const git = yield* HandoffGit.HandoffGit;
+  const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
   const workspaces = yield* WorkspaceProvider.WorkspaceProvider;
-
-  const toFailure = (error: HandoffGit.HandoffGitError) =>
-    new OrchestratorMcpFailure({
-      code: error._tag === "HandoffGitStepError" ? "orchestration_error" : "invalid_request",
-      message: error.message,
-    });
-
-  const spendUpload = (attachmentId: string) =>
-    deletePendingAttachment(attachmentId).pipe(
-      Effect.provideService(ServerConfig.ServerConfig, config),
-      Effect.provideService(FileSystem.FileSystem, fileSystem),
-      Effect.ignore,
-    );
 
   const applyInSlipJayWorkspace = Effect.fn("HandoffImport.applyInSlipJayWorkspace")(function* (
     input: Parameters<HandoffImport["Service"]["applyBundle"]>[0],
+    threadId: string,
     bundlePath: string,
   ) {
     const allocated = yield* workspaces
       .allocate({
         projectRoot: input.repoRoot,
         task: `Continue a thread moved here (handoff ${input.handoffId})`,
-        owner: { kind: "thread-launch", ref: input.threadId },
+        owner: { kind: "thread-launch", ref: threadId },
       })
       .pipe(
         Effect.mapError(
@@ -90,7 +86,10 @@ const make = Effect.gen(function* () {
         snapshot: input.bundle.snapshot,
       })
       .pipe(
-        Effect.mapError(toFailure),
+        Effect.mapError(
+          (error) =>
+            new OrchestratorMcpFailure({ code: "invalid_request", message: error.message }),
+        ),
         Effect.tapError(() => workspaces.abandon(allocated.attemptId)),
       );
     yield* workspaces.settled(allocated.attemptId);
@@ -110,6 +109,12 @@ const make = Effect.gen(function* () {
         message: "The bundle must be a pending upload from t3_attachment_prepare_upload.",
       });
     }
+    if (!uploadOwners.owns(input.bundle.attachmentId, input.uploadOwner)) {
+      return yield* new OrchestratorMcpFailure({
+        code: "invalid_request",
+        message: "Only the caller that prepared a pending upload can import it.",
+      });
+    }
     const bundlePath = resolveAttachmentPathById({
       attachmentsDir: config.attachmentsDir,
       attachmentId: input.bundle.attachmentId,
@@ -120,62 +125,90 @@ const make = Effect.gen(function* () {
         message: "The bundle upload was not found. Upload it again.",
       });
     }
-    if ((yield* workspaces.resolve(input.repoRoot)) === "slipjay") {
-      return yield* applyInSlipJayWorkspace(input, bundlePath).pipe(
-        Effect.ensuring(spendUpload(input.bundle.attachmentId)),
+    const cleanupPendingUpload = deletePendingAttachment(input.bundle.attachmentId).pipe(
+      Effect.provideService(ServerConfig.ServerConfig, config),
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.ignore,
+      Effect.andThen(uploadOwners.forget(input.bundle.attachmentId)),
+    );
+    const threadId = input.threadId;
+    if (threadId !== undefined && (yield* workspaces.resolve(input.repoRoot)) === "slipjay") {
+      return yield* applyInSlipJayWorkspace(input, threadId, bundlePath).pipe(
+        Effect.ensuring(cleanupPendingUpload),
       );
     }
-    const worktreesSetting = yield* settings.getSettings.pipe(
-      Effect.map((current) => current.worktreesDirectory),
-      Effect.orElseSucceed(() => ""),
-    );
-    const parent = resolveWorktreesDirectory(
-      worktreesSetting,
-      config.worktreesDir,
-      path,
-      yield* HostProcess.HomeDirectory,
-    );
-    if (parent === null) {
-      return yield* new OrchestratorMcpFailure({
-        code: "invalid_request",
-        message:
-          "This environment's worktree location is not usable. Fix it in Settings → Storage.",
-      });
-    }
-    const name = (input.bundle.branch ?? `handoff-${input.handoffId}`).replace(/\//g, "-");
-    const branchPath = path.join(parent, path.basename(input.repoRoot), name);
-    // A branch moved here before keeps its folder; a later move of it gets its own.
-    const worktreePath = (yield* fileSystem
-      .exists(branchPath)
-      .pipe(Effect.orElseSucceed(() => false)))
-      ? `${branchPath}-${input.handoffId.slice(0, 8).replace(/[^A-Za-z0-9-]/g, "-")}`
-      : branchPath;
-    const applied = yield* git
-      .apply({
-        repoRoot: input.repoRoot,
-        worktreePath,
-        handoffId: input.handoffId,
-        bundlePath,
-        branch: input.bundle.branch,
-        tip: input.bundle.tip,
-        snapshot: input.bundle.snapshot,
-      })
-      .pipe(Effect.mapError(toFailure), Effect.ensuring(spendUpload(input.bundle.attachmentId)));
-    return {
-      worktreePath,
-      branch: applied.branch,
-      undo: processes
-        .run({
-          operation: "HandoffImport.undo",
-          command: "git",
-          cwd: input.repoRoot,
-          args: ["worktree", "remove", "--force", worktreePath],
+    return yield* Effect.gen(function* () {
+      const currentSettings = yield* settings.getSettings.pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              // Known pre-import failure: let the source thread fail cleanly instead of retrying forever.
+              code: "invalid_request",
+              message: "Could not read server settings for this project. Try moving again.",
+            }),
+        ),
+      );
+      const worktreesSetting = currentSettings.worktreesDirectory;
+      const submodules = resolveProjectSettings(currentSettings, input.projectId).settings
+        .worktreeSubmodules;
+      const parent = resolveWorktreesDirectory(
+        worktreesSetting,
+        config.worktreesDir,
+        path,
+        yield* HostProcess.HomeDirectory,
+      );
+      if (parent === null) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message:
+            "This environment's worktree location is not usable. Fix it in Settings → Storage.",
+        });
+      }
+      // Thread worktree paths are stored trimmed, so the folder must not end in whitespace the branch
+      // keeps. A branch like "\u00a0.\u00a0" trims to ".", which would name the parent itself.
+      const trimmed = (input.bundle.branch ?? "").replace(/\//g, "-").trim();
+      const name = trimmed === "" || trimmed === "." ? `handoff-${input.handoffId}` : trimmed;
+      const preferred = path.join(parent, path.basename(input.repoRoot), name);
+      // An earlier move of the same branch may still have its checkout there.
+      const worktreePath = (yield* fileSystem
+        .exists(preferred)
+        .pipe(Effect.orElseSucceed(() => true)))
+        ? `${preferred}-${input.handoffId.slice(0, 8)}`
+        : preferred;
+      const applied = yield* git
+        .apply({
+          repoRoot: input.repoRoot,
+          worktreePath,
+          handoffId: input.handoffId,
+          bundlePath,
+          branch: input.bundle.branch,
+          tip: input.bundle.tip,
+          snapshot: input.bundle.snapshot,
+          submodules,
+          fenced: input.fenced,
+          extras: input.subagentBranches,
         })
-        .pipe(Effect.ignore),
-    } satisfies ThreadImportService.ImportedWorkspace;
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({
+                // Git setup failures occur before the imported thread is written.
+                code: "invalid_request",
+                message: error.message,
+              }),
+          ),
+        );
+      return {
+        worktreePath,
+        branch: applied.branch,
+        undo: applied.undo,
+      } satisfies ThreadImportService.ImportedWorkspace;
+    }).pipe(Effect.ensuring(cleanupPendingUpload));
   });
 
   return HandoffImport.of({ applyBundle });
 });
 
-export const layer = Layer.effect(HandoffImport, make);
+export const layer = Layer.effect(HandoffImport, make).pipe(
+  Layer.provide(PendingUploadOwners.layer),
+);

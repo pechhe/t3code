@@ -166,8 +166,8 @@ export function DraftHeroHeadline({
           projectUnchosen
             ? undefined
             : chosenGroup
-              ? gt("What should we build in {project}?", { project: chosenGroup.displayName })
-              : gt("What should we build without a project?")
+              ? gt`What should we build in ${{ project: chosenGroup.displayName }}?`
+              : gt`What should we build without a project?`
         }
         className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl"
       >
@@ -208,7 +208,7 @@ export function DraftHeroHeadline({
       </h1>
       <ProjectChipRow
         className="pointer-events-auto mt-3"
-        label={chosenGroup?.displayName ?? gt("No project")}
+        label={chosenGroup?.displayName ?? gt`No project`}
       >
         {rowEntries.map(({ group, targetProject }) => (
           <ProjectChip
@@ -265,7 +265,7 @@ export function DraftHeroHeadline({
               <button
                 ref={refFor(ADD_PROJECT_KEY)}
                 type="button"
-                aria-label={gt("Add project")}
+                aria-label={gt`Add project`}
                 onClick={openAddProject}
                 className="inline-flex size-6 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground hover:border-foreground/30 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
               />
@@ -321,7 +321,7 @@ export function ProjectChipRow(props: {
   return (
     <div
       role="group"
-      aria-label={gt("Project: {name}", { name: props.label })}
+      aria-label={gt`Project: ${{ name: props.label }}`}
       onKeyDown={onKeyDown}
       className={cn("flex max-w-2xl flex-wrap justify-center gap-1.5", props.className)}
     >

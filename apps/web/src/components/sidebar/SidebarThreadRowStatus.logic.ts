@@ -8,24 +8,26 @@ import type { SidebarThreadSummary } from "../../types";
 import type { SidebarSweepAction } from "./SidebarThreadRow";
 import { SUBAGENT_STATUS_PRESENTATION } from "../chat/subagentStatusPresentation";
 import {
+  shouldRecedeThreadListRow,
+  type ThreadListStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+import {
   hasPlanReadyPrompt,
   isReleasingWaits,
-  shouldRecedeSidebarThread,
   threadStandingAttention,
   waitsOnPersonDetail,
-  type resolveSidebarRowStatus,
 } from "../Sidebar.logic";
 
 type WaitsOnPerson = NonNullable<SidebarThreadSummary["standing"]>["waitsOnPerson"];
 
 function needsYouLabel(waits: WaitsOnPerson, resolve: MessageResolver): string {
-  if (waits === undefined) return resolve(msg("Needs you"));
-  return resolve(msg("Needs you · {detail}", { detail: resolve(waitsOnPersonDetail(waits)) }));
+  if (waits === undefined) return resolve(msg`Needs you`);
+  return resolve(msg`Needs you · ${{ detail: resolve(waitsOnPersonDetail(waits)) }}`);
 }
 
 export function resolveSidebarThreadRowStatus(input: {
   thread: SidebarThreadSummary;
-  status: ReturnType<typeof resolveSidebarRowStatus>;
+  status: ThreadListStatus;
   isUnread: boolean;
   isWoke: boolean;
   isActive: boolean;
@@ -60,9 +62,9 @@ export function resolveSidebarThreadRowStatus(input: {
     thread.standing?.state === "waiting" && (status === "waiting" || status === "ready")
       ? thread.standing.waitCategory === "landing"
         ? isReleasingWaits(thread.parkedWaits)
-          ? resolve(msg("Releasing"))
-          : resolve(msg("Landing"))
-        : resolve(msg("Waiting", { $context: "thread status" }))
+          ? resolve(msg`Releasing`)
+          : resolve(msg`Landing`)
+        : resolve(msg({ context: "thread status" })`Waiting`)
       : null;
   const seenFailure =
     thread.standing?.state === "finished" &&
@@ -76,25 +78,25 @@ export function resolveSidebarThreadRowStatus(input: {
       ? null
       : championEscalation.resolved === true
         ? {
-            label: resolve(msg("Done", { $context: "thread status" })),
+            label: resolve(msg({ context: "thread status" })`Done`),
             icon: "done" as const,
             className: "text-success",
           }
         : championEscalation.severity === "decision"
           ? {
-              label: resolve(msg("Needs you")),
+              label: resolve(msg`Needs you`),
               icon: "input" as const,
               className: "text-indigo-600 dark:text-indigo-300",
             }
           : championEscalation.severity === "incident"
             ? {
-                label: resolve(msg("Alert", { $context: "thread status: champion incident" })),
+                label: resolve(msg({ context: "thread status: champion incident" })`Alert`),
                 icon: "alert" as const,
                 className: "text-error-foreground",
               }
             : championEscalation.severity === "stuck"
               ? {
-                  label: resolve(msg("Stuck", { $context: "thread status: champion stuck" })),
+                  label: resolve(msg({ context: "thread status: champion stuck" })`Stuck`),
                   icon: "waiting" as const,
                   className: "text-warning-foreground",
                 }
@@ -103,22 +105,22 @@ export function resolveSidebarThreadRowStatus(input: {
     standingAttention === null &&
     !planReady &&
     !(championEscalation !== null && !championEscalation.resolved) &&
-    shouldRecedeSidebarThread({
+    shouldRecedeThreadListRow({
       status,
       isUnread,
       isWoke,
       isActive: input.isActive,
       isSelected: input.isSelected,
     });
-  const topStatus =
+  const runStatus =
     standingAttention !== "needs_you" && (status === "preparing" || status === "working")
       ? {
           label:
             status === "preparing"
-              ? resolve(msg("Setting up"))
+              ? resolve(msg`Setting up`)
               : thread.goal?.status === "active"
-                ? resolve(msg("Goal", { $context: "thread status: working on a goal" }))
-                : resolve(msg("Working", { $context: "thread status" })),
+                ? resolve(msg({ context: "thread status: working on a goal" })`Goal`)
+                : resolve(msg({ context: "thread status" })`Working`),
           icon: "working" as const,
           className: "text-info-foreground",
         }
@@ -130,19 +132,19 @@ export function resolveSidebarThreadRowStatus(input: {
           }
         : standingAttention === "check_wait"
           ? {
-              label: resolve(msg("Check wait")),
+              label: resolve(msg`Check wait`),
               icon: "waiting" as const,
               className: "text-warning-foreground",
             }
           : standingAttention === "gave_up"
             ? {
-                label: resolve(msg("Wait gave up")),
+                label: resolve(msg`Wait gave up`),
                 icon: "waiting" as const,
                 className: "text-warning-foreground",
               }
             : standingAttention === "stalled"
               ? {
-                  label: resolve(msg("Stalled")),
+                  label: resolve(msg`Stalled`),
                   icon: "waiting" as const,
                   className: "text-warning-foreground",
                 }
@@ -164,8 +166,8 @@ export function resolveSidebarThreadRowStatus(input: {
                   : status === "waiting"
                     ? {
                         label: backgroundWorkIsOnlyWatches(thread.pendingBackgroundTasks ?? [])
-                          ? resolve(msg("Watching"))
-                          : resolve(msg("Waiting", { $context: "thread status" })),
+                          ? resolve(msg`Watching`)
+                          : resolve(msg({ context: "thread status" })`Waiting`),
                         icon: "waiting" as const,
                         className: "text-muted-foreground",
                       }
@@ -173,7 +175,7 @@ export function resolveSidebarThreadRowStatus(input: {
                       ? {
                           label:
                             delegatedRequestLabel ??
-                            resolve(msg("Approval", { $context: "thread status: needs approval" })),
+                            resolve(msg({ context: "thread status: needs approval" })`Approval`),
                           icon: "approval" as const,
                           className: "text-warning-foreground",
                         }
@@ -181,44 +183,42 @@ export function resolveSidebarThreadRowStatus(input: {
                         ? {
                             label:
                               delegatedRequestLabel ??
-                              resolve(
-                                msg("Input", { $context: "thread status: needs user input" }),
-                              ),
+                              resolve(msg({ context: "thread status: needs user input" })`Input`),
                             icon: "input" as const,
                           }
                         : status === "request"
                           ? {
                               label: resolve(
-                                msg("Request", { $context: "thread status: guest request" }),
+                                msg({ context: "thread status: guest request" })`Request`,
                               ),
                               icon: "request" as const,
                             }
                           : status === "limited"
                             ? {
                                 label: resolve(
-                                  msg("Limited", { $context: "thread status: usage limited" }),
+                                  msg({ context: "thread status: usage limited" })`Limited`,
                                 ),
                                 icon: "failed" as const,
                                 className: "text-warning-foreground",
                               }
                             : status === "failed"
                               ? {
-                                  label: resolve(msg("Failed", { $context: "thread status" })),
+                                  label: resolve(msg({ context: "thread status" })`Failed`),
                                   icon: "failed" as const,
                                   className: "text-error-foreground",
                                 }
                               : seenFailure
                                 ? {
-                                    label: resolve(msg("Failed", { $context: "thread status" })),
+                                    label: resolve(msg({ context: "thread status" })`Failed`),
                                     icon: "failed" as const,
                                     className: "text-muted-foreground",
                                   }
                                 : planReady
                                   ? {
                                       label: resolve(
-                                        msg("Plan ready", {
-                                          $context: "thread status: a plan awaits review",
-                                        }),
+                                        msg({
+                                          context: "thread status: a plan awaits review",
+                                        })`Plan ready`,
                                       ),
                                       icon: "input" as const,
                                       className: "text-violet-600 dark:text-violet-300",
@@ -226,9 +226,7 @@ export function resolveSidebarThreadRowStatus(input: {
                                   : isWoke
                                     ? {
                                         label: resolve(
-                                          msg("Woke", {
-                                            $context: "thread status: woke from snooze",
-                                          }),
+                                          msg({ context: "thread status: woke from snooze" })`Woke`,
                                         ),
                                         icon: "woke" as const,
                                         className: "text-warning-foreground",
@@ -237,12 +235,23 @@ export function resolveSidebarThreadRowStatus(input: {
                                       ? championEscalationStatus
                                       : isUnread && variantAction !== "unsnooze"
                                         ? {
-                                            label: resolve(
-                                              msg("Done", { $context: "thread status" }),
-                                            ),
+                                            label: resolve(msg({ context: "thread status" })`Done`),
                                             icon: "done" as const,
                                             className: "text-success",
                                           }
                                         : null;
+  const topStatus =
+    status === "connecting" || status === "reconnecting" || status === "offline"
+      ? {
+          label:
+            status === "connecting"
+              ? resolve(msg`Connecting`)
+              : status === "reconnecting"
+                ? resolve(msg`Reconnecting`)
+                : resolve(msg`Offline`),
+          icon: "connection" as const,
+          className: "text-muted-foreground",
+        }
+      : runStatus;
   return { delegatedRequestLabel, standingAttention, planReady, shouldRecede, topStatus };
 }

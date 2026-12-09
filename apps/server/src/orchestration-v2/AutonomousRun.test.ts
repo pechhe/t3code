@@ -60,7 +60,7 @@ const layerBase = Layer.mergeAll(
   layerDatabase,
   NodeCrypto.layer,
   ServerSettings.ServerSettingsService.layerTest(),
-  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
   ProviderReplayHarness.layerWithRegistry(
     { name: "autonomous-run" },
     ProviderAdapterRegistry.layerFromAdapters([adapter]),

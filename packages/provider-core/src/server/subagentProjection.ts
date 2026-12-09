@@ -26,6 +26,8 @@ import { derive } from "./IdAllocator.ts";
 import { delegatedTaskRunHold, type DelegatedTaskProjection } from "./delegatedTaskHold.ts";
 import { isOrchestrationV2WorkActive, latestProviderTurnForAttempt } from "@t3tools/contracts";
 
+const titleGraphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 function trimmed(value: string | null | undefined): string | undefined {
   const result = value?.trim();
   return result && result.length > 0 ? result : undefined;
@@ -42,13 +44,12 @@ export function subagentThreadTitle(input: {
     return `${input.parentTitle} subagent ${input.ordinal}`;
   }
   if (detail.length <= 72) return detail;
-  let end = 69;
-  const previous = detail.charCodeAt(end - 1);
-  const next = detail.charCodeAt(end);
-  if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
-    end -= 1;
+  let prefix = "";
+  for (const { segment } of titleGraphemes.segment(detail)) {
+    if (prefix.length + segment.length > 69) break;
+    prefix += segment;
   }
-  return `${detail.slice(0, end)}...`;
+  return `${prefix}...`;
 }
 
 export function makeSubagentChildThread(input: {
@@ -233,6 +234,7 @@ export function subagentStopNotice(
       { readonly type: "system_notice" | "run_interrupt_result" }
     > =>
       ids.includes(item.id) &&
+      item.status !== "cancelled" &&
       (item.type === "system_notice" || item.type === "run_interrupt_result"),
   );
 }
@@ -248,9 +250,16 @@ function withStopNotice(
 
 type MonitorNotice = Pick<OrchestrationV2ConversationMessage, "runId" | "notification">;
 
-/** Runs that only acknowledge a monitor update are never a task's work. */
-export function monitorUpdateRunIds(messages: ReadonlyArray<MonitorNotice>) {
-  return new Set(
+/**
+ * Monitor-update runs that are never a task's work: queued ones, which can wait on a usage limit
+ * without a hold, and completed ones, which only acknowledged the update. One executing, or one
+ * that ended without completing, may have stopped or lost the work the task waits on.
+ */
+export function monitorUpdateRunIds(
+  messages: ReadonlyArray<MonitorNotice>,
+  runs: ReadonlyArray<Pick<OrchestrationV2Run, "id" | "status">>,
+) {
+  const updateRunIds = new Set(
     messages
       .filter(
         (message) =>
@@ -258,6 +267,13 @@ export function monitorUpdateRunIds(messages: ReadonlyArray<MonitorNotice>) {
           message.notification.outcome === "updated",
       )
       .map((message) => message.runId),
+  );
+  return new Set(
+    runs.flatMap((run) =>
+      (run.status === "completed" || run.status === "queued") && updateRunIds.has(run.id)
+        ? [run.id]
+        : [],
+    ),
   );
 }
 
@@ -273,7 +289,7 @@ export function delegatedTaskReportRuns(
   run: OrchestrationV2Run,
 ): ReadonlyArray<OrchestrationV2Run> {
   if (run.status !== "completed") return [];
-  const monitorRuns = monitorUpdateRunIds(projection.messages);
+  const monitorRuns = monitorUpdateRunIds(projection.messages, projection.runs);
   const earlier = projection.runs
     .filter(
       (candidate) =>
@@ -406,10 +422,14 @@ export function subagentHoldsCompletion(
 }
 
 /**
- * When a thread has finished its work: the one rule delegated-task delivery, `task_status` and
- * thread watches share, applied to its latest result run.
+ * When a thread has finished its work, shared by delegated-task delivery, `task_status` and
+ * thread watches. `unsettled` (no result, no cancel): a Monitor-woken run that completed
+ * continued its wait and is its work. A cancel keeps the run it stopped as the result.
  */
-export function delegatedTaskProgress(projection: DelegatedTaskProjection): {
+export function delegatedTaskProgress(
+  projection: DelegatedTaskProjection,
+  options?: { readonly unsettled?: boolean },
+): {
   readonly state: "working" | "waiting_for_children" | "result_available";
   readonly resultRun: OrchestrationV2Run | undefined;
   /** Own commands and monitors still running when the result publishes. */
@@ -419,7 +439,12 @@ export function delegatedTaskProgress(projection: DelegatedTaskProjection): {
 } {
   const terminal = (status: string) =>
     ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(status);
-  const monitorRuns = monitorUpdateRunIds(projection.messages);
+  const monitorRuns = monitorUpdateRunIds(
+    projection.messages,
+    options?.unsettled === true
+      ? projection.runs.filter((run) => run.status === "queued")
+      : projection.runs,
+  );
   const workRuns = projection.runs.filter(
     (run) => !monitorRuns.has(run.id) && run.status !== "rolled_back",
   );

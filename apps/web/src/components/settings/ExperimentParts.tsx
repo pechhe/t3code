@@ -166,7 +166,7 @@ export function TrialErrorBox({
 }) {
   if (failure === null) return null;
   return (
-    <Alert variant="error" size="sm">
+    <Alert variant="error" size="compact">
       <AlertDescription>{failure.message}</AlertDescription>
       <AlertAction>
         <Button size="xs" variant="ghost-muted" onClick={failure.retry}>

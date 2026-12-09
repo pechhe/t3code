@@ -13,7 +13,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { msg } from "gt-react";
+import { msg, type Msg, plural, part } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 
 /** One thing the thread waits on that is not a subagent row of the panel. */
@@ -80,16 +80,14 @@ export function panelSummaryParts(
     if (counts.working > 0)
       parts.push({
         text: resolve(
-          msg("{count, plural, one {{count} subagent working} other {{count} subagents working}}", {
-            count: counts.working,
-          }),
+          msg`${plural({ count: counts.working }, { one: part`${{ count: counts.working }} subagent working`, other: part`${{ count: counts.working }} subagents working` })}`,
         ),
         tone: "quiet",
       });
     else if (idle > 0 && !onlyAttention)
       parts.push({
         text: resolve(
-          msg("{count, plural, one {{count} subagent} other {{count} subagents}}", { count: idle }),
+          msg`${plural({ count: idle }, { one: part`${{ count: idle }} subagent`, other: part`${{ count: idle }} subagents` })}`,
         ),
         tone: "quiet",
       });
@@ -97,60 +95,54 @@ export function panelSummaryParts(
     if (counts.subagents > 0)
       parts.push({
         text: resolve(
-          msg("{count, plural, one {{count} subagent} other {{count} subagents}}", {
-            count: counts.subagents,
-          }),
+          msg`${plural({ count: counts.subagents }, { one: part`${{ count: counts.subagents }} subagent`, other: part`${{ count: counts.subagents }} subagents` })}`,
         ),
         tone: "quiet",
       });
     if (counts.working > 0)
       parts.push({
-        text: resolve(msg("{count} working", { count: counts.working })),
+        text: resolve(msg`${{ count: counts.working }} working`),
         tone: "quiet",
       });
   }
   if (approval > 0)
     parts.push({
-      text: resolve(msg("{count} needs approval", { count: approval })),
+      text: resolve(msg`${{ count: approval }} needs approval`),
       tone: "attention",
     });
   if (input > 0)
     parts.push({
-      text: resolve(msg("{count} needs input", { count: input })),
+      text: resolve(msg`${{ count: input }} needs input`),
       tone: "input",
     });
   if (counts.stalled > 0)
     parts.push({
-      text: resolve(msg("{count} stalled", { count: counts.stalled })),
+      text: resolve(msg`${{ count: counts.stalled }} stalled`),
       tone: "stalled",
     });
   if (counts.working === 0 && counts.stalled === 0 && approval === 0 && input === 0 && recent > 0) {
     parts.push({
-      text: resolve(msg("{count} just finished", { count: recent })),
+      text: resolve(msg`${{ count: recent }} just finished`),
       tone: "quiet",
     });
   }
   if (counts.watches > 0)
     parts.push({
       text: resolve(
-        msg("{count, plural, one {{count} watch} other {{count} watches}}", {
-          count: counts.watches,
-        }),
+        msg`${plural({ count: counts.watches }, { one: part`${{ count: counts.watches }} watch`, other: part`${{ count: counts.watches }} watches` })}`,
       ),
       tone: "quiet",
     });
   if (counts.commands > 0)
     parts.push({
       text: resolve(
-        msg("{count, plural, one {{count} command} other {{count} commands}}", {
-          count: counts.commands,
-        }),
+        msg`${plural({ count: counts.commands }, { one: part`${{ count: counts.commands }} command`, other: part`${{ count: counts.commands }} commands` })}`,
       ),
       tone: "quiet",
     });
   if ((counts.parked ?? 0) > 0)
     parts.push({
-      text: resolve(msg("{count} waiting", { count: counts.parked })),
+      text: resolve(msg`${{ count: counts.parked }} waiting`),
       tone: "parked",
     });
   return parts.map((part, index) =>
@@ -456,42 +448,44 @@ export function compactOperationId(value: string): string {
 }
 
 const PARKED_WAIT_KIND_LABEL = {
-  Release: msg("Release", { $context: "wait kind label for a production release" }),
-  Time: msg("Time", { $context: "wait kind label for a scheduled timer" }),
-  Thread: msg("Thread", { $context: "wait kind label for a watched thread" }),
-  Forge: msg("Forge", { $context: "wait kind label for a Forge work item" }),
-  Landing: msg("Landing", { $context: "wait kind label for a branch landing" }),
-} satisfies Record<ParkedWaitKindLabel, string>;
+  Release: msg({ context: "wait kind label for a production release" })`Release`,
+  Time: msg({ context: "wait kind label for a scheduled timer" })`Time`,
+  Thread: msg({ context: "wait kind label for a watched thread" })`Thread`,
+  Forge: msg({ context: "wait kind label for a Forge work item" })`Forge`,
+  Landing: msg({ context: "wait kind label for a branch landing" })`Landing`,
+} satisfies Record<ParkedWaitKindLabel, string | Msg>;
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 function formatLocalizedCompactSpan(ms: number, resolve: MessageResolver): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 60) {
-    return resolve(msg("{count}m", { count: minutes, $context: "minutes, abbreviated" }));
+    return resolve(msg({ context: "minutes, abbreviated" })`${{ count: minutes }}m`);
   }
   const hours = Math.round(minutes / 60);
   if (hours < 24) {
-    return resolve(msg("{count}h", { count: hours, $context: "hours, abbreviated" }));
+    return resolve(msg({ context: "hours, abbreviated" })`${{ count: hours }}h`);
   }
-  return resolve(msg("{count}d", { count: Math.round(hours / 24), $context: "days, abbreviated" }));
+  return resolve(msg({ context: "days, abbreviated" })`${{ count: Math.round(hours / 24) }}d`);
 }
 
 function formatLocalizedLongSpan(ms: number, resolve: MessageResolver): string {
   const minutes = Math.max(1, Math.round(ms / 60_000));
   if (minutes < 60) {
     return resolve(
-      msg("{count, plural, one {{count} minute} other {{count} minutes}}", { count: minutes }),
+      msg`${plural({ count: minutes }, { one: part`${{ count: minutes }} minute`, other: part`${{ count: minutes }} minutes` })}`,
     );
   }
   const hours = Math.round(minutes / 60);
   if (hours < 24) {
     return resolve(
-      msg("{count, plural, one {{count} hour} other {{count} hours}}", { count: hours }),
+      msg`${plural({ count: hours }, { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` })}`,
     );
   }
   const days = Math.round(hours / 24);
-  return resolve(msg("{count, plural, one {{count} day} other {{count} days}}", { count: days }));
+  return resolve(
+    msg`${plural({ count: days }, { one: part`${{ count: days }} day`, other: part`${{ count: days }} days` })}`,
+  );
 }
 
 function formatFallbackMoment(iso: string, nowMs: number): string {
@@ -565,10 +559,7 @@ export function formatParkedWaitRow(
       break;
     }
     case "thread": {
-      secondary =
-        remoteLabel === null
-          ? null
-          : resolve(msg("on {environment}", { environment: remoteLabel }));
+      secondary = remoteLabel === null ? null : resolve(msg`on ${{ environment: remoteLabel }}`);
       break;
     }
     case "build_item": {
@@ -591,10 +582,10 @@ export function formatParkedWaitRow(
     tooltipFacts.push(landingOperationIdFact);
   }
   if (remoteLabel !== null) {
-    tooltipFacts.push(resolve(msg("on {environment}", { environment: remoteLabel })));
+    tooltipFacts.push(resolve(msg`on ${{ environment: remoteLabel }}`));
   }
   if (elapsedSpan !== null) {
-    tooltipFacts.push(resolve(msg("Waiting {duration}", { duration: elapsedSpan })));
+    tooltipFacts.push(resolve(msg`Waiting ${{ duration: elapsedSpan }}`));
   }
 
   if (wait.target.kind === "time") {
@@ -607,7 +598,7 @@ export function formatParkedWaitRow(
     } else {
       if (leftMs !== null) {
         const inDuration = resolve(
-          msg("in {duration}", { duration: formatLocalizedCompactSpan(leftMs, resolve) }),
+          msg`in ${{ duration: formatLocalizedCompactSpan(leftMs, resolve) }}`,
         );
         timing.push(inDuration);
         tooltipFacts.push(inDuration);
@@ -622,9 +613,7 @@ export function formatParkedWaitRow(
       if (!Number.isNaN(expectedMs)) {
         tooltipFacts.push(
           resolve(
-            msg("expected within {duration}", {
-              duration: formatLocalizedLongSpan(Math.max(0, expectedMs), resolve),
-            }),
+            msg`expected within ${{ duration: formatLocalizedLongSpan(Math.max(0, expectedMs), resolve) }}`,
           ),
         );
       }
@@ -632,20 +621,15 @@ export function formatParkedWaitRow(
     if (wait.givesUpAt !== undefined) {
       const inlineGivesUp = options.formatUpcomingTime?.(wait.givesUpAt);
       if (inlineGivesUp) {
-        timing.push(resolve(msg("until {time}", { time: inlineGivesUp })));
+        timing.push(resolve(msg`until ${{ time: inlineGivesUp }}`));
       }
-      tooltipFacts.push(resolve(msg("gives up {time}", { time: formatMoment(wait.givesUpAt) })));
+      tooltipFacts.push(resolve(msg`gives up ${{ time: formatMoment(wait.givesUpAt) }}`));
     }
   }
 
   const tooltipTitle =
     wait.target.kind === "time"
-      ? resolve(
-          msg("Wakes {moment} to {title}", {
-            moment: formatMoment(wait.target.at),
-            title: wait.title,
-          }),
-        )
+      ? resolve(msg`Wakes ${{ moment: formatMoment(wait.target.at) }} to ${{ title: wait.title }}`)
       : parkedWaitWakesOn(tooltipWait, nowMs, resolve);
 
   const note = wait.note?.trim() ?? "";

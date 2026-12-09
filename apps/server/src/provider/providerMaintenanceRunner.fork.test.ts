@@ -108,12 +108,13 @@ const makeRunner = (capabilities: () => ProviderMaintenanceCapabilities) =>
   Effect.gen(function* () {
     const providersRef = yield* Ref.make<ReadonlyArray<ServerProvider>>([piBoltProvider]);
     const setProviderMaintenanceActionState = (input: {
-      readonly instanceId: ProviderInstanceId;
+      readonly instanceIds: ReadonlyArray<ProviderInstanceId>;
+      readonly action: "update";
       readonly state: ServerProviderUpdateState | null;
     }) =>
       Ref.updateAndGet(providersRef, (providers) =>
         providers.map((provider) => {
-          if (provider.instanceId !== input.instanceId) return provider;
+          if (!input.instanceIds.includes(provider.instanceId)) return provider;
           const { updateState: _updateState, ...rest } = provider;
           return input.state ? { ...rest, updateState: input.state } : rest;
         }),
@@ -128,6 +129,8 @@ const makeRunner = (capabilities: () => ProviderMaintenanceCapabilities) =>
       applySecretAndRefresh: () => Ref.get(providersRef),
       refreshAfterUpdate: () => Ref.get(providersRef),
       refreshWorkspaceSnapshot: () => Ref.get(providersRef),
+      runtimeModeLimits: () => Effect.succeed([]),
+      refreshUsageLimits: () => Effect.void,
       invalidateModelCaches: () => Effect.void,
       refreshModelCatalog: Effect.void,
       getProviderMaintenanceCapabilitiesForInstance: () => Effect.sync(capabilities),

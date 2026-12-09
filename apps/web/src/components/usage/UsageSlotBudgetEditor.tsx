@@ -34,10 +34,7 @@ export function UsageSlotBudgetEditor({
       <p className="text-xs text-muted-foreground tabular-nums">
         {usedUsd === undefined || limitUsd === undefined
           ? ""
-          : gt("${used} of ${limit} this cycle", {
-              used: usedUsd.toFixed(2),
-              limit: limitUsd.toFixed(2),
-            })}
+          : gt`$${{ used: usedUsd.toFixed(2) }} of $${{ limit: limitUsd.toFixed(2) }} this cycle`}
       </p>
     );
   }
@@ -92,7 +89,7 @@ function UsageSlotBudgetEditorForm({
             setEditing(true);
           }}
         >
-          {budget === undefined ? gt("Set monthly budget") : gt("Edit budget")}
+          {budget === undefined ? gt`Set monthly budget` : gt`Edit budget`}
         </Button>
       </div>
     );
@@ -134,19 +131,19 @@ function UsageSlotBudgetEditorForm({
     <div className="flex flex-col gap-3 rounded-lg border border-dashed border-border/70 p-3">
       <div className="grid grid-cols-3 gap-3">
         {field(
-          gt("Monthly budget (USD)"),
+          gt`Monthly budget (USD)`,
           form.monthlyBudgetUsd,
           (next) => setForm({ ...form, monthlyBudgetUsd: next }),
           "40",
         )}
         {field(
-          gt("Resets on day"),
+          gt`Resets on day`,
           form.resetDayOfMonth,
           (next) => setForm({ ...form, resetDayOfMonth: next }),
           "1",
         )}
         {field(
-          gt("Spent so far this cycle"),
+          gt`Spent so far this cycle`,
           form.cycleSpendUsd,
           (next) => setForm({ ...form, cycleSpendUsd: next }),
           "0",
@@ -161,15 +158,15 @@ function UsageSlotBudgetEditorForm({
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <div className="flex gap-2">
         <Button size="xs" disabled={saving} onClick={() => void save()}>
-          {saving ? gt("Saving…") : gt("Save budget")}
+          {saving ? gt`Saving…` : gt`Save budget`}
         </Button>
         {budget === undefined ? null : (
           <Button size="xs" variant="outline" disabled={saving} onClick={() => void save(true)}>
-            {saving ? gt("Saving…") : gt("Correct spend")}
+            {saving ? gt`Saving…` : gt`Correct spend`}
           </Button>
         )}
         <Button size="xs" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
-          {gt("Cancel")}
+          {gt`Cancel`}
         </Button>
         {budget === undefined ? null : (
           <Button
@@ -183,7 +180,7 @@ function UsageSlotBudgetEditorForm({
                 .finally(() => setSaving(false));
             }}
           >
-            {gt("Remove budget")}
+            {gt`Remove budget`}
           </Button>
         )}
       </div>

@@ -1,11 +1,13 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
+  type CommandId,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
+  RunId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
+  threadMoveMessageId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -15,23 +17,16 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
-import * as Orchestrator from "./Orchestrator.ts";
+import { OrchestratorDispatchError } from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
-import { type CapturedTurn, makeCapturingCodexAdapter } from "./testkit/CapturingCodexAdapter.ts";
-import { awaitOrchestratorState } from "./testkit/OrchestratorWait.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
-import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 
-// A thread moved here from another environment arrives with its conversation.
-// Its first run here gets that history as a context handoff, so the agent
-// picks up where it left off, and a retried import changes nothing.
+// A thread handed off from another environment arrives with its conversation as run-less
+// imported history, which the orchestrator hands to the first run here. The run itself is
+// the orchestrator's; this covers what the import writes and that a retry writes nothing.
 
 const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
 const source = {
@@ -47,130 +42,137 @@ const history = [
   },
   {
     role: "assistant" as const,
-    text: "EARLIER_FINDING: the session cookie races the redirect.",
+    text: "The session cookie races the redirect.",
     createdAt: "2026-10-06T10:01:00.000Z",
   },
 ];
-const continuation = "Carry on from where you stopped on the laptop.";
-
-const layerFor = (workspace: string, captured: Ref.Ref<ReadonlyArray<CapturedTurn>>) => {
-  const layerDatabase = SqlitePersistence.layerMemory;
-  const layerStores = Layer.mergeAll(
-    layerDatabase,
-    EventStore.layer.pipe(Layer.provideMerge(layerDatabase)),
-    ProjectionStore.layer.pipe(Layer.provideMerge(layerDatabase)),
-  );
-  const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
-    {
-      name: "thread-import",
-      runtimePolicyOverride: {
-        cwd: workspace,
-        approvalPolicy: "never",
-        sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false },
-      },
-    },
-    ProviderAdapterRegistry.layerSingle(
-      makeCapturingCodexAdapter(captured, { response: "Picked it up.", modelSelection }),
-    ),
-    { databaseLayer: layerDatabase },
-  );
-  const layerThreads = ThreadManagement.layer.pipe(
-    Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-    Layer.provide(ServerSettings.layerTest()),
-    Layer.provideMerge(layerOrchestrator),
-  );
-  return ThreadImportService.layer.pipe(
-    Layer.provideMerge(layerThreads),
-    Layer.provideMerge(EventSink.layer.pipe(Layer.provide(layerStores))),
-    Layer.provideMerge(layerStores),
-    Layer.provide(NodeCrypto.layer),
-  );
+const request = {
+  source,
+  projectId: ProjectId.make("project:box"),
+  title: "Flaky login test",
+  modelSelection,
+  runtimeMode: "full-access" as const,
+  interactionMode: "default" as const,
+  linkOrigin: { sessionId: "session-laptop", label: "T3 Code · Laptop" },
+  messages: history,
+  continuationPrompt: "Carry on from where you stopped on the laptop.",
 };
 
-const waitForIdle = (threadId: ThreadId) =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    return yield* awaitOrchestratorState(
-      orchestrator,
-      orchestrator.getThreadProjection(threadId),
-      (projection: OrchestrationV2ThreadProjection) =>
-        projection.runs.length > 0 &&
-        projection.runs.every(
-          (run) => !["queued", "starting", "running", "waiting"].includes(run.status),
-        ),
-    );
-  });
+const stores = Layer.mergeAll(EventStore.layer, ProjectionStore.layer).pipe(
+  Layer.provideMerge(SqlitePersistence.layerMemory),
+);
 
-it.live(
-  "an imported thread's first run continues with its history, and re-importing is a no-op",
-  () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const workspace = yield* checkpointWorkspace("thread-import");
-        const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-        yield* Effect.gen(function* () {
-          const imports = yield* ThreadImportService.ThreadImportService;
-          const request = {
-            source,
-            projectId: ProjectId.make("project:box"),
-            title: "Flaky login test",
-            modelSelection,
-            runtimeMode: "full-access" as const,
-            interactionMode: "default" as const,
-            linkOrigin: { sessionId: "session-laptop", label: "T3 Code · Laptop" },
-            messages: history,
-            continuationPrompt: continuation,
-          };
-          const first = yield* imports.importThread(request);
-          assert.isTrue(first.created);
-          const projection = yield* waitForIdle(first.threadId);
-
-          // The history is there, before the first run, and marked as imported.
-          assert.equal(projection.thread.historyOrigin, "v1_import");
-          assert.deepEqual(projection.thread.linkOrigin, request.linkOrigin);
-          const runless = projection.messages.filter((message) => message.runId === null);
-          assert.deepEqual(
-            runless.map((message) => [message.role, message.text]),
-            history.map((message) => [message.role, message.text]),
-          );
-          // The first run got the history as context, then the continuation.
-          assert.equal(projection.contextHandoffs.length, 1);
-          const turns = yield* Ref.get(captured);
-          assert.equal(turns.length, 1);
-          assert.include(turns[0]!.text, "Context handoff (manual_context):");
-          assert.include(turns[0]!.text, "EARLIER_FINDING");
-          // The continuation arrives through T3 Code's tools, so it carries the sender note.
-          assert.match(turns[0]!.text, /User message:\n(\[T3 Code: [^\]]*\]\n\n)?/);
-          assert.include(turns[0]!.text, continuation);
-
-          // Retrying the same import creates nothing and runs nothing new.
-          const retried = yield* imports.importThread(request);
-          assert.deepEqual(retried, { ...first, created: false });
-          const after = yield* Orchestrator.OrchestratorV2.pipe(
-            Effect.flatMap((orchestrator) => orchestrator.getThreadProjection(first.threadId)),
-          );
-          assert.equal(after.messages.length, projection.messages.length);
-          assert.equal(after.runs.length, 1);
-          assert.equal((yield* Ref.get(captured)).length, 1);
-
-          // A different handoff of the same source thread is a new thread.
-          const again = yield* imports.importThread({
-            ...request,
-            source: { ...source, handoffId: "handoff-2" },
-            continuationPrompt: undefined,
+const layerFor = (dispatched: Ref.Ref<ReadonlyArray<CommandId>>, rejectContinuation = false) =>
+  ThreadImportService.layer.pipe(
+    Layer.provide(
+      Layer.unwrap(
+        Effect.gen(function* () {
+          const projections = yield* ProjectionStore.ProjectionStoreV2;
+          return Layer.mock(ThreadManagement.ThreadManagementService)({
+            getThreadShell: (threadId) => projections.getThreadShell(threadId).pipe(Effect.orDie),
+            dispatch: (command) =>
+              Ref.update(dispatched, (seen) => [...seen, command.commandId]).pipe(
+                Effect.andThen(
+                  rejectContinuation
+                    ? Effect.fail(
+                        new OrchestratorDispatchError({
+                          commandId: command.commandId,
+                          commandType: command.type,
+                          cause: "The model is unavailable.",
+                        }),
+                      )
+                    : Effect.succeed({} as never),
+                ),
+              ),
+            getThreadRecords: (threadId) =>
+              Effect.succeed({
+                runs: [
+                  { id: RunId.make("run:continued"), userMessageId: threadMoveMessageId(threadId) },
+                  { id: RunId.make("run:later"), userMessageId: "message:later" },
+                ],
+              } as never),
           });
-          assert.notEqual(again.threadId, first.threadId);
-          assert.isNull(again.runId);
-        }).pipe(Effect.provide(layerFor(workspace, captured)));
-      }),
+        }),
+      ),
     ),
+    Layer.provide(EventSink.layer),
+    Layer.provideMerge(stores),
+    Layer.provide(NodeCrypto.layer),
+  );
+
+it.effect("an import writes the conversation as imported history, once", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+
+      const first = yield* imports.importThread(request);
+      assert.isTrue(first.created);
+      assert.equal(first.runId, RunId.make("run:continued"));
+      const projection = yield* projections.getThreadProjection(first.threadId);
+      assert.equal(projection.thread.historyOrigin, "v1_import");
+      assert.deepEqual(projection.thread.linkOrigin, request.linkOrigin);
+      assert.deepEqual(
+        projection.messages.map((message) => [message.role, message.text, message.runId]),
+        history.map((message) => [message.role, message.text, null]),
+      );
+
+      // A retry returns the same thread, writes nothing, and replays the same command.
+      const retried = yield* imports.importThread(request);
+      assert.deepEqual(retried, { ...first, created: false });
+      const after = yield* projections.getThreadProjection(first.threadId);
+      assert.equal(after.messages.length, history.length);
+      const commands = yield* Ref.get(dispatched);
+      assert.equal(commands.length, 2);
+      assert.equal(commands[0], commands[1]);
+
+      // Landing in another project is refused, not silently moved.
+      const moved = yield* imports
+        .importThread({ ...request, projectId: ProjectId.make("project:other") })
+        .pipe(Effect.flip);
+      assert.equal(moved._tag, "ThreadImportProjectMismatchError");
+
+      // Another link cannot continue a thread it did not move here.
+      const foreign = yield* imports
+        .importThread({
+          ...request,
+          linkOrigin: { sessionId: "session-other", label: "T3 Code · Other" },
+        })
+        .pipe(Effect.flip);
+      assert.equal(foreign._tag, "ThreadImportOtherLinkError");
+
+      // Another handoff of the same source thread is a new thread; without a prompt, no run.
+      const again = yield* imports.importThread({
+        ...request,
+        source: { ...source, handoffId: "handoff-2" },
+        continuationPrompt: undefined,
+      });
+      assert.notEqual(again.threadId, first.threadId);
+      assert.isNull(again.runId);
+      assert.equal((yield* Ref.get(dispatched)).length, 2);
+    }).pipe(Effect.provide(layerFor(dispatched)));
+  }),
+);
+
+it.effect("a continuation failure still confirms the imported thread", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const first = yield* imports.importThread(request);
+      assert.isTrue(first.created);
+      assert.isNull(first.runId);
+      const retried = yield* imports.importThread(request);
+      assert.deepEqual(retried, { ...first, created: false });
+    }).pipe(Effect.provide(layerFor(dispatched, true)));
+  }),
 );
 
 it.live("a resent import while the first still runs reuses its thread and workspace", () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const workspace = yield* checkpointWorkspace("thread-import-race");
-      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
       yield* Effect.gen(function* () {
         const imports = yield* ThreadImportService.ThreadImportService;
         const applied = yield* Ref.make(0);
@@ -183,24 +185,15 @@ it.live("a resent import while the first still runs reuses its thread and worksp
             yield* Ref.update(applied, (count) => count + 1);
             yield* gate;
             return {
-              worktreePath: workspace,
+              worktreePath: "/workspace/moved",
               branch: null,
               undo: Ref.update(undone, (count) => count + 1),
             };
           });
-        const request = {
-          source: { ...source, handoffId: "handoff-race" },
-          projectId: ProjectId.make("project:box"),
-          title: "Flaky login test",
-          modelSelection,
-          runtimeMode: "full-access" as const,
-          interactionMode: "default" as const,
-          linkOrigin: undefined,
-          messages: history,
-        };
+        const resend = { ...request, source: { ...source, handoffId: "handoff-race" } };
         const first = yield* imports
           .importThread({
-            ...request,
+            ...resend,
             workspace: checkout(
               Deferred.succeed(started, undefined).pipe(Effect.andThen(Deferred.await(slow))),
             ),
@@ -210,7 +203,7 @@ it.live("a resent import while the first still runs reuses its thread and worksp
         const resentApplying = yield* Deferred.make<void>();
         const resent = yield* imports
           .importThread({
-            ...request,
+            ...resend,
             workspace: checkout(Deferred.succeed(resentApplying, undefined).pipe(Effect.asVoid)),
           })
           .pipe(Effect.forkScoped);
@@ -225,7 +218,7 @@ it.live("a resent import while the first still runs reuses its thread and worksp
         assert.deepEqual(waited, { ...won, created: false });
         assert.equal(yield* Ref.get(applied), 1);
         assert.equal(yield* Ref.get(undone), 0);
-      }).pipe(Effect.provide(layerFor(workspace, captured)));
+      }).pipe(Effect.provide(layerFor(dispatched)));
     }),
   ),
 );

@@ -39,7 +39,9 @@ import { McpServer } from "effect/ai";
 import * as RunSetupStoreModule from "../agents/RunSetupStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as McpSignIn from "../mcpApps/McpSignIn.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
+import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as SourceControlRepositoryService from "../sourceControl/SourceControlRepositoryService.ts";
@@ -83,6 +85,7 @@ import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts
 import * as PreviewAutomationBroker from "./PreviewAutomationBroker.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
 import * as BrowserLogins from "../secrets/BrowserLogins.ts";
+import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 
 /**
  * Only the registry is built, so the tools never run and every service below is an
@@ -157,6 +160,9 @@ const serviceMocks = Layer.mergeAll(
   Layer.mock(OrchestratorV2.OrchestratorV2)({}),
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
+  Layer.mock(McpSignIn.McpSignIn)({}),
+  Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
   McpToolAccessTestkit.liveThreadsLayer,
   ServerSettings.layerTest({}),
   ServerConfig.layerTest(process.cwd(), { prefix: "t3-session-tool-listings-test-" }),
@@ -387,13 +393,17 @@ it.effect("loads editor tools through its own deferred HTTP catalogue", () =>
         Layer.build,
       );
       const client = yield* HttpClient.HttpClient;
-      const connect = (key: SessionEndpointKey, token: string = key, deferred = true) =>
+      const connect = (
+        key: SessionEndpointKey,
+        token: string = key,
+        exposure: "deferred" | "deferred-proxy" | null = "deferred",
+      ) =>
         Effect.gen(function* () {
           const path = SESSION_TOOL_ENDPOINTS[key].path;
           const headers = {
             accept: "application/json, text/event-stream",
             authorization: `Bearer ${token}`,
-            ...(deferred ? { "t3-tool-exposure": "deferred" } : {}),
+            ...(exposure === null ? {} : { "t3-tool-exposure": exposure }),
           };
           const initialize = yield* client.post(path, {
             headers,
@@ -442,9 +452,9 @@ it.effect("loads editor tools through its own deferred HTTP catalogue", () =>
             ),
           };
         });
-      const ordinary = yield* (yield* connect("editor", "editor", false)).listed;
-      const champion = yield* (yield* connect("editor", "champion", false)).listed;
-      const ordinaryReader = yield* (yield* connect("reader", "reader", false)).listed;
+      const ordinary = yield* (yield* connect("editor", "editor", null)).listed;
+      const champion = yield* (yield* connect("editor", "champion", null)).listed;
+      const ordinaryReader = yield* (yield* connect("reader", "reader", null)).listed;
       for (const names of [ordinary, ordinaryReader]) {
         expect(names).toContain("t3_forge_read");
         expect(names).toContain("t3_champions_learning_search");
@@ -456,14 +466,14 @@ it.effect("loads editor tools through its own deferred HTTP catalogue", () =>
         ).toEqual([]);
       }
       for (const key of ["editor", "reader"] as const) {
-        const git = yield* (yield* connect(key, key, false)).listed;
-        const slipJay = yield* (yield* connect(key, key + "-slipjay", false)).listed;
+        const git = yield* (yield* connect(key, key, null)).listed;
+        const slipJay = yield* (yield* connect(key, key + "-slipjay", null)).listed;
         expect(git).toContain("list_thread_pull_requests");
         expect(slipJay.filter(isPullRequestTool)).toEqual([]);
       }
       expect(ordinary).toContain("pull_request_read");
       expect(ordinary).toContain("ci_logs");
-      const claude = yield* (yield* connect("editor", "claude", false)).listed;
+      const claude = yield* (yield* connect("editor", "claude", null)).listed;
       expect(claude).toEqual(
         expect.arrayContaining(["t3_background_wait", "device_list", "device_screenshot"]),
       );
@@ -471,13 +481,7 @@ it.effect("loads editor tools through its own deferred HTTP catalogue", () =>
       expect(champion).toContain("t3_champions_report");
       const editor = yield* connect("editor");
       const reader = yield* connect("reader");
-      const core = [
-        "call_mcp_tool",
-        "delegate_task",
-        "orchestrator_capabilities",
-        "task_status",
-        "tool_search",
-      ];
+      const core = ["delegate_task", "orchestrator_capabilities", "task_status", "tool_search"];
       expect(yield* editor.listed).toEqual(core);
       expect(yield* reader.listed).toEqual(core);
       const result = yield* editor.rpc("tools/call", {
@@ -532,16 +536,19 @@ it.effect("loads editor tools through its own deferred HTTP catalogue", () =>
       expect(yield* reader.listed).not.toContain("t3_project_create");
       const denied = yield* reader.rpc("tools/call", { name: "t3_project_create", arguments: {} });
       expect(denied.error?.message).toContain("not found");
-      const forwardedDenied = yield* reader.rpc("tools/call", {
-        name: "call_mcp_tool",
+      const proxiedReader = yield* connect("reader", "reader", "deferred-proxy");
+      expect(yield* proxiedReader.listed).toEqual([...core, "tool_call"].sort());
+      const forwardedDenied = yield* proxiedReader.rpc("tools/call", {
+        name: "tool_call",
         arguments: { name: "t3_project_create", arguments: {} },
       });
       expect(forwardedDenied.error?.message).toContain("not found");
-      const recursive = yield* editor.rpc("tools/call", {
-        name: "call_mcp_tool",
-        arguments: { name: "call_mcp_tool", arguments: {} },
+      const proxiedEditor = yield* connect("editor", "editor", "deferred-proxy");
+      const recursive = yield* proxiedEditor.rpc("tools/call", {
+        name: "tool_call",
+        arguments: { name: "tool_call", arguments: {} },
       });
-      expect(recursive.error?.message).toContain("recursive");
+      expect(recursive.error?.message).toContain("Cannot invoke 'tool_call'");
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
@@ -632,7 +639,6 @@ it.effect("refuses a hidden tool to a script that knows its name", () =>
           );
       const listed = yield* rpc("tools/list", {});
       expect(listed.result!.tools!.map((tool) => tool.name).sort()).toEqual([
-        "call_mcp_tool",
         "delegate_task",
         "orchestrator_capabilities",
         "task_status",
@@ -657,7 +663,7 @@ it.effect("refuses a hidden tool to a script that knows its name", () =>
       const called = yield* rpc("tools/call", { name: "link_pull_requests", arguments: {} });
       expect(called.error!.message).toContain("not found");
       const scripted = yield* rpc("tools/call", {
-        name: "call_mcp_tool",
+        name: "tool_call",
         arguments: { name: "link_pull_requests", arguments: {} },
       });
       expect(scripted.error!.message).toContain("not found");

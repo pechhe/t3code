@@ -221,7 +221,10 @@ const harness = Effect.gen(function* () {
   };
 });
 
-const layer = ProjectionStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const layer = ProjectionStore.layer.pipe(
+  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provide(NodeCrypto.layerDigest),
+);
 
 it.effect(
   "returns every project and peer row without transcript text, rolling descendants under parents",

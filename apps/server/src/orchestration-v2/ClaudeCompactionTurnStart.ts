@@ -38,10 +38,7 @@ const isTextGenerationError = Schema.is(TextGenerationError);
 
 /** What a Claude `/compact` turn start needs from the run being started. */
 export interface CompactionTurnStartInput {
-  readonly projection: Pick<
-    OrchestrationV2ThreadProjection,
-    "thread" | "runs" | "providerTurns" | "subagents"
-  >;
+  readonly projection: Pick<OrchestrationV2ThreadProjection, "thread" | "runs" | "providerTurns">;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly run: OrchestrationV2Run;
   readonly message: { readonly text: string; readonly attachments: ReadonlyArray<unknown> };
@@ -157,12 +154,16 @@ export const make = Effect.gen(function* () {
       const { choreWorkerModels, compactionUsages } = input.planned;
       const summariser = input.planned.plan.modelSelection;
       const modelName = summariser.model;
+      // The turn-start context omits subagents, so read them only on this rare path.
       const busy =
         (providerThread.pendingBackgroundTasks ?? []).length > 0 ||
-        projection.subagents.some(
+        ((yield* projectionStore
+          .getThreadRecords(projection.thread.id, ["subagents"])
+          .pipe(Effect.orElseSucceed(() => undefined)))?.subagents.some(
           (subagent) =>
             subagent.providerThreadId === providerThread.id && subagent.status === "running",
-        );
+        ) ??
+          false);
       const settledAt = yield* DateTime.now;
       if (busy) {
         return {

@@ -193,6 +193,22 @@ import Migration0174 from "./Migrations/174_WorkflowMailSender.ts";
 import Migration0175 from "./Migrations/175_WorkflowPools.ts";
 import Migration0176 from "./Migrations/176_WorkflowRunSubject.ts";
 import Migration0177 from "./Migrations/177_BuildArcReviewNotes.ts";
+import Migration0178 from "./Migrations/178_PeerLinkReachabilityErrors.ts";
+import Migration0179 from "./Migrations/179_AgentFeedbackErrorCode.ts";
+import Migration0180 from "./Migrations/180_WorkflowOpenedRunReceipts.ts";
+import Migration0181 from "./Migrations/181_WorkflowRunTagIndex.ts";
+import Migration0182 from "./Migrations/182_PullRequestThreadIndex.ts";
+import Migration0183 from "./Migrations/183_WorkflowRunReferenceLookup.ts";
+import Migration0184 from "./Migrations/184_ScheduledTaskPendingOutcome.ts";
+import Migration0185 from "./Migrations/185_ScheduledRunPromptIndex.ts";
+import Migration0186 from "./Migrations/186_RunRestartContinuationIndex.ts";
+import Migration0187 from "./Migrations/187_PendingSettleScripts.ts";
+import Migration0188 from "./Migrations/188_CleanMessageSearchIndex.ts";
+import Migration0189 from "./Migrations/189_WorkflowRunResultPreviews.ts";
+import Migration0190 from "./Migrations/190_DropCommandReceiptSequenceIndex.ts";
+import Migration0191 from "./Migrations/191_StripStoredToolOutputImageBytes.ts";
+import Migration0192 from "./Migrations/192_ArcRunIndexJsonValid.ts";
+import Migration0193 from "./Migrations/193_ParkedWaitsIndexJsonValid.ts";
 
 const migrationEntries = [
   [1, "OrchestrationEvents", Migration0001],
@@ -373,6 +389,22 @@ const migrationEntries = [
   [175, "WorkflowPools", Migration0175],
   [176, "WorkflowRunSubject", Migration0176],
   [177, "BuildArcReviewNotes", Migration0177],
+  [178, "PeerLinkReachabilityErrors", Migration0178],
+  [179, "AgentFeedbackErrorCode", Migration0179],
+  [180, "WorkflowOpenedRunReceipts", Migration0180],
+  [181, "WorkflowRunTagIndex", Migration0181],
+  [182, "PullRequestThreadIndex", Migration0182],
+  [183, "WorkflowRunReferenceLookup", Migration0183],
+  [184, "ScheduledTaskPendingOutcome", Migration0184],
+  [185, "ScheduledRunPromptIndex", Migration0185],
+  [186, "RunRestartContinuationIndex", Migration0186],
+  [187, "PendingSettleScripts", Migration0187],
+  [188, "CleanMessageSearchIndex", Migration0188],
+  [189, "WorkflowRunResultPreviews", Migration0189],
+  [190, "DropCommandReceiptSequenceIndex", Migration0190],
+  [191, "StripStoredToolOutputImageBytes", Migration0191],
+  [192, "ArcRunIndexJsonValid", Migration0192],
+  [193, "ParkedWaitsIndexJsonValid", Migration0193],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

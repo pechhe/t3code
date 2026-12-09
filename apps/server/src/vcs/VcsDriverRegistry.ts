@@ -15,7 +15,7 @@ import * as VcsProjectConfig from "./VcsProjectConfig.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 
 const DETECTION_CACHE_CAPACITY = 2_048;
-// Detection costs three git processes per cwd; cached hits still stat disk, so TTL bounds only undetectable changes.
+// Cached hits still stat disk, so the TTL bounds only undetectable changes.
 const DETECTION_CACHE_TTL = Duration.minutes(5);
 
 export interface VcsDriverResolveInput {
@@ -40,20 +40,17 @@ export class VcsDriverRegistry extends Context.Service<
   }
 >()("t3/vcs/VcsDriverRegistry") {}
 
-function detectionCacheKey(input: {
-  readonly cwd: string;
-  readonly requestedKind: VcsDriverKind | "auto";
-}): string {
-  return `${input.requestedKind}\0${input.cwd}`;
+function detectionCacheKey(cwd: string, kind: VcsDriverKind): string {
+  return `${kind}\0${cwd}`;
 }
 
 function parseDetectionCacheKey(key: string): {
   readonly cwd: string;
-  readonly requestedKind: VcsDriverKind | "auto";
+  readonly kind: VcsDriverKind;
 } {
   const separatorIndex = key.indexOf("\0");
   return {
-    requestedKind: key.slice(0, separatorIndex) as VcsDriverKind | "auto",
+    kind: key.slice(0, separatorIndex) as VcsDriverKind,
     cwd: key.slice(separatorIndex + 1),
   };
 }
@@ -108,32 +105,6 @@ export const make = Effect.gen(function* () {
     } satisfies VcsDriverHandle;
   });
 
-  const detectResolvedKind = Effect.fn("VcsDriverRegistry.detectResolvedKind")(function* (input: {
-    readonly cwd: string;
-    readonly requestedKind: VcsDriverKind | "auto";
-  }) {
-    const requestedKind = input.requestedKind;
-
-    if (requestedKind !== "auto" && requestedKind !== "unknown") {
-      const driver = yield* get(requestedKind);
-      return yield* detectWithDriver(requestedKind, driver, input.cwd);
-    }
-
-    // Jujutsu wins wherever it is present, colocated checkouts included. A Git repository
-    // nested inside a Jujutsu workspace is its own repository and stays Git.
-    const jjHandle = yield* detectWithDriver("jj", jj, input.cwd);
-    const gitHandle = yield* detectWithDriver("git", git, input.cwd);
-    if (jjHandle === null) return gitHandle;
-    if (gitHandle === null) return jjHandle;
-    const fromJjRoot = path.relative(
-      path.resolve(jjHandle.repository.rootPath),
-      path.resolve(gitHandle.repository.rootPath),
-    );
-    const gitIsNested =
-      fromJjRoot !== "" && !fromJjRoot.startsWith("..") && !path.isAbsolute(fromJjRoot);
-    return gitIsNested ? gitHandle : jjHandle;
-  });
-
   // Symlinks can put cwd outside root; then inspect cwd alone.
   const foldersBelowRoot = (cwd: string, rootPath: string) => {
     const relative = path.relative(path.resolve(rootPath), path.resolve(cwd));
@@ -165,10 +136,11 @@ export const make = Effect.gen(function* () {
   >(
     (key) =>
       Effect.gen(function* () {
-        const input = parseDetectionCacheKey(key);
-        const handle = yield* detectResolvedKind(input);
+        const { cwd, kind } = parseDetectionCacheKey(key);
+        const driver = yield* get(kind);
+        const handle = yield* detectWithDriver(kind, driver, cwd);
         if (handle === null) return null;
-        const disk = yield* readDiskState(input.cwd, handle.repository);
+        const disk = yield* readDiskState(cwd, handle.repository);
         return { handle, gitEntries: disk?.gitEntries ?? [] };
       }),
     {
@@ -180,24 +152,52 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const detectKind = Effect.fn("VcsDriverRegistry.detectKind")(function* (
+    cwd: string,
+    kind: VcsDriverKind,
+  ) {
+    const key = detectionCacheKey(cwd, kind);
+    const cached = yield* Cache.get(detectionCache, key);
+    if (cached === null) return null;
+    const disk = yield* readDiskState(cwd, cached.handle.repository);
+    if (
+      disk?.repositoryOnDisk &&
+      disk.gitEntries.length === cached.gitEntries.length &&
+      disk.gitEntries.every((exists, index) => exists === cached.gitEntries[index])
+    ) {
+      return cached.handle;
+    }
+    yield* Cache.invalidate(detectionCache, key);
+    return (yield* Cache.get(detectionCache, key))?.handle ?? null;
+  });
+
   const detect: VcsDriverRegistry["Service"]["detect"] = Effect.fn("VcsDriverRegistry.detect")(
     function* (input) {
       const requestedKind = yield* projectConfig.resolveKind(input);
-      const key = detectionCacheKey({ cwd: input.cwd, requestedKind });
-      const cached = yield* Cache.get(detectionCache, key);
-      if (cached === null) return null;
-      const disk = yield* readDiskState(input.cwd, cached.handle.repository);
-      if (
-        disk?.repositoryOnDisk &&
-        disk.gitEntries.length === cached.gitEntries.length &&
-        disk.gitEntries.every((exists, index) => exists === cached.gitEntries[index])
-      ) {
-        return cached.handle;
+      if (requestedKind !== "auto" && requestedKind !== "unknown") {
+        return yield* detectKind(input.cwd, requestedKind);
       }
-      yield* Cache.invalidate(detectionCache, key);
-      return (yield* Cache.get(detectionCache, key))?.handle ?? null;
+      // Jujutsu wins wherever it is present, colocated checkouts included. A Git repository
+      // nested inside a Jujutsu workspace is its own repository and stays Git.
+      const jjHandle = yield* detectKind(input.cwd, "jj");
+      const gitHandle = yield* detectKind(input.cwd, "git");
+      if (jjHandle === null) return gitHandle;
+      if (gitHandle === null) return jjHandle;
+      const fromJjRoot = path.relative(
+        path.resolve(jjHandle.repository.rootPath),
+        path.resolve(gitHandle.repository.rootPath),
+      );
+      const gitIsNested =
+        fromJjRoot !== "" && !fromJjRoot.startsWith("..") && !path.isAbsolute(fromJjRoot);
+      return gitIsNested ? gitHandle : jjHandle;
     },
   );
+
+  // Like an unreadable one, a work tree Git redirects elsewhere reads as none; resolve says why.
+  const detectOrNone: VcsDriverRegistry["Service"]["detect"] = (input) =>
+    detect(input).pipe(
+      Effect.catchTags({ VcsRepositoryDetectionError: () => Effect.succeed(null) }),
+    );
 
   const resolve: VcsDriverRegistry["Service"]["resolve"] = Effect.fn("VcsDriverRegistry.resolve")(
     function* (input) {
@@ -220,7 +220,7 @@ export const make = Effect.gen(function* () {
 
   return VcsDriverRegistry.of({
     get,
-    detect,
+    detect: detectOrNone,
     resolve,
   });
 });

@@ -111,17 +111,17 @@ function RelayedApproval(props: {
   return (
     <View className="gap-0.5">
       <Text className="text-sm text-foreground-muted">
-        <Text className="text-sm font-t3-medium text-foreground">{gt("Approved by you")}</Text>{" "}
-        {gt("through")}
+        <Text className="text-sm font-t3-medium text-foreground">{gt`Approved by you`}</Text>{" "}
+        {gt`through`}
       </Text>
       <ThreadLinkButton
-        label={approval.threadTitle.trim() || gt("an agent thread")}
+        label={approval.threadTitle.trim() || gt`an agent thread`}
         environmentId={approval.sourceEnvironment?.id ?? props.environmentId}
         threadId={approval.threadId}
       />
       <Text className="text-sm text-foreground-muted">
         {approval.sourceEnvironment
-          ? gt("On {machine} · ", { machine: approval.sourceEnvironment.label })
+          ? gt`On ${{ machine: approval.sourceEnvironment.label }} · `
           : ""}
         {when ? `${when} · ` : ""}
         <Text className="text-sm italic text-foreground">“{approval.quote}”</Text>
@@ -167,10 +167,10 @@ function EnvironmentChampions(props: { readonly environment: SettingsTarget }) {
       {failure ? (
         <Text className="p-4 text-base text-foreground-muted">{failure}</Text>
       ) : !champions.data ? (
-        <Text className="p-4 text-base text-foreground-muted">{gt("Loading champions…")}</Text>
+        <Text className="p-4 text-base text-foreground-muted">{gt`Loading champions…`}</Text>
       ) : champions.data.champions.length === 0 ? (
         <Text className="p-4 text-base text-foreground-muted">
-          {gt("No champions yet. Set one up from the web or desktop app.")}
+          {gt`No champions yet. Set one up from the web or desktop app.`}
         </Text>
       ) : (
         <>
@@ -179,7 +179,7 @@ function EnvironmentChampions(props: { readonly environment: SettingsTarget }) {
               <Pressable
                 key={champion.id}
                 accessibilityRole="button"
-                accessibilityLabel={gt("Open {name}", { name: champion.name })}
+                accessibilityLabel={gt`Open ${{ name: champion.name }}`}
                 onPress={() =>
                   navigation.navigate("SettingsChampionDetail", { environmentId, id: champion.id })
                 }
@@ -202,9 +202,7 @@ function EnvironmentChampions(props: { readonly environment: SettingsTarget }) {
             <View className="border-t border-border-subtle px-4 py-2">
               <Button
                 label={
-                  showRetired
-                    ? gt("Hide retired")
-                    : gt("Show retired ({count})", { count: retiredCount })
+                  showRetired ? gt`Hide retired` : gt`Show retired (${{ count: retiredCount }})`
                 }
                 tone="text"
                 size="compact"
@@ -229,7 +227,7 @@ export function SettingsChampionsRouteScreen() {
   const environmentMenu = useSettingsEnvironmentMenu();
   const gt = useGT();
   return (
-    <SettingsScreen title={gt("Champions")} menus={[environmentMenu]}>
+    <SettingsScreen title={gt`Champions`} menus={[environmentMenu]}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -243,7 +241,7 @@ export function SettingsChampionsRouteScreen() {
           ))
         ) : (
           <Text className="text-base text-foreground-muted">
-            {gt("Connect a machine to see its champions.")}
+            {gt`Connect a machine to see its champions.`}
           </Text>
         )}
       </ScrollView>
@@ -285,10 +283,10 @@ function LearningNote(props: {
     return (
       <Text className="text-sm text-foreground-muted">
         {query.error
-          ? gt("Its source couldn't load.")
+          ? gt`Its source couldn't load.`
           : query.data === null
-            ? gt("Loading its source…")
-            : gt("Its source isn't available on this machine.")}
+            ? gt`Loading its source…`
+            : gt`Its source isn't available on this machine.`}
       </Text>
     );
   }
@@ -314,7 +312,7 @@ function LearningRow(props: {
   const [open, setOpen] = useState(false);
   const body = (
     <>
-      <Text className="text-base font-t3-medium text-foreground">{gt("Learned")}</Text>
+      <Text className="text-base font-t3-medium text-foreground">{gt`Learned`}</Text>
       <Text className="text-sm text-foreground-muted">
         {new Date(event.at).toLocaleDateString()} · {event.text}
       </Text>
@@ -369,7 +367,7 @@ function FindingActions(props: {
     const reason = text.trim();
     if (!reason) return;
     if (reason.length > REASON_MAX_LENGTH) {
-      Dialog.alert(gt("Keep this to {count} characters.", { count: REASON_MAX_LENGTH }));
+      Dialog.alert(gt`Keep this to ${{ count: REASON_MAX_LENGTH }} characters.`);
       return;
     }
     setBusy(true);
@@ -393,7 +391,7 @@ function FindingActions(props: {
     <View className="flex-row flex-wrap gap-2">
       {pending?.proposal ? (
         <Button
-          label={gt("Approve proposed")}
+          label={gt`Approve proposed`}
           disabled={!canAct || busy}
           onPress={() =>
             send(
@@ -409,13 +407,13 @@ function FindingActions(props: {
       ) : null}
       {pending ? (
         <Button
-          label={pending.proposal ? gt("Answer differently") : gt("Answer", { $context: "verb" })}
+          label={pending.proposal ? gt`Answer differently` : gt({ context: "verb" })`Answer`}
           disabled={!canAct || busy}
           onPress={() =>
             ask(
-              gt("Answer", { $context: "verb" }),
+              gt({ context: "verb" })`Answer`,
               pending.question,
-              gt("Send"),
+              gt`Send`,
               (answer) =>
                 send(
                   "decision",
@@ -432,11 +430,11 @@ function FindingActions(props: {
       ) : null}
       {canDismissChampionFinding(finding) ? (
         <Button
-          label={gt("Dismiss")}
+          label={gt`Dismiss`}
           tone="text"
           disabled={!canAct || busy}
           onPress={() =>
-            ask(gt("Dismiss finding"), gt("Why doesn't this need work?"), gt("Dismiss"), (reason) =>
+            ask(gt`Dismiss finding`, gt`Why doesn't this need work?`, gt`Dismiss`, (reason) =>
               send("finding", { action: "dismiss" }, reason),
             )
           }
@@ -444,15 +442,12 @@ function FindingActions(props: {
       ) : null}
       {canReopenChampionFinding(finding) ? (
         <Button
-          label={gt("Reopen")}
+          label={gt`Reopen`}
           tone="text"
           disabled={!canAct || busy}
           onPress={() =>
-            ask(
-              gt("Reopen finding"),
-              gt("Why does this need another look?"),
-              gt("Reopen"),
-              (reason) => send("finding", { action: "reopen" }, reason),
+            ask(gt`Reopen finding`, gt`Why does this need another look?`, gt`Reopen`, (reason) =>
+              send("finding", { action: "reopen" }, reason),
             )
           }
         />
@@ -515,7 +510,7 @@ function ChampionControls(props: {
   if (champion.lifecycle === "retired") {
     return (
       <Button
-        label={gt("Restore")}
+        label={gt`Restore`}
         tone="secondary"
         disabled={!canSetLifecycle || busy}
         onPress={() => void act("lifecycle", [lifecycleStep("paused")])}
@@ -527,7 +522,7 @@ function ChampionControls(props: {
     <View className="flex-row flex-wrap gap-2">
       {setupRunning ? (
         <Button
-          label={gt("Cancel setup")}
+          label={gt`Cancel setup`}
           tone="secondary"
           disabled={!canCancelSetup || busy}
           onPress={() =>
@@ -536,7 +531,7 @@ function ChampionControls(props: {
         />
       ) : (
         <Button
-          label={props.hasMetrics ? gt("Ask AI to review metrics") : gt("Ask AI to set up metrics")}
+          label={props.hasMetrics ? gt`Ask AI to review metrics` : gt`Ask AI to set up metrics`}
           tone="secondary"
           disabled={!canSetup || busy}
           onPress={() => void act("setup", [() => setup({ environmentId, input: { id } })])}
@@ -544,10 +539,8 @@ function ChampionControls(props: {
       )}
       {props.hasMetrics ? (
         <Button
-          label={gt("Fix with a lead")}
-          accessibilityHint={gt(
-            "Starts a Spec lead thread that plans and builds a fix for these metrics.",
-          )}
+          label={gt`Fix with a lead`}
+          accessibilityHint={gt`Starts a Spec lead thread that plans and builds a fix for these metrics.`}
           tone="secondary"
           disabled={!canStartLead || busy}
           onPress={() =>
@@ -570,7 +563,7 @@ function ChampionControls(props: {
       ) : null}
       {props.hasMetrics ? (
         <Button
-          label={champion.lifecycle === "active" ? gt("Pause") : gt("Resume")}
+          label={champion.lifecycle === "active" ? gt`Pause` : gt`Resume`}
           tone="secondary"
           disabled={!canSetLifecycle || busy}
           onPress={() =>
@@ -582,9 +575,9 @@ function ChampionControls(props: {
       ) : null}
       {props.hasMetrics ? (
         <Button
-          label={champion.outstandingCheckId !== null ? gt("Checking…") : gt("Check now")}
+          label={champion.outstandingCheckId !== null ? gt`Checking…` : gt`Check now`}
           {...(champion.lifecycle === "paused"
-            ? { accessibilityHint: gt("Paused, so this only measures and reports.") }
+            ? { accessibilityHint: gt`Paused, so this only measures and reports.` }
             : {})}
           tone="secondary"
           disabled={!canRunCheck || busy}
@@ -592,14 +585,14 @@ function ChampionControls(props: {
         />
       ) : null}
       <Button
-        label={gt("Retire")}
+        label={gt`Retire`}
         tone="text"
         disabled={!canSetLifecycle || busy}
         onPress={() =>
           Dialog.confirm({
-            title: gt("Retire {name}?", { name: champion.name }),
-            message: gt("Checks stop. Its metrics and history stay, and you can restore it later."),
-            confirmText: gt("Retire"),
+            title: gt`Retire ${{ name: champion.name }}?`,
+            message: gt`Checks stop. Its metrics and history stay, and you can restore it later.`,
+            confirmText: gt`Retire`,
             destructive: true,
             onConfirm: () => void act("lifecycle", [lifecycleStep("retired")]),
           })
@@ -627,7 +620,7 @@ function FindingRow(props: {
       <Text className="text-base font-t3-medium text-foreground">{finding.title}</Text>
       <Text className="text-sm text-foreground-muted">
         {pendingChampionDecision(finding)
-          ? gt("Needs you")
+          ? gt`Needs you`
           : CHAMPION_FINDING_STATUS_LABELS[finding.status]}
         {finding.evidence && !pendingChampionDecision(finding)?.proposal
           ? ` · ${finding.evidence}`
@@ -636,10 +629,7 @@ function FindingRow(props: {
       {finding.decision ? (
         <Text className="text-sm text-foreground">
           {finding.decision.status === "resolved"
-            ? gt("{question} Answered: {answer}", {
-                question: finding.decision.question,
-                answer: finding.decision.answer ?? "",
-              })
+            ? gt`${{ question: finding.decision.question }} Answered: ${{ answer: finding.decision.answer ?? "" }}`
             : finding.decision.question}
         </Text>
       ) : null}
@@ -649,21 +639,19 @@ function FindingRow(props: {
       {finding.decision?.status === "requested" && finding.decision.proposal ? (
         <View className="gap-0.5">
           <Text className="text-sm font-t3-medium text-foreground">
-            {gt("Proposed: {action}", { action: finding.decision.proposal.action })}
+            {gt`Proposed: ${{ action: finding.decision.proposal.action }}`}
           </Text>
           <Text className="text-sm text-foreground">
-            {gt("Why: {why}", { why: finding.decision.proposal.why })}
+            {gt`Why: ${{ why: finding.decision.proposal.why }}`}
           </Text>
           <Button
-            label={detailsOpen ? gt("Hide details") : gt("Details")}
+            label={detailsOpen ? gt`Hide details` : gt`Details`}
             tone="text"
             onPress={() => setDetailsOpen((open) => !open)}
           />
           {detailsOpen && finding.decision.proposal.otherOptions ? (
             <Text className="text-sm text-foreground-muted">
-              {gt("Other options: {options}", {
-                options: finding.decision.proposal.otherOptions,
-              })}
+              {gt`Other options: ${{ options: finding.decision.proposal.otherOptions }}`}
             </Text>
           ) : null}
           {detailsOpen && finding.evidence ? (
@@ -678,7 +666,7 @@ function FindingRow(props: {
       />
       {finding.escalationThreadId != null ? (
         <ThreadLinkButton
-          label={gt("Open case")}
+          label={gt`Open case`}
           environmentId={props.environmentId}
           threadId={finding.escalationThreadId}
         />
@@ -714,7 +702,7 @@ function ChampionDetailContent(props: {
   const [tab, setTab] = useState<"dashboard" | "learnings">("dashboard");
   const learningCount = useChampionLearningCount(environmentId, id);
   return (
-    <SettingsScreen title={data?.champion.name ?? gt("Champion")}>
+    <SettingsScreen title={data?.champion.name ?? gt`Champion`}>
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
@@ -723,7 +711,7 @@ function ChampionDetailContent(props: {
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
         {data === null ? (
-          <Text className="text-base text-foreground-muted">{failure ?? gt("Loading…")}</Text>
+          <Text className="text-base text-foreground-muted">{failure ?? gt`Loading…`}</Text>
         ) : (
           <>
             <View className="gap-2">
@@ -731,7 +719,7 @@ function ChampionDetailContent(props: {
                 {CHAMPION_STATUS_LABELS[championStatus(data.champion, nowMs)]}
               </Text>
               <Text className="text-base text-foreground">
-                {gt("Goal: {goal}", { goal: data.champion.purpose })}
+                {gt`Goal: ${{ goal: data.champion.purpose }}`}
               </Text>
               {data.champion.attention.map((line) => (
                 <Text key={line} className="text-sm text-foreground-muted">
@@ -746,14 +734,14 @@ function ChampionDetailContent(props: {
               <View className="flex-row flex-wrap gap-2">
                 {data.champion.lastCheckAt !== null || data.champion.outstandingCheckId !== null ? (
                   <ThreadLinkButton
-                    label={gt("Open owner thread")}
+                    label={gt`Open owner thread`}
                     environmentId={environmentId}
                     threadId={data.champion.ownerThreadId}
                   />
                 ) : null}
                 {data.champion.setupThreadId !== null ? (
                   <ThreadLinkButton
-                    label={gt("Open setup thread")}
+                    label={gt`Open setup thread`}
                     environmentId={environmentId}
                     threadId={data.champion.setupThreadId}
                   />
@@ -763,13 +751,13 @@ function ChampionDetailContent(props: {
             <SegmentedControl
               role="tab"
               options={[
-                { value: "dashboard", label: gt("Dashboard") },
+                { value: "dashboard", label: gt`Dashboard` },
                 {
                   value: "learnings",
                   label:
                     learningCount === undefined
-                      ? gt("Learnings")
-                      : gt("Learnings · {count}", { count: learningCount }),
+                      ? gt`Learnings`
+                      : gt`Learnings · ${{ count: learningCount }}`,
                 },
               ]}
               selected={tab}
@@ -779,11 +767,9 @@ function ChampionDetailContent(props: {
               <ChampionLearningsSection environmentId={environmentId} championId={id} />
             ) : null}
             {tab === "dashboard" ? (
-              <SettingsSection title={gt("Metrics")}>
+              <SettingsSection title={gt`Metrics`}>
                 {data.metrics.length === 0 ? (
-                  <Text className="p-4 text-base text-foreground-muted">
-                    {gt("No metrics yet.")}
-                  </Text>
+                  <Text className="p-4 text-base text-foreground-muted">{gt`No metrics yet.`}</Text>
                 ) : (
                   data.metrics.map((metric, index) => (
                     <View
@@ -824,7 +810,7 @@ function ChampionDetailContent(props: {
             ) : null}
             {tab === "dashboard" &&
             (data.findings.length > 0 || notes.length > 0 || relayedAcceptances.length > 0) ? (
-              <SettingsSection title={gt("Activity", { $context: "a Champion's activity feed" })}>
+              <SettingsSection title={gt({ context: "a Champion's activity feed" })`Activity`}>
                 {data.findings.map((finding, index) => (
                   <FindingRow
                     key={finding.id}
@@ -853,7 +839,7 @@ function ChampionDetailContent(props: {
                     }
                   >
                     <Text className="text-base font-t3-medium text-foreground">
-                      {gt("Metrics accepted")}
+                      {gt`Metrics accepted`}
                     </Text>
                     <Text className="text-sm text-foreground-muted">{event.text}</Text>
                     <RelayedApproval environmentId={environmentId} approval={event.approval} />
@@ -862,9 +848,7 @@ function ChampionDetailContent(props: {
               </SettingsSection>
             ) : null}
             <Text className="text-sm text-foreground-muted">
-              {gt(
-                "Create and edit champions, change their models, edit metrics, see which model each run used and read older activity from the web or desktop app.",
-              )}
+              {gt`Create and edit champions, change their models, edit metrics, see which model each run used and read older activity from the web or desktop app.`}
             </Text>
           </>
         )}

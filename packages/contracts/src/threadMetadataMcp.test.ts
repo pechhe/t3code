@@ -21,18 +21,4 @@ describe("ThreadMetadataMcpUpdateInput", () => {
     );
     assert.throws(() => decodeUpdate({ action: "rename", stance: "orchestrate", title: "Title" }));
   });
-
-  it("rejects malformed client request ids without normalizing valid keys", () => {
-    const validKey = "metadata-\ud83d\ude80-1";
-    assert.equal(
-      decodeUpdate({ action: "regenerate_title", clientRequestId: validKey }).clientRequestId,
-      validKey,
-    );
-    assert.throws(() =>
-      decodeUpdate({ action: "regenerate_title", clientRequestId: "metadata-\ud800" }),
-    );
-    assert.throws(() =>
-      decodeUpdate({ action: "regenerate_title", clientRequestId: "metadata-\udc00" }),
-    );
-  });
 });

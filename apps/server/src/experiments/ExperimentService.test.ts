@@ -60,7 +60,10 @@ const storeAsUnscopedLegacy = (experimentId: string) =>
     yield* sql`UPDATE experiments SET definition_json = ${JSON.stringify(stored)} WHERE id = ${experimentId}`;
   });
 const layerExperiments = Experiments.layer.pipe(Layer.provide(NodeCrypto.layer));
-const dependencies = ProjectionStore.layer.pipe(Layer.provideMerge(Sqlite.layerMemory));
+const dependencies = ProjectionStore.layer.pipe(
+  Layer.provideMerge(Sqlite.layerMemory),
+  Layer.provide(NodeCrypto.layerDigest),
+);
 const layer = layerExperiments.pipe(Layer.provideMerge(dependencies));
 const modelSelection: ModelSelection = {
   instanceId: ProviderInstanceId.make("codex"),

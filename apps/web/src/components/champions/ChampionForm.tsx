@@ -37,13 +37,13 @@ const DEFAULT_CHARTER: ChampionConfig["charter"] = {
 };
 const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const WEEKDAY_SHORT = [
-  msg("Su", { $context: "Sunday, two letters" }),
-  msg("Mo", { $context: "Monday, two letters" }),
-  msg("Tu", { $context: "Tuesday, two letters" }),
-  msg("We", { $context: "Wednesday, two letters" }),
-  msg("Th", { $context: "Thursday, two letters" }),
-  msg("Fr", { $context: "Friday, two letters" }),
-  msg("Sa", { $context: "Saturday, two letters" }),
+  msg({ context: "Sunday, two letters" })`Su`,
+  msg({ context: "Monday, two letters" })`Mo`,
+  msg({ context: "Tuesday, two letters" })`Tu`,
+  msg({ context: "Wednesday, two letters" })`We`,
+  msg({ context: "Thursday, two letters" })`Th`,
+  msg({ context: "Friday, two letters" })`Fr`,
+  msg({ context: "Saturday, two letters" })`Sa`,
 ] as const;
 const CADENCE_LABELS = {
   interval: msg("Every few minutes"),
@@ -67,7 +67,7 @@ function CadenceField(props: {
       </Label>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Select value={draft.kind} onValueChange={(kind) => kind && props.onChange({ kind })}>
-          <SelectTrigger size="sm" className="w-auto" aria-label={gt("How often it checks")}>
+          <SelectTrigger size="sm" className="w-auto" aria-label={gt`How often it checks`}>
             <SelectValue>{m(CADENCE_LABELS[draft.kind as CadenceKind])}</SelectValue>
           </SelectTrigger>
           <SelectPopup>
@@ -88,7 +88,7 @@ function CadenceField(props: {
               nativeInput
               min={1}
               className="w-20"
-              aria-label={gt("Minutes between checks")}
+              aria-label={gt`Minutes between checks`}
               value={draft.intervalMinutes}
               onChange={(event) => props.onChange({ intervalMinutes: event.target.value })}
             />
@@ -105,7 +105,7 @@ function CadenceField(props: {
               type="time"
               nativeInput
               className="w-32"
-              aria-label={gt("Time of day")}
+              aria-label={gt`Time of day`}
               value={draft.timeOfDay}
               onChange={(event) => props.onChange({ timeOfDay: event.target.value })}
             />
@@ -151,7 +151,7 @@ function useProjectOptions(): ReadonlyArray<ProjectOption> {
   const machines = new Set(projects.map((project) => project.environmentId));
   const machineLabel = (environmentId: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
-    gt("Machine");
+    gt`Machine`;
   return projects
     .filter((project) => !project.isScratch)
     .map((project) => ({
@@ -268,19 +268,19 @@ function ChampionFormFields(props: {
   const projectId = champion?.projectId ?? props.project?.projectId ?? null;
   const configOf = (): ChampionConfig | null => {
     if (!purpose.trim() || projectId === null) {
-      setProblem(gt("Say what should stay true and choose a project."));
+      setProblem(gt`Say what should stay true and choose a project.`);
       return null;
     }
     const finalName = name.trim() || deriveChampionName(purpose);
     const timed = timedScheduleOf(schedule);
     if (timed === null) {
       setAdvancedOpen(true);
-      setProblem(gt("Check the cadence. Run every whole number of minutes, at least one."));
+      setProblem(gt`Check the cadence. Run every whole number of minutes, at least one.`);
       return null;
     }
     if (timed.type === "once") {
       setAdvancedOpen(true);
-      setProblem(gt("A champion checks on a cadence, so pick an interval or a time of day."));
+      setProblem(gt`A champion checks on a cadence, so pick an interval or a time of day.`);
       return null;
     }
     setProblem(null);
@@ -366,9 +366,7 @@ function ChampionFormFields(props: {
         </Label>
         <Textarea
           id="champion-purpose"
-          placeholder={gt(
-            "What good looks like, in a sentence or two. For example: YardSmith feels instant, with every common screen usable in under 300 ms on Production.",
-          )}
+          placeholder={gt`What good looks like, in a sentence or two. For example: YardSmith feels instant, with every common screen usable in under 300 ms on Production.`}
           value={purpose}
           onChange={(event) => setPurpose(event.target.value)}
         />
@@ -382,7 +380,7 @@ function ChampionFormFields(props: {
             {props.options.find(
               (option) =>
                 option.environmentId === environmentId && option.projectId === champion.projectId,
-            )?.label ?? gt("This champion's project isn't loaded here.")}{" "}
+            )?.label ?? gt`This champion's project isn't loaded here.`}{" "}
             <T>A champion stays with the project it was made for.</T>
           </p>
         ) : (
@@ -390,8 +388,8 @@ function ChampionFormFields(props: {
             value={props.projectKey}
             onValueChange={(value) => value && props.onProjectChange(value)}
           >
-            <SelectTrigger aria-label={gt("Project")}>
-              <SelectValue>{props.project?.label ?? gt("Choose a project")}</SelectValue>
+            <SelectTrigger aria-label={gt`Project`}>
+              <SelectValue>{props.project?.label ?? gt`Choose a project`}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {props.options.map((option) => (
@@ -411,7 +409,7 @@ function ChampionFormFields(props: {
               disabled={disabled || !canSave || !canSetup}
               onClick={() => void submitNew("propose")}
             >
-              {busy === "propose" ? gt("Starting…") : gt("Set up metrics with AI")}
+              {busy === "propose" ? gt`Starting…` : gt`Set up metrics with AI`}
             </Button>
             <Button
               variant="ghost"
@@ -450,7 +448,7 @@ function ChampionFormFields(props: {
                 </Label>
                 <Input
                   id="champion-name"
-                  placeholder={deriveChampionName(purpose) || gt("Name this champion")}
+                  placeholder={deriveChampionName(purpose) || gt`Name this champion`}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                 />
@@ -466,9 +464,7 @@ function ChampionFormFields(props: {
               </Label>
               <Textarea
                 id="champion-charter"
-                placeholder={gt(
-                  "What should it look at closely? It observes and scores; what needs work opens a case in your Inbox.",
-                )}
+                placeholder={gt`What should it look at closely? It observes and scores; what needs work opens a case in your Inbox.`}
                 value={instructions}
                 onChange={(event) => setInstructions(event.target.value)}
               />

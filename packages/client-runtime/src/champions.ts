@@ -10,8 +10,7 @@ import {
   type ChampionLearningRevision,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { mFallback, msg, type M } from "gt-i18n";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { RpcClientError } from "effect/rpc";
@@ -175,7 +174,7 @@ export function championReading(
 /** What to say beside a value the target cannot judge; null when the target judges it. */
 export function championReadingNote(
   reading: ChampionReading,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   if (reading.kind !== "measured") return null;
   if (reading.health === "untargeted") return resolve(msg("No target"));
@@ -201,7 +200,7 @@ export function formatChampionCommand(collect: ReadonlyArray<string>): string {
 
 /** Plain `msg()` text: English as is, translated through the app's resolver where it renders. */
 export const CHAMPION_READING_STATUS_LABELS = {
-  unknown: msg("Unknown", { $context: "a reading's status" }),
+  unknown: msg("Unknown"),
   insufficient: msg("Not enough data"),
   error: msg("Couldn't measure"),
 } as const;
@@ -215,7 +214,7 @@ export function formatChampionValue(value: number, unit: string): string {
 export function championReadingLabel(
   reading: ChampionReading,
   unit: string,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   switch (reading.kind) {
     case "measured":
@@ -319,7 +318,7 @@ const INVALID_MESSAGES: Partial<Record<ChampionAction, string>> = {
 export function championFailureMessage(
   failure: unknown,
   action: ChampionAction,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   if (isChampionError(failure)) {
     if (failure.detail !== undefined && failure.detail.trim()) return failure.detail;
@@ -355,7 +354,7 @@ export function championFailureMessage(
 
 export function championLoadFailureMessage(
   cause: Cause.Cause<unknown>,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   if (championsUnsupportedByServer(cause)) {
     return resolve(msg("This machine's server needs updating to use Champions."));
@@ -407,7 +406,7 @@ export function learningNoteProse(revision: ChampionLearningRevision): ReadonlyA
 /** Who recorded a learning: the Champion, or the agent and the machine it ran on. */
 export function championLearningAuthor(
   revision: Pick<ChampionLearningRevision, "contribution">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   const from = revision.contribution;
   if (from === undefined) return resolve(msg("The Champion"));
@@ -415,17 +414,17 @@ export function championLearningAuthor(
     from.role === null ? resolve(msg("An agent thread")) : AGENT_ROLE_TITLE_LABEL[from.role];
   return from.environmentLabel === null
     ? who
-    : resolve(msg("{who} on {machine}", { who, machine: from.environmentLabel }));
+    : resolve(msg`${{ who }} on ${{ machine: from.environmentLabel }}`);
 }
 
 /** The expanded detail's "Recorded by" line: the author, and the thread a contribution came from. */
 export function championLearningRecordedBy(
   revision: Pick<ChampionLearningRevision, "contribution">,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string {
   const title = revision.contribution?.threadTitle;
   const author = championLearningAuthor(revision, resolve);
-  return title == null ? author : resolve(msg("{author}, in “{title}”", { author, title }));
+  return title == null ? author : resolve(msg`${{ author }}, in “${{ title }}”`);
 }
 
 /** The line a learning leads with: its plain sentence, or its conclusion until it has one. */
@@ -436,10 +435,10 @@ export function championLearningHeadline(entry: ChampionLearningEntry): string {
 /** Where a contributed learning stands with its Champion; null for the Champion's own. */
 export function championLearningReview(
   entry: ChampionLearningEntry,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): string | null {
   if (entry.revision.contribution === undefined) return null;
   return entry.confirmation === null
     ? resolve(msg("Counts now; the Champion confirms or replaces it on its next check."))
-    : resolve(msg("Confirmed by the Champion: {note}", { note: entry.confirmation.note }));
+    : resolve(msg`Confirmed by the Champion: ${{ note: entry.confirmation.note }}`);
 }

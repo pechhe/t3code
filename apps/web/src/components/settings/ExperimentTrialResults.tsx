@@ -215,18 +215,18 @@ function LoadedTrial({
       >
         <TrialRow className="gap-2.5">
           {results.error ? (
-            <Alert variant="error" size="sm">
+            <Alert variant="error" size="compact">
               <AlertDescription>{results.error}</AlertDescription>
             </Alert>
           ) : null}
           {data === null && results.isPending ? <TrialNote>Loading results…</TrialNote> : null}
           {data !== null && !data.forgeReadable ? (
-            <Alert variant="warning" size="sm">
+            <Alert variant="warning" size="compact">
               <AlertDescription>{FORGE_UNAVAILABLE_TEXT}</AlertDescription>
             </Alert>
           ) : null}
           {verdict === null ? null : (
-            <Alert variant={verdict.tone} size="sm" role="status">
+            <Alert variant={verdict.tone} size="compact" role="status">
               <AlertDescription>{verdict.text}</AlertDescription>
             </Alert>
           )}
@@ -443,7 +443,7 @@ function DefaultActions({
   return (
     <>
       {adoptedIndex >= 0 ? (
-        <Alert variant="info" size="sm" role="status">
+        <Alert variant="info" size="compact" role="status">
           <AlertDescription>
             <span>
               {VARIANT_LETTERS[adoptedIndex]} is now the default.
@@ -622,7 +622,7 @@ function AssignmentsSection({
             ) : null}
             {report.error ? (
               <div className="px-3 pb-2 sm:px-4">
-                <Alert variant="error" size="sm">
+                <Alert variant="error" size="compact">
                   <AlertDescription>{report.error}</AlertDescription>
                 </Alert>
               </div>

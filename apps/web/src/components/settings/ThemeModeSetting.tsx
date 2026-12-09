@@ -6,7 +6,7 @@ import { STANDARD_ROTATION_THEME, type ThemeMode } from "../../themeRotation";
 import { Button } from "../ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { SettingsRow } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 const THEME_MODE_LABELS: Record<ThemeMode, string> = {
   single: "One theme",
@@ -114,6 +114,7 @@ function RotationPlan() {
 
 /** Chooses how this device picks its theme: one theme, one per project, or a favourite each day. */
 export function ThemeModeSetting() {
+  const searchableSetting = useSearchableSetting();
   const { themeMode, setThemeMode } = useTheme();
   return (
     <div>

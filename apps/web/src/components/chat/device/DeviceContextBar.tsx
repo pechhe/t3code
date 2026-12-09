@@ -14,6 +14,7 @@ import type { ContextWindowSnapshot } from "@t3tools/client-runtime/state/contex
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useMessages } from "gt-react";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
+import { useFormattingLocale } from "../../../i18n/I18nProvider";
 import { getDocumentActivity, subscribeDocumentActivity } from "~/lib/documentActivity";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { Button } from "../../ui/button";
@@ -101,6 +102,7 @@ export function DeviceContextBar(props: {
   onToggleKeepFullHistory: () => void;
   canOperateThread: boolean;
 }) {
+  const formattingLocale = useFormattingLocale();
   const { usage } = props;
   const used = clampPercent(usage?.usedPercentage ?? 0);
   const compactLine = resolveCompactLine({
@@ -146,7 +148,9 @@ export function DeviceContextBar(props: {
       fromShare: next.pull.fromTokens / windowTokens,
       toShare: next.pull.toTokens / windowTokens,
       onProgress: (share) =>
-        setPullReadout(share === null ? null : formatContextWindowTokens(share * windowTokens)),
+        setPullReadout(
+          share === null ? null : formatContextWindowTokens(share * windowTokens, formattingLocale),
+        ),
     });
   }, [
     props.threadKey,
@@ -156,10 +160,11 @@ export function DeviceContextBar(props: {
     compactionCount,
     windowTokens,
     showBlackhole,
+    formattingLocale,
   ]);
   const readout = usage
-    ? `${pullReadout ?? formatContextWindowTokens(usage.usedTokens)} / ${
-        usage.maxTokens != null ? formatContextWindowTokens(usage.maxTokens) : "-"
+    ? `${pullReadout ?? formatContextWindowTokens(usage.usedTokens, formattingLocale)} / ${
+        usage.maxTokens != null ? formatContextWindowTokens(usage.maxTokens, formattingLocale) : "-"
       }`
     : "0 / -";
   const overloaded = used > 90;
@@ -269,7 +274,8 @@ function CompactOnSendFlag(props: {
   disabled: boolean;
   onToggle: () => void;
 }) {
-  const tokens = formatContextWindowTokens(props.tokens);
+  const formattingLocale = useFormattingLocale();
+  const tokens = formatContextWindowTokens(props.tokens, formattingLocale);
   const withModel = props.modelName ? ` with ${props.modelName}` : "";
   return (
     <Tooltip>
@@ -328,6 +334,7 @@ function CompactLine(props: {
   onChange: ((compactAt: number | null) => void) | undefined;
   onOpenProviderSettings: (() => void) | undefined;
 }) {
+  const formattingLocale = useFormattingLocale();
   const { bounds, hasOwnPoint, onChange, onOpenProviderSettings } = props;
   const [drag, setDrag] = useState<LineDrag | null>(null);
   // Controlled so the tooltip stays up through a drag and closes on release.
@@ -420,7 +427,7 @@ function CompactLine(props: {
   const label =
     props.unreported && !dragging
       ? "The provider hasn't reported where it compacts"
-      : `Compact at ${formatContextWindowTokens(shown)}`;
+      : `Compact at ${formatContextWindowTokens(shown, formattingLocale)}`;
   return (
     <Tooltip open={dragging || hoverOpen} onOpenChange={setHoverOpen}>
       <TooltipTrigger
@@ -597,6 +604,7 @@ function BlackholeStatusControl(props: {
   onCompact: (() => void) | undefined;
   compacting: boolean;
 }) {
+  const formattingLocale = useFormattingLocale();
   const [open, setOpen] = useState(false);
   const [pillEl, setPillEl] = useState<HTMLButtonElement | null>(null);
   const usageStats = useThreadUsageStats(props.thread);
@@ -740,7 +748,7 @@ function BlackholeStatusControl(props: {
           <div className="flex items-center justify-between gap-2">
             <span className="text-2xs whitespace-nowrap text-muted-foreground/70">
               {compactionSavings && compactionSavings.compactionCount > 0
-                ? `${formatContextWindowTokens(compactionSavings.freedTokens)} freed so far`
+                ? `${formatContextWindowTokens(compactionSavings.freedTokens, formattingLocale)} freed so far`
                 : null}
             </span>
             <div className="flex items-center gap-1.5">

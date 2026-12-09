@@ -11,7 +11,6 @@ import {
   planSettlementDefaults,
   recordSettlementOutcome,
   resolveActiveSpaceKey,
-  resolveMissingThreadFallback,
   resolveMissingThreadSpace,
   resolveSpaceDraftEnvMode,
   resolveSpaceInboxFilter,
@@ -24,7 +23,7 @@ import {
   spaceMemoryKey,
   spaceNeedsAttention,
   spaceOfProject,
-  spaceSearchProjectIds,
+  spaceSearchProjectRefs,
   spacesNeedingAttention,
   type SidebarSpaceConfigs,
   type SpaceAttentionSignal,
@@ -197,13 +196,14 @@ describe("membership and partition", () => {
     expect(filterSpaceGroups(groups, resolveSpaceMembership(groups, {}), null)).toBe(groups);
   });
 
-  it("searches only the active space's project ids", () => {
+  it("searches only the active space's projects", () => {
     const refs = groups.flatMap((group) => group.memberProjectRefs);
-    expect(spaceSearchProjectIds(refs, null)).toBeNull();
-    expect(spaceSearchProjectIds(refs, resolveSpaceProjectKeys(membership, "homebase"))).toEqual([
-      "home-mac",
-      "home-vps",
-    ]);
+    expect(spaceSearchProjectRefs(refs, null)).toBeNull();
+    expect(
+      spaceSearchProjectRefs(refs, resolveSpaceProjectKeys(membership, "homebase"))?.map(
+        (ref) => ref.projectId,
+      ),
+    ).toEqual(["home-mac", "home-vps"]);
   });
 
   it("keeps the inbox filter for Coding and lists everything in a space", () => {
@@ -608,22 +608,5 @@ describe("a remembered thread confirmed missing", () => {
     expect(
       resolveMissingThreadSpace({ membership, rememberedBy: ["removed"], selectedSpace: null }),
     ).toBeNull();
-  });
-});
-
-describe("resolveMissingThreadFallback", () => {
-  it("opens the space draft on a foreground route even when the machine has no thread left", () => {
-    expect(
-      resolveMissingThreadFallback({ background: false, environmentHasAnyThreads: false }),
-    ).toEqual({ launchesSpaceDraft: true, goesHome: false });
-    expect(
-      resolveMissingThreadFallback({ background: false, environmentHasAnyThreads: true }),
-    ).toEqual({ launchesSpaceDraft: true, goesHome: true });
-  });
-
-  it("never navigates from a route shown in the background", () => {
-    expect(
-      resolveMissingThreadFallback({ background: true, environmentHasAnyThreads: true }),
-    ).toEqual({ launchesSpaceDraft: false, goesHome: false });
   });
 });

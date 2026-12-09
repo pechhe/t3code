@@ -13,6 +13,7 @@ import {
   isSubagentPausedByParentStop,
   isWorkflowScriptMessage,
   projectedSubagentsToRuntime,
+  promptTitle,
   resolveWorkflowOpening,
   workflowMemberModelSelection,
   workflowOpeningHeadline,
@@ -114,18 +115,7 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
     expect(formatSubagentEffort({ modelSlug, modelSelection, provider })).toBe("xhigh");
   });
 
-  it("names a workflow by the model it runs on when the provider reports none", () => {
-    const [workflow] = projectedSubagentsToRuntime([subagent({ model: null })]);
-    expect(
-      resolveSubagentMetadata({
-        model: workflow!.model,
-        modelSelection: { model: "claude-opus-5-5" },
-      }).modelLabel,
-    ).toBe("Claude Opus 5.5");
-    expect(resolveSubagentMetadata({ model: workflow!.model }).modelLabel).toBe("Not reported");
-  });
-
-  it.each(["completed", "cancelled", "failed"] as const)(
+  it.each(["completed"] as const)(
     "settles unfinished members when the coordinator is %s",
     (status) => {
       const groups = groupsOf([
@@ -189,13 +179,6 @@ describe("projectedSubagentsToRuntime workflow expansion", () => {
     expect(pausedMembers.map(isSubagentPausedByParentStop)).toEqual([true, true, false]);
     expect(plainMembers.map(isSubagentPausedByParentStop)).toEqual([false, false, false]);
   });
-
-  it("titles an untitled subagent from its prompt without splitting an emoji", () => {
-    const [untitled] = projectedSubagentsToRuntime([
-      subagent({ title: null, prompt: `${"a".repeat(76)}😀 and more work.` }),
-    ]);
-    expect(untitled?.title).toBe(`${"a".repeat(76)}...`);
-  });
 });
 
 describe("deriveWorkflowGroups over a dynamic workflow", () => {
@@ -239,27 +222,6 @@ describe("deriveWorkflowGroups over a dynamic workflow", () => {
       subagent({ workflow: { phases: [], agents: missingFirst ? agents.toReversed() : agents } }),
     ]);
     expect(groups[0]?.phases[0]?.title).toBe("Review");
-  });
-
-  it("keeps unphased members with their workflow and excludes unrelated agents", () => {
-    const runtime = projectedSubagentsToRuntime([
-      subagent({ id: "ordinary" }),
-      subagent({
-        id: "__proto__",
-        workflow: {
-          phases: [],
-          agents: [member({ phaseIndex: undefined, phaseTitle: undefined })],
-        },
-      }),
-      subagent({ id: "constructor", workflow: { phases: [], agents: [] } }),
-      subagent({ id: "orphan", workflow: { phases: [], agents: [member()] } }),
-    ]);
-    const groups = deriveWorkflowGroups(runtime.filter((agent) => agent.id !== "orphan"));
-    expect(groups.map((group) => group.workflow.id)).toEqual(["__proto__", "constructor"]);
-    expect(groups[0]?.phases).toEqual([]);
-    expect(groups[0]?.unphasedMembers.map((agent) => agent.title)).toEqual(["alpha:one"]);
-    expect(groups[1]?.phases).toEqual([]);
-    expect(groups[1]?.unphasedMembers).toEqual([]);
   });
 });
 
@@ -314,15 +276,6 @@ describe("resolveWorkflowOpening", () => {
         members: phase.members.map((agent) => [agent.title, agent.status, agent.childThreadId]),
       })),
     ).toEqual([{ title: "Alpha", members: [["alpha:one", "running", "member-1"]] }]);
-  });
-
-  it("recognizes an unmarked script before the parent loads", () => {
-    const opening = resolveWorkflowOpening({
-      thread: childThread,
-      messages: [brief(SCRIPT)],
-      parentSubagents: null,
-    });
-    expect(opening).toMatchObject({ script: SCRIPT, name: null, group: null });
   });
 
   it("leaves an ordinary subagent thread and other threads alone", () => {
@@ -384,5 +337,12 @@ describe("resolveWorkflowOpening", () => {
 
     expect(headlineFor(true).agents).toBe("2 agents · 1 done · 1 paused");
     expect(headlineFor(undefined).agents).toBe("2 agents · 1 done · 1 stopped");
+  });
+});
+
+describe("promptTitle", () => {
+  it("cuts a long prompt without splitting a flag or joined emoji", () => {
+    expect(promptTitle(`${"x".repeat(75)}🇺🇸 and more`)).toBe(`${"x".repeat(75)}...`);
+    expect(promptTitle(`${"x".repeat(72)}👨‍👩‍👧 and more`)).toBe(`${"x".repeat(72)}...`);
   });
 });

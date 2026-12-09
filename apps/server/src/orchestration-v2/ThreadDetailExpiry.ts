@@ -109,6 +109,7 @@ export const expireThreadDetail = Effect.fn("ProjectionMaintenance.expireThreadD
         INDEXED BY orchestration_v2_projection_threads_parked_idx
       CROSS JOIN json_each(parker.payload_json, '$.parkedWaits') AS wait
       WHERE parker.deleted_at IS NULL
+        AND json_valid(parker.payload_json)
         AND json_array_length(parker.payload_json, '$.parkedWaits') > 0
         AND json_extract(wait.value, '$.target.kind') = 'thread'
         AND json_extract(wait.value, '$.target.threadId') = candidate.thread_id

@@ -36,6 +36,9 @@ const SETTINGS_PAGE_PANELS: Readonly<Record<SettingsPath, ComponentType>> = {
       default: module.DiagnosticsSettingsPanel,
     })),
   ),
+  "/settings/tools": lazy(() =>
+    import("./ToolsSettingsPanel").then((module) => ({ default: module.ToolsSettingsPanel })),
+  ),
   "/settings/voice": lazy(() =>
     import("./VoiceSettingsPanel").then((module) => ({ default: module.VoiceSettingsPanel })),
   ),

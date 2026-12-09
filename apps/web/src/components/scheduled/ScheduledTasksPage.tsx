@@ -1267,7 +1267,7 @@ function ThreadDestinationPicker(props: {
   // Mounts older settled threads matching the query, which the shells may leave out.
   useThreadSearch(open ? [props.environmentId] : [], query, {
     titlesOnly: true,
-    projectIds: [props.projectId],
+    projectIdsByEnvironment: { [props.environmentId]: [props.projectId] },
   });
   const current = useThreadShells().find(
     (candidate) =>
