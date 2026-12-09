@@ -59,6 +59,10 @@ import * as WeaveAgentConnections from "./WeaveAgentConnections.ts";
 const RETIRED_STORE_NAME = "hq-build-decisions";
 /** A delivery that fails is tried again after this, doubling to the Forge re-read cap. */
 const DELIVERY_RETRY_MS = 5_000;
+/** Page size for Home UI/summary polling; older Weave servers ignore `limit` and return all items. */
+export const HOME_PAGE_LIMIT = 10;
+/** Cap on Home re-read backoff after consecutive 401 refusals. */
+const REFUSED_MAX_REREAD_INTERVAL_MS = 60 * 60_000;
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
@@ -149,6 +153,8 @@ const WeaveHome = Schema.Struct({
       }),
     ),
   ),
+  nextCursor: Schema.optional(Schema.NullOr(Schema.String)),
+  total: Schema.optional(Schema.Int),
 });
 const decodeHome = Schema.decodeUnknownOption(WeaveHome);
 const decodeAcceptance = Schema.decodeUnknownOption(WeaveAcceptance);
@@ -609,6 +615,13 @@ const make = Effect.gen(function* () {
       );
       return [];
     });
+    const count =
+      home.nextCursor != null &&
+      home.nextCursor !== "" &&
+      home.total !== undefined &&
+      home.total > needsYou.length
+        ? home.total
+        : needsYou.length;
     return {
       unreadKinds,
       view: {
@@ -620,7 +633,7 @@ const make = Effect.gen(function* () {
           stageLabel: landing.label,
           at: landing.at,
         })),
-        count: needsYou.length,
+        count,
         capabilities: { notes: supported.notes },
       },
     };
@@ -644,8 +657,9 @@ const make = Effect.gen(function* () {
       }
       const now = yield* Clock.currentTimeMillis;
       const previous = cached?.key === connected.connection ? cached : undefined;
-      if (previous !== undefined && isFresh(previous, now)) return previous.state;
-      const answered = yield* post({ action: "home" }).pipe(Effect.result);
+      const reconnected = previous?.state.status === "invalid_token" && !connected.refused;
+      if (previous !== undefined && !reconnected && isFresh(previous, now)) return previous.state;
+      const answered = yield* post({ action: "home", limit: HOME_PAGE_LIMIT }).pipe(Effect.result);
       if (answered._tag === "Failure" && answered.failure.reason === "not_connected") {
         cached = undefined;
         return stateOf(null, "not_connected", null, null);
@@ -692,11 +706,13 @@ const make = Effect.gen(function* () {
         key,
         attemptedAt: now,
         fingerprint: undefined,
-        // A struggling Weave is not asked every minute: consecutive failures double the wait.
+        // A struggling or refusing Weave is not asked every minute: consecutive failures double the wait.
         intervalMs:
-          fresh?.state.status === "unavailable"
-            ? Math.min(fresh.intervalMs * 2, BUILD_MAX_REREAD_INTERVAL_MS)
-            : BUILD_REREAD_INTERVAL_MS,
+          refused && fresh?.state.status === "invalid_token"
+            ? Math.min(fresh.intervalMs * 2, REFUSED_MAX_REREAD_INTERVAL_MS)
+            : !refused && fresh?.state.status === "unavailable"
+              ? Math.min(fresh.intervalMs * 2, BUILD_MAX_REREAD_INTERVAL_MS)
+              : BUILD_REREAD_INTERVAL_MS,
         state,
       };
       return state;
@@ -712,8 +728,10 @@ const make = Effect.gen(function* () {
     const connected = yield* weave.read.pipe(Effect.orElseSucceed(() => null));
     const previous =
       connected !== null && cached?.key === connected.connection ? cached : undefined;
+    const reconnected =
+      connected !== null && previous?.state.status === "invalid_token" && !connected.refused;
     const refresh = Effect.forkIn(refreshHome, scope);
-    if (previous === undefined) return yield* Fiber.join(yield* refresh);
+    if (previous === undefined || reconnected) return yield* Fiber.join(yield* refresh);
     const now = yield* Clock.currentTimeMillis;
     if (!isFresh(previous, now)) refreshing = yield* refresh;
     return previous.state;

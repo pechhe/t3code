@@ -425,6 +425,83 @@ it.effect("a Weave that keeps failing is asked less often each time", () =>
   }),
 );
 
+it.effect(
+  "backs off exponentially on 401 across Home reads and note settlement, and recovers on reconnect",
+  () =>
+    Effect.gen(function* () {
+      const { weave, service, connections } = yield* connected;
+      // Drain the initial startup delivery pass before simulating a 401 revocation.
+      yield* service.settleDeliveries;
+      weave.status = 401;
+      const baseline = weave.calls.length;
+      const callsSince401 = () => weave.calls.length - baseline;
+
+      // First 401 hits Weave once; repeated reads and note settlement do not hot-loop.
+      assert.strictEqual((yield* service.read).status, "invalid_token");
+      assert.strictEqual(callsSince401(), 1);
+      yield* service.settleDeliveries;
+      yield* service.read;
+      yield* service.refreshed;
+      assert.strictEqual(callsSince401(), 1);
+
+      // Consecutive 401s double the wait beyond the 4-minute unavailable cap: 60s, 120s, 240s, 480s.
+      for (const waitMs of [60_000, 120_000, 240_000, 480_000]) {
+        const before = callsSince401();
+        yield* TestClock.adjust(waitMs - 1);
+        yield* service.read;
+        yield* service.refreshed;
+        yield* service.settleDeliveries;
+        assert.strictEqual(callsSince401(), before);
+        yield* TestClock.adjust(1);
+        yield* service.read;
+        yield* service.refreshed;
+        assert.strictEqual(callsSince401(), before + 1);
+      }
+
+      // Reconnecting clears the 401 backoff immediately.
+      weave.status = 200;
+      yield* connections.connect({ origin, delegation });
+      assert.strictEqual((yield* service.read).status, "ready");
+    }),
+);
+
+it.effect(
+  "passes limit on Home polling, preserves total count with nextCursor, and stays compatible with older Weave",
+  () =>
+    Effect.gen(function* () {
+      const { weave, service } = yield* connected;
+      const page1 = Array.from({ length: ForgeHome.HOME_PAGE_LIMIT }, (_, i) => ({
+        ...acceptance,
+        spec: { ...acceptance.spec, id: `item-${i + 1}`, number: 4100 + i },
+      }));
+      weave.answer = (body) =>
+        body.action === "notes"
+          ? { status: 400, json: { error: "action_invalid" } }
+          : body.action === "home"
+            ? {
+                status: 200,
+                json: {
+                  status: "succeeded",
+                  value: {
+                    ...homeValue,
+                    needsYou: page1,
+                    total: 30,
+                    nextCursor: "cursor-10",
+                  },
+                },
+              }
+            : { status: 200, json: { status: "succeeded", value: {} } };
+
+      const state = yield* service.read;
+      assert.strictEqual(state.status, "ready");
+      assert.strictEqual(state.home?.needsYou.length, ForgeHome.HOME_PAGE_LIMIT);
+      assert.strictEqual(state.home?.count, 30);
+      const homeCall = weave.calls.find((call) => call.body.action === "home");
+      assert.strictEqual(homeCall?.body.limit, ForgeHome.HOME_PAGE_LIMIT);
+      assert.strictEqual(weave.calls.filter((call) => call.body.action === "home").length, 1);
+    }),
+);
+
 it.effect("reads Home as Weave actually answers it: an owner card, then a stuck line", () =>
   Effect.gen(function* () {
     const { weave, service } = yield* connected;

@@ -24,6 +24,9 @@ const PROJECT_STORE_FILE = /^(hq-connection-[0-9a-f]{32})\.bin$/;
 /** Weave tokens last at most 12 hours; renewing this early keeps a read from meeting an expired one. */
 const RENEW_BEFORE_EXPIRY_MS = 15 * 60 * 1_000;
 const WEAVE_REQUEST_TIMEOUT = "60 seconds";
+/** Backoff after a 401/403 refusal so a revoked delegation never hot-loops Weave. */
+const REFUSAL_INITIAL_BACKOFF_MS = 60_000;
+const REFUSAL_MAX_BACKOFF_MS = 60 * 60_000;
 
 /** Why the server's own read of Weave failed. `refused` covers a revoked delegation or observer. */
 export class WeaveObserveError extends Schema.TaggedError<WeaveObserveError>()(
@@ -120,6 +123,28 @@ interface ObserverToken {
   readonly expiresAt: number;
 }
 
+interface RefusalBackoff {
+  readonly nextAttemptAt: number;
+  readonly delayMs: number;
+  readonly code?: string;
+}
+
+const nextRefusalBackoff = (
+  previous: RefusalBackoff | undefined,
+  now: number,
+  code?: string,
+): RefusalBackoff => {
+  const delayMs =
+    previous === undefined
+      ? REFUSAL_INITIAL_BACKOFF_MS
+      : Math.min(previous.delayMs * 2, REFUSAL_MAX_BACKOFF_MS);
+  return {
+    nextAttemptAt: now + delayMs,
+    delayMs,
+    ...(code === undefined ? {} : { code }),
+  };
+};
+
 export class WeaveAgentConnections extends Context.Service<
   WeaveAgentConnections,
   {
@@ -172,7 +197,15 @@ const make = Effect.gen(function* () {
   const observers = new Map<string, ObserverToken>();
   /** Connections Weave answered 401 to, by `connectionKey`, until a call under them succeeds. */
   const refusedConnections = new Set<string>();
+  const observerRefusals = new Map<string, RefusalBackoff>();
+  const decisionRefusals = new Map<string, RefusalBackoff>();
   const observerLock = yield* KeyedLock.make<string>();
+
+  const clearConnectionState = (key: string) => {
+    refusedConnections.delete(key);
+    observerRefusals.delete(key);
+    decisionRefusals.delete(key);
+  };
 
   const digest = (value: string) =>
     crypto
@@ -222,6 +255,9 @@ const make = Effect.gen(function* () {
         const cached = observers.get(key);
         if (cached !== undefined && cached.expiresAt - now > RENEW_BEFORE_EXPIRY_MS)
           return cached.value;
+        const refusal = observerRefusals.get(key);
+        if (refusal !== undefined && now < refusal.nextAttemptAt)
+          return yield* new WeaveObserveError({ reason: "refused", code: refusal.code });
         const { status, json } = yield* postAgents(stored, {
           action: "exchange",
           agentRef: environmentId,
@@ -229,8 +265,14 @@ const make = Effect.gen(function* () {
           harness: "t3",
         }).pipe(Effect.mapError(() => new WeaveObserveError({ reason: "unavailable" })));
         const exchanged = status === 200 ? decodeExchange(json) : Option.none();
-        if (Option.isSome(exchanged)) refusedConnections.delete(key);
-        else if (status === 401) refusedConnections.add(key);
+        if (Option.isSome(exchanged)) {
+          refusedConnections.delete(key);
+          observerRefusals.delete(key);
+        } else if (status === 401 || status === 403) {
+          if (status === 401) refusedConnections.add(key);
+          const code = Option.getOrUndefined(decodeWeaveError(json))?.error;
+          observerRefusals.set(key, nextRefusalBackoff(refusal, now, code));
+        }
         if (Option.isNone(exchanged))
           return yield* new WeaveObserveError({
             reason: status === 401 || status === 403 ? "refused" : "unavailable",
@@ -270,14 +312,18 @@ const make = Effect.gen(function* () {
   const observe: WeaveAgentConnections["Service"]["observe"] = Effect.fn(
     "WeaveAgentConnections.observe",
   )(function* (tool, args) {
-    const stored = yield* readStored.pipe(
+    const storedState = yield* readStoredState.pipe(
       Effect.mapError(() => new WeaveObserveError({ reason: "unavailable" })),
     );
-    if (Option.isNone(stored)) return yield* new WeaveObserveError({ reason: "not_connected" });
-    const key = yield* connectionKey(stored.value);
+    if (Option.isNone(storedState))
+      return yield* new WeaveObserveError({ reason: "not_connected" });
+    if (storedState.value.superseded)
+      return yield* new WeaveObserveError({ reason: "refused", code: "origin_superseded" });
+    const stored = storedState.value.connection;
+    const key = yield* connectionKey(stored);
     const attempt = Effect.gen(function* () {
-      const token = yield* observerToken(key, stored.value);
-      const response = yield* callWeave(stored.value.origin, token, tool, args).pipe(
+      const token = yield* observerToken(key, stored);
+      const response = yield* callWeave(stored.origin, token, tool, args).pipe(
         Effect.mapError(() => new WeaveObserveError({ reason: "unavailable" })),
       );
       if (response.status === 401) {
@@ -315,21 +361,27 @@ const make = Effect.gen(function* () {
         reason: "failed",
         code: outcome.code ?? outcome.status,
       });
-    return { origin: stored.value.origin, connection: key, value: outcome.value };
+    return { origin: stored.origin, connection: key, value: outcome.value };
   });
 
   const decide: WeaveAgentConnections["Service"]["decide"] = Effect.fn(
     "WeaveAgentConnections.decide",
   )(function* (input) {
     // One read decides both where the decision goes and the credential it carries.
-    const stored = yield* readStored.pipe(
+    const storedState = yield* readStoredState.pipe(
       Effect.mapError(() => new WeaveDecisionError({ reason: "unavailable" })),
     );
-    if (Option.isNone(stored)) return yield* new WeaveDecisionError({ reason: "not_connected" });
-    const { origin, delegation } = stored.value;
+    if (Option.isNone(storedState))
+      return yield* new WeaveDecisionError({ reason: "not_connected" });
+    const { origin, delegation } = storedState.value.connection;
     if (input.origin !== undefined && currentWeaveOrigin(input.origin) !== origin)
       return yield* new WeaveDecisionError({ reason: "other_origin" });
-    const connection = yield* connectionKey(stored.value);
+    const connection = yield* connectionKey(storedState.value.connection);
+    if (storedState.value.superseded) return { origin, connection, status: 401, text: "" };
+    const now = yield* Clock.currentTimeMillis;
+    const refusal = decisionRefusals.get(connection);
+    if (refusal !== undefined && now < refusal.nextAttemptAt)
+      return { origin, connection, status: 401, text: "" };
     // Never pass an HTTP client error on: it carries the request, and so the delegation.
     const { status, text } = yield* HttpClientRequest.post(`${origin}/api/build/decisions`).pipe(
       HttpClientRequest.bearerToken(delegation),
@@ -341,8 +393,13 @@ const make = Effect.gen(function* () {
       Effect.timeout(WEAVE_REQUEST_TIMEOUT),
       Effect.mapError(() => new WeaveDecisionError({ reason: "unavailable" })),
     );
-    if (status === 401) refusedConnections.add(connection);
-    else if (status < 400) refusedConnections.delete(connection);
+    if (status === 401) {
+      refusedConnections.add(connection);
+      decisionRefusals.set(connection, nextRefusalBackoff(decisionRefusals.get(connection), now));
+    } else if (status < 400) {
+      refusedConnections.delete(connection);
+      decisionRefusals.delete(connection);
+    }
     return { origin, connection, status, text };
   });
 
@@ -434,11 +491,15 @@ const make = Effect.gen(function* () {
       yield* store
         .set(STORE_NAME, new TextEncoder().encode(encoded))
         .pipe(Effect.mapError(storeFailed));
+      const nextKey = yield* connectionKey({ origin, delegation });
+      clearConnectionState(nextKey);
       if (
         Option.isSome(previous) &&
         (previous.value.origin !== origin || previous.value.delegation !== delegation)
-      )
+      ) {
+        clearConnectionState(yield* connectionKey(previous.value));
         yield* releaseObserver(previous.value);
+      }
       yield* PubSub.publish(connectionChanges, undefined);
       return { origin };
     }),
@@ -446,7 +507,10 @@ const make = Effect.gen(function* () {
       const previous = yield* readStored;
       yield* store.remove(STORE_NAME).pipe(Effect.mapError(storeFailed));
       yield* PubSub.publish(connectionChanges, undefined);
-      if (Option.isSome(previous)) yield* releaseObserver(previous.value);
+      if (Option.isSome(previous)) {
+        clearConnectionState(yield* connectionKey(previous.value));
+        yield* releaseObserver(previous.value);
+      }
     }).pipe(Effect.withSpan("WeaveAgentConnections.disconnect")),
     read: readStoredState.pipe(
       Effect.flatMap(

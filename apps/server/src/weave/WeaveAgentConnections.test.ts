@@ -301,3 +301,97 @@ it.effect("the current connection wins over a leftover one under the old name", 
     Effect.provide(Layer.mergeAll(NodeCrypto.layer)),
   ),
 );
+
+it.effect("backs off exponentially after 401 on /api/mcp/agents and resets on reconnect", () =>
+  Effect.gen(function* () {
+    const { weave, connections, read } = yield* makeHarness;
+    weave.state.delegationRevoked = true;
+
+    // 20 concurrent/rapid reads against a revoked delegation trigger only one exchange request.
+    const burst = yield* Effect.all(
+      Array.from({ length: 20 }, () => read().pipe(Effect.flip)),
+      { concurrency: "unbounded" },
+    );
+    assert.isTrue(burst.every((err) => err.reason === "refused"));
+    assert.strictEqual(weave.requests.agents, 1);
+
+    // Consecutive 401s double the wait: 60s, then 120s, then 240s.
+    for (const [expectedRequests, waitMs] of [
+      [2, 60_000],
+      [3, 120_000],
+      [4, 240_000],
+    ] as const) {
+      yield* TestClock.adjust(waitMs - 1);
+      assert.propertyVal(yield* read().pipe(Effect.flip), "reason", "refused");
+      assert.strictEqual(weave.requests.agents, expectedRequests - 1);
+      yield* TestClock.adjust(1);
+      assert.propertyVal(yield* read().pipe(Effect.flip), "reason", "refused");
+      assert.strictEqual(weave.requests.agents, expectedRequests);
+    }
+
+    // Reconnecting clears the refusal backoff immediately without waiting for the timer.
+    weave.state.delegationRevoked = false;
+    yield* connections.connect({ origin, delegation });
+    const recovered = yield* read();
+    assert.isDefined(recovered.value);
+    assert.strictEqual(weave.requests.agents, 5);
+  }),
+);
+
+it.effect("backs off exponentially after 401 on /api/build/decisions and resets on reconnect", () =>
+  Effect.gen(function* () {
+    const { weave, connections } = yield* makeHarness;
+    weave.state.delegationRevoked = true;
+
+    for (let i = 0; i < 10; i++) {
+      const res = yield* connections.decide({ body: { action: "home" } });
+      assert.strictEqual(res.status, 401);
+    }
+    assert.strictEqual(weave.requests.decisions, 1);
+
+    for (const [expectedRequests, waitMs] of [
+      [2, 60_000],
+      [3, 120_000],
+      [4, 240_000],
+    ] as const) {
+      yield* TestClock.adjust(waitMs - 1);
+      assert.strictEqual((yield* connections.decide({ body: { action: "home" } })).status, 401);
+      assert.strictEqual(weave.requests.decisions, expectedRequests - 1);
+      yield* TestClock.adjust(1);
+      assert.strictEqual((yield* connections.decide({ body: { action: "home" } })).status, 401);
+      assert.strictEqual(weave.requests.decisions, expectedRequests);
+    }
+
+    weave.state.delegationRevoked = false;
+    yield* connections.connect({ origin, delegation });
+    const recovered = yield* connections.decide({ body: { action: "home" } });
+    assert.strictEqual(recovered.status, 200);
+    assert.strictEqual(weave.requests.decisions, 5);
+  }),
+);
+
+it.effect("does not send HTTP requests for a connection stored at a superseded Weave address", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const directory = yield* fileSystem.makeTempDirectoryScoped();
+    const store = yield* Effect.service(ServerSecretStore.ServerSecretStore).pipe(
+      Effect.provide(ServerSecretStore.layerAtDirectory(directory)),
+    );
+    yield* store.set(
+      "hq-connection",
+      new TextEncoder().encode(
+        JSON.stringify({ origin: "https://hq.yardsmith.co.uk", delegation }),
+      ),
+    );
+
+    const { weave, connections, read } = yield* makeWeaveHarnessAt(directory);
+    assert.propertyVal(yield* read().pipe(Effect.flip), "reason", "refused");
+    assert.strictEqual((yield* connections.decide({ body: { action: "home" } })).status, 401);
+    assert.strictEqual(weave.requests.agents, 0);
+    assert.strictEqual(weave.requests.decisions, 0);
+  }).pipe(
+    Effect.provide(NodeServices.layer),
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(NodeCrypto.layer)),
+  ),
+);

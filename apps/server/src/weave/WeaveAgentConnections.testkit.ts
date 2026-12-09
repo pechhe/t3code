@@ -61,6 +61,7 @@ const makeFakeWeave = () => {
   } = { call: () => ({ status: "succeeded", value: null }) };
   const toolCalls: Array<{ name: string; args: Record<string, unknown>; agentId: string }> = [];
   const exchanges: Array<Record<string, string>> = [];
+  const requests = { agents: 0, decisions: 0 };
   let minted = 0;
 
   const respond = (
@@ -90,6 +91,7 @@ const makeFakeWeave = () => {
       const url = new URL(request.url);
       const weaveOrigin = url.origin;
       if (url.pathname === "/api/mcp/agents") {
+        requests.agents += 1;
         if (bearer !== delegations.get(weaveOrigin) || state.delegationRevoked)
           return respond(request, 401, { error: "invalid_delegation" });
         const claim = parseJson(body) as Record<string, string>;
@@ -172,10 +174,16 @@ const makeFakeWeave = () => {
           result: { agent: agent.id },
         });
       }
+      if (url.pathname === "/api/build/decisions") {
+        requests.decisions += 1;
+        if (bearer !== delegations.get(weaveOrigin) || state.delegationRevoked)
+          return respond(request, 401, { error: "invalid_delegation" });
+        return respond(request, 200, { status: "succeeded", value: {} });
+      }
       return respond(request, 404, {});
     }),
   );
-  return { client, agents, exchanges, tokens, mcpCalls, state, tools, toolCalls };
+  return { client, agents, exchanges, requests, tokens, mcpCalls, state, tools, toolCalls };
 };
 /** Weave's fake as a test drives it: its answers, its outages and the calls it received. */
 export type FakeWeave = ReturnType<typeof makeFakeWeave>;
