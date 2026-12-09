@@ -858,6 +858,27 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
         const deferred = yield* f.prepare({ deferWriterWorkspacePreflight: true });
         expect((yield* f.validate(deferred.binding).pipe(Effect.flip)).reason).toBe("hard-link");
         yield* f.prepare({ request: request({ workspacePath: f.workspacePath, readOnly: true }) });
+        // A Spec lead names another project's main checkout but writes in its item's own
+        // workspace, which the launch allocates.
+        const specLead = {
+          workspacePath: null,
+          projectRoot: f.workspacePath,
+          foreignProject: true,
+          allocatesWorkspace: true,
+        };
+        const lead = yield* f.prepare({
+          ...specLead,
+          request: request({ role: "lead", workspacePath: f.workspacePath }),
+        });
+        yield* f.service
+          .validate({
+            ...specLead,
+            providers: [codex, claude],
+            ceiling: "full-access",
+            binding: lead.binding,
+            selection: lead.binding.effective,
+          })
+          .pipe(Effect.provideService(HostProcess.Environment, f.environment));
       }),
   );
   it.effect(

@@ -523,6 +523,9 @@ const make = Effect.gen(function* () {
     // source, so it may use any workspace of the lead's repository, including one a
     // root-bound lead allocated for itself. Writers and unpinned readers keep the binding.
     const pinnedReader = !writes && request.sourceRevision !== undefined;
+    // A Spec lead runs in its Forge item's own workspace, which the launch allocates or
+    // resumes, so the path it names only has to be in the task's project.
+    const allocatesLead = authority.allocatesWorkspace === true && request.role === "lead";
     const retained = authority.retainsWorkspace === true;
     const expected = request.workspacePath;
     // A follow-up keeps the workspace its task was assigned, even after the lead moves to a
@@ -531,7 +534,7 @@ const make = Effect.gen(function* () {
       ? expected
       : (authority.workspacePath ??
         (assignment === "isolated" ||
-        (authority.allocatesWorkspace === true && request.role === "lead") ||
+        allocatesLead ||
         (!writes && (pinnedReader || assignment === "lead"))
           ? authority.projectRoot
           : undefined));
@@ -544,7 +547,7 @@ const make = Effect.gen(function* () {
       assignment === "lead" &&
       !pinnedReader &&
       !retained &&
-      !(authority.allocatesWorkspace === true && request.role === "lead")
+      !allocatesLead
     )
       return yield* refuse(
         'this thread has no workspace of its own in that project; pin sourceRevision for read-only work there, or pass workspaceAssignment "isolated" with a separately allocated workspace',
@@ -583,9 +586,6 @@ const make = Effect.gen(function* () {
           return yield* refuse(occupied);
       }
     } else if (assignment === "lead") {
-      // A Spec lead runs in its Forge item's own workspace, which the launch allocates or
-      // resumes, so the path it names only has to be in the task's project.
-      const allocatesLead = authority.allocatesWorkspace === true && request.role === "lead";
       if (expected !== lead && !retained) {
         if (!allocatesLead)
           return yield* refuse(
@@ -641,7 +641,8 @@ const make = Effect.gen(function* () {
       return yield* refuse(`workspacePath must be the real path ${actual}, without symlinks`);
     const stat = yield* fs.stat(actual).pipe(Effect.mapError((cause) => refuse(missing, cause)));
     if (stat.type !== "Directory") return yield* refuse(`${expected} is not a directory`);
-    if (writes && !deferWriterWorkspacePreflight)
+    // The named path is not where a Spec lead will write, so it has nothing to check there.
+    if (writes && !deferWriterWorkspacePreflight && !allocatesLead)
       yield* local(checkWriterWorkspace(actual)).pipe(
         Effect.mapError((cause) =>
           cause.reason === "hard-link"
