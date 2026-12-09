@@ -33,7 +33,6 @@ export function useWarmDraftThread(input: {
   readonly threadId: ThreadId;
   readonly draftThread: DraftThreadState | null;
   readonly projectId: DraftThreadState["projectId"] | null;
-  readonly projectUnchosen: boolean;
   readonly shell: {
     readonly latestRun: unknown;
     readonly latestUserMessageAt?: string | null;
@@ -55,7 +54,6 @@ export function useWarmDraftThread(input: {
     shouldLaunchWarmThread({
       hasDraftSession: draftThread !== null,
       promoted: draftThread?.promotedTo != null,
-      projectChosen: !input.projectUnchosen,
       hasProject: input.projectId !== null,
       shellExists: shell !== null,
       alreadyAttempted: hasAttemptedWarmLaunch(input.environmentId, input.threadId),

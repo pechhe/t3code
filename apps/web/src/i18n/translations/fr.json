@@ -9029,17 +9029,6 @@
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
   "3d972ff4e82a7a4a": "Le stockage sécurisé de l’app desktop n’est pas disponible dans ce contexte système.",
-  "d097ecc016e2569f": [
-    "Moved ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -9087,17 +9076,6 @@
       {
         "one": [["count"], " brouillon abandonné"],
         "other": [["count"], " brouillons abandonnés"]
-      }
-    ]
-  ],
-  "182ac2cf61860047": [
-    "Undid move of ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -13042,7 +13020,6 @@
   "2851d4a61427a90d": "Vous n’avez plus de tunnels (ils nous coûtent de l’argent).",
   "923433741e1c10a2": "Connecté",
   "55deb73d09aefc3a": "En attente d’approbation…",
-  "6812b206d45ffb8f": "Move to project",
   "98d972592024c01a": "Impossible d’ouvrir le lien",
   "66c2203e8ec53f5e": "Impossible d’ajouter le backend",
   "54012076139dd46f": "Échec de l’ajout du backend.",

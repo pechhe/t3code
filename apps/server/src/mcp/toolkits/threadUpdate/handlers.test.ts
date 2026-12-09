@@ -20,16 +20,6 @@ it.effect("sends each action to the tool whose work it does, with that tool's in
         { action: "snooze" },
       ],
       [{ action: "configure" }, ThreadHandlers.handlers.t3_thread_configure, {}],
-      [
-        { action: "move_to_project", projectId: "project" },
-        ThreadHandlers.handlers.t3_thread_move_to_project,
-        { projectId: "project" },
-      ],
-      [
-        { action: "suggest_project", projectId: "project", reason: "It is that app" },
-        ThreadHandlers.handlers.t3_thread_suggest_project,
-        { projectId: "project", reason: "It is that app" },
-      ],
       [{ action: "transfers" }, ThreadHandlers.handlers.t3_thread_transfer, { action: "status" }],
       [
         { action: "merge_back", targetThreadId: "parent" },
@@ -54,6 +44,5 @@ it.effect("refuses fields its action does not take, and input that tool would re
       );
     expect(yield* message({ action: "pin", title: "x" })).toContain("pin does not take title");
     expect(yield* message({ action: "rename" })).toContain("rename requires title");
-    expect(yield* message({ action: "move_to_project" })).toContain("projectId");
   }),
 );

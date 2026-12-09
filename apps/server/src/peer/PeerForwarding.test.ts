@@ -4,7 +4,6 @@ import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextWeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
 import * as ContextReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as RunSetupStoreModule from "../agents/RunSetupStore.ts";
-import * as ContextThreadProjectMoveService from "../orchestration-v2/ThreadProjectMoveService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -523,7 +522,6 @@ it.effect("an agent here works on a linked environment's threads within its own 
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-            Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
@@ -606,7 +604,6 @@ it.effect("a policy lock stops existing links from reading threads or probing pe
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-            Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
@@ -666,7 +663,6 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-            Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
@@ -734,7 +730,6 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-            Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
@@ -803,7 +798,6 @@ it.effect("brings a repository to a linked environment, only through full access
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-            Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
@@ -868,7 +862,6 @@ it.effect("runs any tool that takes a linked environment there", () =>
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-            Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
@@ -955,7 +948,6 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-            Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
           ),
         ),
         Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),

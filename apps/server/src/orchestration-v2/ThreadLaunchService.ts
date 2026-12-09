@@ -2536,35 +2536,19 @@ const make = Effect.gen(function* () {
       return true;
     });
 
-  // A project move commits before any workspace exists, so nothing is left to clean up when
-  // it fails; the chat's next turn prepares the project's workspace as a first message would.
-  const movedWithoutWorkspace = (threadId: ThreadId) =>
-    threads
-      .getThreadRecords(threadId, [])
-      .pipe(
-        Effect.map(
-          ({ thread }) =>
-            thread.projectMove?.pendingWorkspace === true &&
-            thread.worktreePath === null &&
-            thread.agentTask === undefined,
-        ),
-      );
-
   const prepareReleasedWorkspace: ThreadLaunchService["Service"]["prepareReleasedWorkspace"] =
     Effect.fn("ThreadLaunchService.prepareReleasedWorkspace")(function* (input) {
-      if (!(yield* movedWithoutWorkspace(input.threadId))) {
-        const released = yield* releasedWorkspace(input.threadId);
-        if (released === null) return false;
-        yield* threads.dispatch({
-          type: "thread.metadata.update",
-          commandId: CommandId.make(`${input.commandId}:workspace-replaced`),
-          threadId: input.threadId,
-          // Marks the replacement under way; the preparation records how it ended. Compare-and-set,
-          // so a terminal that already replaced the workspace keeps the outcome it recorded.
-          expectedWorktreePath: released.worktreePath,
-          workspaceReplaced: { outcome: "unavailable" },
-        });
-      }
+      const released = yield* releasedWorkspace(input.threadId);
+      if (released === null) return false;
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`${input.commandId}:workspace-replaced`),
+        threadId: input.threadId,
+        // Marks the replacement under way; the preparation records how it ended. Compare-and-set,
+        // so a terminal that already replaced the workspace keeps the outcome it recorded.
+        expectedWorktreePath: released.worktreePath,
+        workspaceReplaced: { outcome: "unavailable" },
+      });
       yield* threads.dispatch({
         type: "prepared-run.defer",
         commandId: input.commandId,

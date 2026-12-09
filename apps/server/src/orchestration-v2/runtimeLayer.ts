@@ -74,7 +74,6 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ForgeArcRuns from "../weave/ForgeArcRuns.ts";
 import * as ForgeHome from "../weave/ForgeHome.ts";
-import * as ThreadProjectMoveService from "./ThreadProjectMoveService.ts";
 import * as ThreadImportService from "./ThreadImportService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -418,18 +417,6 @@ const layerChampionsProvided = Champions.layer.pipe(
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
-const layerThreadProjectMoveProvided = ThreadProjectMoveService.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      layerThreadManagementProvided,
-      layerManagedProjectFoldersProvided,
-      WorkspaceProvider.layer,
-      layerThreadLaunchProvided,
-      layerWorkspaceAttachmentsProvided,
-      layerScheduledTaskProvided,
-    ).pipe(Layer.provideMerge(layerProjectService)),
-  ),
-);
 const layerThreadWorkspaceServiceProvided = ThreadWorkspaceService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -557,7 +544,6 @@ export const layerProduction = Layer.mergeAll(
   layerThreadImportProvided,
   layerScheduledTaskProvided,
   layerChampionsProvided,
-  layerThreadProjectMoveProvided,
   RunSetupStore.storeLayer,
   layerWorkflowsProvided,
   layerThreadWorkspaceServiceProvided,

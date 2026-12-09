@@ -419,7 +419,6 @@ const makeLaptop = (
       Layer.provide(
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
           namedProjectsRoot: "/p",
-          isScratchProject: () => Effect.succeed(false),
         }),
       ),
       Layer.provide(

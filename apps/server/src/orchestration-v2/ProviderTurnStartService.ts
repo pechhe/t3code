@@ -127,13 +127,6 @@ import {
   withSenderNoteUnlessScheduled,
 } from "./ScheduledTaskPrompt.ts";
 
-/**
- * Sent with each turn of a No project chat until its agent suggests a project,
- * so it can offer a better home for the chat once one is clear.
- */
-export const NO_PROJECT_NOTE =
-  "This chat is in No project: it runs in its own scratch folder and cannot see project code. When the user's request is work in one of their projects (t3_project_list), call t3_thread_update with action move_to_project and that projectId before doing the work, then end your turn; this chat moves into the project and T3 starts its next turn there with the conversation carried over. Pass continuationPrompt only for a one-sentence next step the conversation does not already say, never a summary or handoff of the work so far. When the work spans projects, move into the one holding most of it and attach the others with t3_worktree_attach. When the fit is likely but unclear, call t3_thread_update with action suggest_project once, with a one-line reason, instead; the user then chooses Move or Keep.";
-
 const FORGE_KIND_LABELS: Record<ForgeWorkItemKind, string> = {
   spec: "Spec",
   ticket: "Ticket",
@@ -3076,10 +3069,6 @@ export const layer: Layer.Layer<
           ),
           Effect.orElseSucceed(() => null),
         );
-        const offersProjectSuggestion =
-          projection.thread.lineage.sideChat !== true &&
-          projection.thread.projectSuggestion == null &&
-          isNoProject === true;
         const scheduled = message.scheduledTaskId !== undefined;
         const replaced = replacedWorkspace(
           projection.thread,
@@ -3228,7 +3217,6 @@ export const layer: Layer.Layer<
               sideChatContext,
               restartNote,
               compact ? "" : arcRunNote,
-              offersProjectSuggestion ? NO_PROJECT_NOTE : "",
               workspaceNotes.projectFolder,
               workspaceNotes.workspaces,
               replaced === null
@@ -3467,7 +3455,6 @@ export const layer: Layer.Layer<
           arcRunNote === "" &&
           !noteContinuation &&
           !scheduled &&
-          !offersProjectSuggestion &&
           workspaceNotes.projectFolder === "" &&
           workspaceNotes.workspaces === "" &&
           replaced === null

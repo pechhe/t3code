@@ -9048,17 +9048,6 @@
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
   "3d972ff4e82a7a4a": "Der sichere Desktop-Speicher ist in diesem Systemkontext nicht verfügbar.",
-  "d097ecc016e2569f": [
-    "Moved ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -9113,17 +9102,6 @@
       }
     ],
     " verworfen"
-  ],
-  "182ac2cf61860047": [
-    "Undid move of ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
   ],
   "0571a101175a0207": [
     "Erledigen von ",
@@ -13090,7 +13068,6 @@
   "2851d4a61427a90d": "Du hast keine Tunnel mehr (sie kosten uns Geld).",
   "923433741e1c10a2": "Verbunden",
   "55deb73d09aefc3a": "Warte auf Genehmigung…",
-  "6812b206d45ffb8f": "Move to project",
   "98d972592024c01a": "Der Link konnte nicht geöffnet werden",
   "66c2203e8ec53f5e": "Backend konnte nicht hinzugefügt werden",
   "54012076139dd46f": "Backend konnte nicht hinzugefügt werden.",

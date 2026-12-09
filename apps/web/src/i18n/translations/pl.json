@@ -9882,17 +9882,6 @@
   "95f022c48452dc26": "Nieznany błąd usuwania IndexedDB",
   "209af684ae725118": "Nieznany błąd kursora IndexedDB",
   "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
-  "d097ecc016e2569f": [
-    "Moved ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
   "fc37d0dc21caa8aa": [
     "Dokończono ",
     [
@@ -9955,17 +9944,6 @@
         "many": [["count"], " szkiców"],
         "one": [["count"], " szkic"],
         "other": [["count"], " szkiców"]
-      }
-    ]
-  ],
-  "182ac2cf61860047": [
-    "Undid move of ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -14009,7 +13987,6 @@
   "2851d4a61427a90d": "Skończyły Ci się tunele (kosztują nas pieniądze).",
   "923433741e1c10a2": "Połączono",
   "55deb73d09aefc3a": "Oczekiwanie na zatwierdzenie…",
-  "6812b206d45ffb8f": "Move to project",
   "98d972592024c01a": "Nie udało się otworzyć linku",
   "66c2203e8ec53f5e": "Nie udało się dodać backendu",
   "54012076139dd46f": "Nie udało się dodać backendu.",

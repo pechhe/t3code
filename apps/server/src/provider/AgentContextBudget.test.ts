@@ -10,7 +10,6 @@ import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextWeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
 import * as ContextReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as RunSetupStoreModule from "../agents/RunSetupStore.ts";
-import * as ContextThreadProjectMoveService from "../orchestration-v2/ThreadProjectMoveService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { DecisionRouter } from "../decisionRouting/DecisionRouter.ts";
@@ -176,7 +175,6 @@ const layerForkAdvertisedTools = layerAdvertisedTools.pipe(
       Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
       Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-      Layer.mock(ContextThreadProjectMoveService.ThreadProjectMoveService)({}),
     ),
   ),
   Layer.provideMerge(

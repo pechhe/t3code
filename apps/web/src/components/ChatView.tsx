@@ -43,7 +43,6 @@ import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { closeThreadFind, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./chat/ThreadFindBar";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
-import { useProjectSuggestionBannerItem } from "./chat/ProjectSuggestionBanner";
 import { useSelectedWorkspace } from "../hooks/useSelectedWorkspace";
 import { ReleaseButton } from "./ReleaseButton";
 import { SlipJayRunnerControl } from "./SlipJayRunnerControl";
@@ -313,12 +312,7 @@ import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl"
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
 import { draftModelSelectionApplies, threadHasStarted } from "../lib/chatThreadActions";
-import { useDraftProjectUnchosen } from "../draftProjectChoiceStore";
-import {
-  isProjectSelectionRequired,
-  isUnstartedThreadShell,
-  serverThreadOwnsDraft,
-} from "./chat/draftWarmThread.logic";
+import { isUnstartedThreadShell, serverThreadOwnsDraft } from "./chat/draftWarmThread.logic";
 import { useWarmDraftThread } from "./chat/useWarmDraftThread";
 import {
   deriveLogicalProjectKeyFromSettings,
@@ -1297,7 +1291,6 @@ export default function ChatView(props: ChatViewProps) {
     draftThread !== null &&
     localDraftThread !== undefined &&
     isUnstartedThreadShell(serverThreadShell);
-  const projectUnchosen = useDraftProjectUnchosen(draftId);
   const canCheckoutPullRequestIntoThread = canWriteSourceControl && isLocalDraftThread;
   const activeThreadId = activeThread?.id ?? null;
   // Turn items can lag projection hydration; keep the environment locked through that gap.
@@ -1588,7 +1581,6 @@ export default function ChatView(props: ChatViewProps) {
     threadId,
     draftThread,
     projectId: activeProject?.id ?? null,
-    projectUnchosen,
     shell: serverThreadShell,
     modelSelection:
       localDraftThread === undefined ||
@@ -3235,10 +3227,6 @@ export default function ChatView(props: ChatViewProps) {
       : null,
     messages,
   );
-  const projectSuggestionBanner = useProjectSuggestionBannerItem(
-    activeThreadShell ?? null,
-    activeProjectIsScratch,
-  );
   const threadHandoffBannerItem = useThreadHandoffBannerItem(activeThreadShell);
   const threadHygieneBannerItem = useThreadHygieneBannerItem({
     threadKey: routeThreadKey,
@@ -3307,8 +3295,6 @@ export default function ChatView(props: ChatViewProps) {
           ]
         : [];
     const limitRecoveryItems = limitRecoveryBanner === null ? [] : [limitRecoveryBanner];
-    const projectSuggestionItems =
-      projectSuggestionBanner === null ? [] : [projectSuggestionBanner];
     const usageLimitsItems = usageLimitsBanner === null ? [] : [usageLimitsBanner];
     const projectCloneItems = projectCloneBannerItem === null ? [] : [projectCloneBannerItem];
     // An approval's feedback goes to that approval; the armed session waits for the next message.
@@ -3333,7 +3319,6 @@ export default function ChatView(props: ChatViewProps) {
         ...limitRecoveryItems,
         ...usageLimitsItems,
         ...projectCloneItems,
-        ...projectSuggestionItems,
         ...freshSessionItems,
         ...heldSendItems,
         ...systemComposerBannerItems,
@@ -3349,7 +3334,6 @@ export default function ChatView(props: ChatViewProps) {
       ...limitRecoveryItems,
       ...usageLimitsItems,
       ...projectCloneItems,
-      ...projectSuggestionItems,
       ...freshSessionItems,
       ...heldSendItems,
       ...systemComposerBannerItems,
@@ -4758,11 +4742,9 @@ export default function ChatView(props: ChatViewProps) {
                                 forceExpandedOnMobile={
                                   forceExpandedMobileComposer && isDraftHeroState
                                 }
-                                projectSelectionRequired={isProjectSelectionRequired({
-                                  isDraft: isLocalDraftThread,
-                                  hasProject: activeProject !== null,
-                                  projectUnchosen,
-                                })}
+                                projectSelectionRequired={
+                                  isLocalDraftThread && activeProject === null
+                                }
                                 phase={phase}
                                 canSteer={canSteer}
                                 canInterrupt={canInterruptRunningThread}

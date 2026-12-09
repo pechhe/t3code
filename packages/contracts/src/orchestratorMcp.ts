@@ -930,10 +930,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
     threadId: ThreadId,
     handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
   }),
-  /** The project here; omit it only with `scratch`. */
-  projectId: Schema.optional(ProjectId),
-  /** Continue in this environment's No project, as a thread from the sender's No project does. */
-  scratch: Schema.optional(Schema.Boolean),
+  projectId: ProjectId,
   title: TrimmedNonEmptyString.check(Schema.isMaxLength(512)),
   modelSelection: ModelSelection,
   runtimeMode: Schema.optional(RuntimeMode),
@@ -1000,14 +997,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
       }),
     ).check(Schema.isMaxLength(50)),
   ),
-}).check(
-  Schema.makeFilter(
-    (input) =>
-      input.projectId !== undefined ||
-      input.scratch === true ||
-      "projectId is required unless scratch is true.",
-  ),
-);
+});
 export type OrchestratorMcpThreadImportInput = typeof OrchestratorMcpThreadImportInput.Type;
 
 /** The message that starts a moved thread's first turn where it landed. */

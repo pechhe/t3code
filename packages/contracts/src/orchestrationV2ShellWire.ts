@@ -142,7 +142,6 @@ export const THREAD_SHELL_WIRE_POLICY = {
   pendingReleaseApprovals: "keep",
   workItem: "keep",
   workFocus: "keep",
-  projectSuggestion: "keep",
   compactAt: "keep",
   readOnCompletionRunId: "keep",
 } as const satisfies ShellWirePolicy<ThreadShellEncoded, ThreadShellDerivedKey>;

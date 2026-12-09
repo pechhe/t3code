@@ -1,7 +1,5 @@
 import {
-  CommandId,
-  MessageId,
-  type ProjectId,
+  type CommandId,
   type RuntimeRequestId,
   ThreadId,
   type OrchestrationV2ThreadProjection,
@@ -10,7 +8,6 @@ import {
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
@@ -26,10 +23,7 @@ import {
 } from "../../threadAccess.ts";
 import * as RunSetupRecorder from "../../../agents/RunSetupRecorder.ts";
 import * as RunSetupStoreModule from "../../../agents/RunSetupStore.ts";
-import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
-import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
-import * as ThreadProjectMove from "../../../orchestration-v2/ThreadProjectMoveService.ts";
 import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedTaskModes.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -65,31 +59,6 @@ const dispatch = Effect.fn("mcp.dispatchThreadCommand")(function* (
     .dispatch(command({ commandId: yield* newCommandId(), threadId: projection.thread.id }))
     .pipe(Effect.mapError(dispatchFailure));
   return { sequence: result.sequence };
-});
-
-const invalid = (message: string) =>
-  new OrchestratorMcpFailure({ code: "invalid_request", message });
-
-/** Refuses unless the thread is in No project and the target is another live project. */
-const assertMovableToProject = Effect.fn("mcp.assertMovableToProject")(function* (
-  threadProjectId: ProjectId,
-  targetProjectId: ProjectId,
-) {
-  const projects = yield* ProjectService.ProjectService;
-  const scratchRoot = yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-    Effect.flatMap((folders) => folders.scratchRoot),
-  );
-  const scratchProject = Option.isNone(scratchRoot)
-    ? undefined
-    : Option.getOrUndefined(
-        yield* projects.getByWorkspaceRoot(scratchRoot.value).pipe(Effect.mapError(unavailable)),
-      );
-  if (scratchProject?.id !== threadProjectId)
-    return yield* invalid("Only a No project thread can move into a project.");
-  if (targetProjectId === threadProjectId)
-    return yield* invalid("Choose a project other than No project.");
-  const target = yield* projects.getById(targetProjectId).pipe(Effect.mapError(unavailable));
-  if (Option.isNone(target)) return yield* invalid("The project was not found.");
 });
 
 /**
@@ -227,58 +196,6 @@ export const handlers = {
           };
         }),
       });
-    }),
-  ),
-  t3_thread_suggest_project: writesThread(
-    (input: {
-      readonly projectId: ProjectId;
-      readonly reason: string;
-      readonly threadId?: never;
-    }) =>
-      Effect.gen(function* () {
-        const { threads, projection } = yield* readThread(undefined);
-        yield* assertMovableToProject(projection.thread.projectId, input.projectId);
-        if (projection.thread.projectSuggestion != null)
-          return yield* invalid("This thread already has a project suggestion.");
-        const result = yield* threads
-          .dispatch({
-            type: "thread.metadata.update",
-            commandId: yield* newCommandId(),
-            threadId: projection.thread.id,
-            projectSuggestion: { projectId: input.projectId, reason: input.reason },
-          })
-          .pipe(Effect.mapError(dispatchFailure));
-        return { sequence: result.sequence };
-      }),
-  ),
-  t3_thread_move_to_project: writesThread((input) =>
-    Effect.gen(function* () {
-      const { projection } = yield* readThread(input.threadId);
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const commandId = yield* newCommandId();
-      // A self-move reads as the chat continuing: its next turn starts there with the
-      // conversation carried over, so T3 writes the continuation unless the agent names a
-      // next step. Another thread moving this one says what happens next, or nothing does.
-      const continues = scope.thread?.threadId === projection.thread.id;
-      const result = yield* (yield* ThreadProjectMove.ThreadProjectMoveService)
-        .move({
-          commandId,
-          threadId: projection.thread.id,
-          projectId: input.projectId,
-          continuation:
-            input.continuationPrompt === undefined && !continues
-              ? undefined
-              : {
-                  commandId: CommandId.make(`${commandId}:continuation`),
-                  messageId: MessageId.make(`${commandId}:continuation`),
-                  ...(input.continuationPrompt === undefined
-                    ? {}
-                    : { text: input.continuationPrompt }),
-                  senderThreadId: scope.thread?.threadId,
-                },
-        })
-        .pipe(Effect.mapError((error) => invalid(error.message)));
-      return { sequence: result.sequence };
     }),
   ),
   t3_thread_transfer: McpToolAccess.either(

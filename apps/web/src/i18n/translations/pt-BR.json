@@ -9003,17 +9003,6 @@
   "95f022c48452dc26": "Erro desconhecido de remoção do IndexedDB",
   "209af684ae725118": "Erro desconhecido de cursor do IndexedDB",
   "3d972ff4e82a7a4a": "O armazenamento seguro do desktop não está disponível neste contexto do sistema.",
-  "d097ecc016e2569f": [
-    "Moved ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -9061,17 +9050,6 @@
       {
         "one": [["count"], " rascunho descartado"],
         "other": [["count"], " rascunhos descartados"]
-      }
-    ]
-  ],
-  "182ac2cf61860047": [
-    "Undid move of ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -12998,7 +12976,6 @@
   "2851d4a61427a90d": "Seus túneis acabaram (eles custam dinheiro para nós).",
   "923433741e1c10a2": "Conectado",
   "55deb73d09aefc3a": "Aguardando aprovação…",
-  "6812b206d45ffb8f": "Move to project",
   "98d972592024c01a": "Não foi possível abrir o link",
   "66c2203e8ec53f5e": "Não foi possível adicionar o backend",
   "54012076139dd46f": "Falha ao adicionar o backend.",

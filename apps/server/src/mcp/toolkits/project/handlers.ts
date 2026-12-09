@@ -794,29 +794,7 @@ export const handlers = {
             message: "Every message needs a createdAt that is a date.",
           });
         const projects = yield* access;
-        if ((input.scratch === true) === (input.projectId !== undefined))
-          return yield* new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message: "Pass projectId, or scratch:true for the No project here.",
-          });
-        if (
-          input.scratch === true &&
-          (input.bundle !== undefined || input.worktreePath !== undefined)
-        )
-          return yield* new OrchestratorMcpFailure({
-            code: "invalid_request",
-            message:
-              "A thread moving into the No project carries no checkout; omit bundle and worktreePath.",
-          });
-        const projectId =
-          input.projectId ??
-          (yield* ManagedProjectFolders.ManagedProjectFolders.pipe(
-            Effect.flatMap((folders) => folders.ensureScratchProject),
-            Effect.mapError(
-              (error) =>
-                new OrchestratorMcpFailure({ code: "orchestration_error", message: error.message }),
-            ),
-          )).projectId;
+        const { projectId } = input;
         const project = yield* projects
           .getById(projectId)
           .pipe(Effect.mapError(unavailable), Effect.map(Option.getOrUndefined));
@@ -940,11 +918,10 @@ export const handlers = {
                 uploadOwner: McpInvocationContext.pendingUploadOwner(scope),
               });
         // A moved thread keeps its group only where Thread groups is on.
-        const { group, scratch: _scratch, ...moved } = input;
+        const { group, ...moved } = input;
         return yield* imports
           .importThread({
             ...moved,
-            projectId,
             ...(scope.threadGroups === true && group !== undefined ? { group } : {}),
             ...(worktreePath === undefined ? {} : { worktreePath }),
             runtimeMode: offeredMode,

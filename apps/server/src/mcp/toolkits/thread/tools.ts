@@ -21,7 +21,6 @@ import {
   RunId,
   NonNegativeInt,
   PositiveInt,
-  ProjectId,
   RunSetupReportEntry,
   clampedPositiveInt,
 } from "@t3tools/contracts";
@@ -30,13 +29,10 @@ import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
 import * as RunSetupStoreModule from "../../../agents/RunSetupStore.ts";
-import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
-import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ThreadDirectory from "../../../peers/ThreadDirectory.ts";
 import * as ScheduledTaskService from "../../../scheduledTasks/ScheduledTaskService.ts";
-import * as ThreadProjectMoveService from "../../../orchestration-v2/ThreadProjectMoveService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
@@ -245,34 +241,6 @@ const ThreadTransferTool = Tool.make("t3_thread_transfer", {
   ]),
 }).annotate(Tool.Destructive, true);
 
-const projectMoveDependencies = [
-  ...commandTool.dependencies,
-  ProjectService.ProjectService,
-  ManagedProjectFolders.ManagedProjectFolders,
-];
-const ThreadSuggestProjectTool = Tool.make("t3_thread_suggest_project", {
-  ...commandTool,
-  description:
-    "Suggest moving this No project chat into one of the user's projects (see t3_project_list) when the conversation clearly belongs there. T3 shows one banner with Move and Keep, and the chat moves only if they choose Move. Use it only in a No project thread when the fit is clear: a thread takes one suggestion, and a dismissed one is final. reason is one short line shown to the user.",
-  parameters: Schema.Struct({ projectId: ProjectId, reason: TrimmedNonEmptyString }),
-  dependencies: projectMoveDependencies,
-})
-  .annotate(Tool.Title, "Suggest a project for this chat")
-  .annotate(Tool.Destructive, false);
-const ThreadMoveToProjectTool = Tool.make("t3_thread_move_to_project", {
-  ...commandTool,
-  description:
-    "Move a No project thread into a project in place: it keeps its id and history and continues in the project's workspace (one it already holds, a fresh SlipJay workspace prepared for its next turn, otherwise the project root). Moving this thread ends the turn, and the next starts in the project with the conversation carried over. continuationPrompt is only a one-sentence next step the conversation does not already say: a thread moving itself needs none, another moving this one must give it. If the user chose Keep on an earlier move or suggestion, move only when they ask again. Omit threadId for this thread.",
-  parameters: Schema.Struct({
-    threadId: Schema.optional(ThreadId),
-    projectId: ProjectId,
-    continuationPrompt: Schema.optional(TrimmedNonEmptyString),
-  }),
-  dependencies: [...commandTool.dependencies, ThreadProjectMoveService.ThreadProjectMoveService],
-})
-  .annotate(Tool.Title, "Move a chat into a project")
-  .annotate(Tool.Destructive, false);
-
 const ThreadSearchTool = Tool.make("t3_thread_search", {
   ...commandTool,
   description:
@@ -326,8 +294,6 @@ const SubmitOutputTool = Tool.make("t3_submit_output", {
 export const ThreadToolkit = Toolkit.make(
   ScheduledTaskRunTool,
   ThreadSearchTool,
-  ThreadSuggestProjectTool,
-  ThreadMoveToProjectTool,
   ThreadSetupTool,
   ThreadConfigureTool,
   ThreadTransferTool,

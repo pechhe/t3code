@@ -8924,17 +8924,6 @@
   "95f022c48452dc26": "Okänt borttagningsfel i IndexedDB",
   "209af684ae725118": "Okänt markörfel i IndexedDB",
   "3d972ff4e82a7a4a": "Skrivbordsappens säkra lagring är inte tillgänglig i den här systemkontexten.",
-  "d097ecc016e2569f": [
-    "Moved ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
   "fc37d0dc21caa8aa": [
     "Markerade ",
     [
@@ -8987,17 +8976,6 @@
       {
         "one": [["count"], " utkast"],
         "other": [["count"], " utkast"]
-      }
-    ]
-  ],
-  "182ac2cf61860047": [
-    "Undid move of ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -12910,7 +12888,6 @@
   "2851d4a61427a90d": "Du har slut på tunnlar (de kostar oss pengar).",
   "923433741e1c10a2": "Ansluten",
   "55deb73d09aefc3a": "Väntar på godkännande…",
-  "6812b206d45ffb8f": "Move to project",
   "98d972592024c01a": "Kunde inte öppna länken",
   "66c2203e8ec53f5e": "Kunde inte lägga till backend",
   "54012076139dd46f": "Det gick inte att lägga till backend.",

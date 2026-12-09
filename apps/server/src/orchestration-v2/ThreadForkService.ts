@@ -111,12 +111,9 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         handoff: _sourceHandoff,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _sourceGroup,
-        projectSuggestion: _sourceProjectSuggestion,
         workFocus: _sourceWorkFocus,
-        // Attachments stay held by the thread that attached them, and a move's Undo belongs
-        // to the moved thread.
+        // Attachments stay held by the thread that attached them.
         workspaceAttachments: _sourceWorkspaceAttachments,
-        projectMove: _sourceProjectMove,
         // One thread owns an Arc's run, and watching stays the source thread's.
         arcRun: _sourceArcRun,
         autonomousRun: _sourceAutonomousRun,

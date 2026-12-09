@@ -8216,17 +8216,6 @@
   "95f022c48452dc26": "未知的 IndexedDB 移除错误",
   "209af684ae725118": "未知的 IndexedDB 游标错误",
   "3d972ff4e82a7a4a": "此系统环境下无法使用桌面安全存储。",
-  "d097ecc016e2569f": [
-    "Moved ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
-      }
-    ]
-  ],
   "fc37d0dc21caa8aa": [
     "已搞定 ",
     [
@@ -8274,17 +8263,6 @@
       "plural",
       {
         "other": [["count"], " 个草稿"]
-      }
-    ]
-  ],
-  "182ac2cf61860047": [
-    "Undid move of ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " thread"],
-        "other": [["count"], " threads"]
       }
     ]
   ],
@@ -12028,7 +12006,6 @@
   "2851d4a61427a90d": "你的隧道已用完（隧道需要我们付费）。",
   "923433741e1c10a2": "已连接",
   "55deb73d09aefc3a": "等待批准…",
-  "6812b206d45ffb8f": "Move to project",
   "98d972592024c01a": "无法打开链接",
   "66c2203e8ec53f5e": "无法添加后端",
   "54012076139dd46f": "无法添加后端。",

@@ -4,13 +4,13 @@ Use a separate thread for each task. Choose **New worktree** when a task needs i
 
 ## Start a thread
 
-- **Web and desktop**: The sidebar button and `mod+n` open the new-thread screen without a project, so a thread never lands in the wrong project by default. Pick a project from the chips under the question (with a chip focused, type a project's name to jump to it), or press `mod+shift+n` to start in your current project. A machine that cannot run threads without a project starts in your current project. To reuse an existing worktree, choose **New thread in this worktree** from the branch toolbar.
+- **Web and desktop**: **New thread** opens the project picker when you have multiple open projects (unless the sidebar is filtered to one project). `Shift`-click to start in the current project. To reuse an existing worktree, choose **New thread in this worktree** from the branch toolbar.
 - **Mobile**: **New thread** uses the current, filtered, or last-opened project. Disable **Settings → General → Use last project** to pick every time.
 - **Defaults**: New threads inherit your last model and mode unless the project sets its own model default.
 
 ### Start without a project
 
-Threads don't require a project. On the new-thread screen the composer stays locked until you pick a project chip or **No project** (or press `mod+alt+n` on web/desktop); picking one starts the thread's workspace and agent while you type, so sending starts the agent at once. A thread without a project is a scratch thread in `~/.t3/scratch/<date>-<slug>-<id>`. On web and desktop it starts on the machine the composer's machine switch was last left on (this device until you move it); on mobile, on the machine of the project you picked it from.
+Threads don't require a project. Pick **No project** (or press `mod+alt+n` on web/desktop) to start a scratch thread in `~/.t3/scratch/<date>-<slug>-<id>`. On web and desktop it starts on the machine the composer's machine switch was last left on (this device until you move it); on mobile, on the machine of the project you picked it from.
 
 - Deleting a scratch thread leaves its folder on disk.
 - Git branch, worktree, and diff controls are hidden until the agent attaches a workspace in a project (see [Work across projects](#work-across-projects)), and scratch threads are unavailable if your T3 data directory itself is inside a Git repo.

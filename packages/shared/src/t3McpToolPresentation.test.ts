@@ -49,7 +49,7 @@ describe("resolveT3McpToolDefinition", () => {
     for (const [action, tool] of [
       ["settle", "t3_thread_organize"],
       ["mark_unread", "t3_thread_organize"],
-      ["move_to_project", "t3_thread_move_to_project"],
+      ["configure", "t3_thread_configure"],
       ["rename", "t3_thread_update"],
     ])
       expect(resolveT3McpToolDefinition("t3_thread_update", { action })?.displayName).toBe(

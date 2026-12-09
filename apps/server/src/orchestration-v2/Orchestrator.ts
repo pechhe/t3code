@@ -919,9 +919,6 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.arc-run":
     case "thread.arc-run.wake":
     case "thread.workspace-attachment.update":
-    case "thread.project-move.record":
-    case "thread.project.move":
-    case "thread.project.move.undo":
     case "thread.pull-request-watch.checks-reopen":
     case "thread.pull-request.sync":
     case "thread.title.regeneration.complete":
@@ -5877,80 +5874,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     );
   });
 
-  /**
-   * The thread a project move leaves: the target project and its primary workspace, with
-   * what Undo needs to put it back. An attachment the chat held at that path
-   * becomes its primary workspace. Revert restores the recorded state while the chat has not
-   * run since the move.
-   */
-  const recordProjectMove = Effect.fn("orchestrationV2.recordProjectMove")(function* (
-    command: Extract<OrchestrationV2ServerCommand, { readonly type: "thread.project-move.record" }>,
-    thread: OrchestrationV2AppThread,
-    now: DateTime.Utc,
-  ) {
-    const refuse = (cause: string) =>
-      new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause,
-      });
-    const { runs } = yield* loadProjectionForCommand(command, ["runs"]);
-    const attachments = thread.workspaceAttachments ?? [];
-    const { change } = command;
-    if (change.action === "apply") {
-      if (change.fromProjectId !== thread.projectId)
-        return yield* refuse(
-          `Thread ${thread.id} is no longer in project ${change.fromProjectId}.`,
-        );
-      if (change.projectId === thread.projectId)
-        return yield* refuse(`Thread ${thread.id} is already in project ${change.projectId}.`);
-      const promoted =
-        liveWorkspaceAttachments(thread).find(
-          (attachment) =>
-            attachment.projectId === change.projectId &&
-            attachment.workspacePath === change.worktreePath,
-        ) ?? null;
-      return {
-        // Only the promoted attachment leaves the list, so Undo, which restores it, gives back
-        // exactly the attachments the chat had.
-        ...withWorkspaceAttachments(
-          thread,
-          attachments.filter((attachment) => attachment !== promoted),
-        ),
-        projectId: change.projectId,
-        worktreePath: change.worktreePath,
-        branch: change.branch,
-        workspaceIssue: change.workspaceIssue,
-        projectMove: {
-          fromProjectId: thread.projectId,
-          fromWorktreePath: thread.worktreePath,
-          fromBranch: thread.branch,
-          fromWorkspaceIssue: thread.workspaceIssue ?? null,
-          promotedAttachment: promoted,
-          pendingWorkspace: change.pendingWorkspace,
-          runCount: runs.length,
-        },
-        updatedAt: now,
-      } satisfies OrchestrationV2AppThread;
-    }
-    const move = thread.projectMove;
-    if (move == null) return yield* refuse(`Thread ${thread.id} has no project move to undo.`);
-    if (runs.length > move.runCount)
-      return yield* refuse("The chat has run in the project since it moved, so it stays there.");
-    return {
-      ...withWorkspaceAttachments(
-        thread,
-        move.promotedAttachment === null ? attachments : [...attachments, move.promotedAttachment],
-      ),
-      projectId: move.fromProjectId,
-      worktreePath: move.fromWorktreePath,
-      branch: move.fromBranch,
-      workspaceIssue: move.fromWorkspaceIssue,
-      projectMove: null,
-      updatedAt: now,
-    } satisfies OrchestrationV2AppThread;
-  });
-
   // Deleted after the share change commits: the files of waiting messages it dismissed or dropped.
   const releaseGuestAttachments = (
     command: { readonly commandId: CommandId; readonly threadId: ThreadId },
@@ -6069,7 +5992,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             | "thread.mark-read"
             | "thread.mark-unread"
             | "thread.metadata.update"
-            | "thread.project-move.record"
             | "thread.workspace.move"
             | "thread.pull-request.link"
             | "thread.pull-request.unlink"
@@ -6197,17 +6119,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           commandType: command.type,
           cause: `Thread ${command.threadId} branch changed before the metadata update could be applied.`,
-        });
-      }
-      if (
-        command.type === "thread.metadata.update" &&
-        typeof command.projectSuggestion === "object" &&
-        thread.projectSuggestion != null
-      ) {
-        return yield* new OrchestratorDispatchError({
-          commandId: command.commandId,
-          commandType: command.type,
-          cause: `Thread ${command.threadId} already has a project suggestion.`,
         });
       }
       if (command.type === "thread.metadata.update" && command.expectedEmpty === true) {
@@ -6598,7 +6509,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachSessionIds = new Set(
         command.type === "thread.archive" || command.type === "thread.settle"
           ? (providerContext?.providerSessions ?? []).map((session) => session.id)
-          : command.type === "thread.project-move.record" || workspaceSessionsDetach
+          : workspaceSessionsDetach
             ? (providerContext?.providerSessions ?? []).map((session) => session.id)
             : command.type === "thread.runtime-mode.set"
               ? (providerContext?.providerSessions ?? [])
@@ -6824,14 +6735,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ),
               )
           : null;
-      const projectMoveThread =
-        command.type === "thread.project-move.record"
-          ? yield* recordProjectMove(command, thread, now)
-          : null;
       const updatedThread: OrchestrationV2AppThread = (() => {
         switch (command.type) {
-          case "thread.project-move.record":
-            return projectMoveThread!;
           case "thread.archive":
             return {
               // Archiving ends every wait without a wake and suppresses stale in-flight attention.
@@ -7095,19 +7000,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ...(command.workFocus === undefined
                 ? {}
                 : { workFocus: makeWorkFocus(command.workFocus, now) }),
-              ...(command.projectSuggestion === undefined
-                ? {}
-                : {
-                    projectSuggestion:
-                      command.projectSuggestion === "dismissed"
-                        ? thread.projectSuggestion
-                          ? {
-                              ...thread.projectSuggestion,
-                              dismissedAt: thread.projectSuggestion.dismissedAt ?? now,
-                            }
-                          : null
-                        : { ...command.projectSuggestion, suggestedAt: now, dismissedAt: null },
-                  }),
               ...(command.linkedPullRequest === undefined
                 ? {}
                 : {
@@ -7604,7 +7496,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             return "thread.marked-unread" as const;
           case "thread.workspace.move":
           case "thread.metadata.update":
-          case "thread.project-move.record":
           case "thread.title.regeneration.complete":
           case "thread.stance.set":
             return "thread.metadata-updated" as const;
@@ -7856,15 +7747,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       ? "Thread archived."
                       : command.type === "thread.settle"
                         ? "Thread settled."
-                        : command.type === "thread.project-move.record"
-                          ? "Project changed."
-                          : workspaceSessionsDetach
-                            ? "Workspace changed."
-                            : command.type === "thread.runtime-mode.set"
-                              ? "Runtime mode changed."
-                              : command.type === "thread.tool-overrides.set"
-                                ? "Tools changed."
-                                : "Provider or model selection changed.",
+                        : workspaceSessionsDetach
+                          ? "Workspace changed."
+                          : command.type === "thread.runtime-mode.set"
+                            ? "Runtime mode changed."
+                            : command.type === "thread.tool-overrides.set"
+                              ? "Tools changed."
+                              : "Provider or model selection changed.",
                 },
               });
               const pendingEffect = {
@@ -7879,15 +7768,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       ? "Thread archived."
                       : command.type === "thread.settle"
                         ? "Thread settled."
-                        : command.type === "thread.project-move.record"
-                          ? "Project changed."
-                          : workspaceSessionsDetach
-                            ? "Workspace changed."
-                            : command.type === "thread.runtime-mode.set"
-                              ? "Runtime mode changed."
-                              : command.type === "thread.tool-overrides.set"
-                                ? "Tools changed."
-                                : "Provider or model selection changed.",
+                        : workspaceSessionsDetach
+                          ? "Workspace changed."
+                          : command.type === "thread.runtime-mode.set"
+                            ? "Runtime mode changed."
+                            : command.type === "thread.tool-overrides.set"
+                              ? "Tools changed."
+                              : "Provider or model selection changed.",
                   // Terminal detaches revoke MCP credentials; reattachments need other detach reasons to preserve them.
                   ...(command.type === "thread.archive" ? { revokeMcpCredential: true } : {}),
                 },
@@ -19694,7 +19581,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.group.set":
       case "thread.tool-overrides.set":
       case "thread.mark-unread":
-      case "thread.project-move.record":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":
       case "thread.pull-request-link.sync":

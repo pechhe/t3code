@@ -54,10 +54,8 @@ const CONTROL_EXTRA_TOOLS = new Set(["t3_project_list"]);
 const SUPERSEDED_TOOLS = new Set([
   "create_threads",
   "t3_thread_configure",
-  "t3_thread_move_to_project",
   "t3_thread_organize",
   "t3_thread_transfer",
-  "t3_thread_suggest_project",
   "link_pull_request",
   "unlink_pull_request",
 ]);

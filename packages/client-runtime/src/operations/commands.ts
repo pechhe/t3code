@@ -315,14 +315,6 @@ export interface ForkSideChatInput extends CommandMetadata {
   readonly title?: string;
 }
 
-export interface MoveThreadToProjectInput extends ThreadCommandInput {
-  readonly projectId: ProjectId;
-}
-
-export type UndoMoveThreadToProjectInput = ThreadCommandInput;
-
-export type DismissProjectSuggestionInput = ThreadCommandInput;
-
 export interface MergeThreadBackInput extends CommandMetadata {
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
@@ -1380,41 +1372,6 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
     }),
   );
 });
-
-/** Moves a No project chat into a project in place; the server prepares its workspace there. */
-export const moveThreadToProject = Effect.fn("EnvironmentCommands.moveThreadToProject")(function* (
-  input: MoveThreadToProjectInput,
-) {
-  return yield* dispatch({
-    type: "thread.project.move",
-    commandId: yield* allocateCommandId(input),
-    threadId: input.threadId,
-    projectId: input.projectId,
-  });
-});
-
-/** Puts a moved chat back in No project while it has not run in the project. */
-export const undoMoveThreadToProject = Effect.fn("EnvironmentCommands.undoMoveThreadToProject")(
-  function* (input: UndoMoveThreadToProjectInput) {
-    return yield* dispatch({
-      type: "thread.project.move.undo",
-      commandId: yield* allocateCommandId(input),
-      threadId: input.threadId,
-    });
-  },
-);
-
-/** Keeps a No project chat where it is; the chat is not suggested a project again. */
-export const dismissProjectSuggestion = Effect.fn("EnvironmentCommands.dismissProjectSuggestion")(
-  function* (input: DismissProjectSuggestionInput) {
-    return yield* dispatch({
-      type: "thread.metadata.update",
-      commandId: yield* allocateCommandId(input),
-      threadId: input.threadId,
-      projectSuggestion: "dismissed",
-    });
-  },
-);
 
 export const mergeThreadBack = Effect.fn("EnvironmentCommands.mergeThreadBack")(function* (
   input: MergeThreadBackInput,

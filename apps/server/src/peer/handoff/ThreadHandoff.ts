@@ -47,7 +47,6 @@ import { ProjectToolkit } from "../../mcp/toolkits/project/tools.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
-import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import { forkParked } from "../../serverActivation.ts";
@@ -299,7 +298,6 @@ const make = Effect.gen(function* () {
   const forwarding = yield* PeerForwarding.PeerForwarding;
   const links = yield* PeerLinks.PeerLinks;
   const git = yield* HandoffGit.HandoffGit;
-  const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const wrapUpBound = yield* WrapUpBound;
   const taskFolders = yield* TaskFolders.TaskFolders;
   const httpClient = yield* HttpClient.HttpClient;
@@ -720,22 +718,22 @@ const make = Effect.gen(function* () {
     if (uncertain) recovering.set(threadId, handoff.handoffId);
     const scope = scopeFor(thread);
     const result = yield* Effect.gen(function* () {
-      // A No project thread continues in the No project there, with its conversation only:
-      // the folder is shared scratch space, not the thread's own work.
-      const scratch = yield* folders.isScratchProject(thread.projectId);
-      const projectId = scratch
-        ? undefined
-        : yield* remoteProject(scope, handoff.environmentId, thread.projectId, handoff.projectId);
+      const projectId = yield* remoteProject(
+        scope,
+        handoff.environmentId,
+        thread.projectId,
+        handoff.projectId,
+      );
       const project = yield* projects.getById(thread.projectId).pipe(
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      const cwd = scratch ? undefined : (thread.worktreePath ?? project?.workspaceRoot);
+      const cwd = thread.worktreePath ?? project?.workspaceRoot;
       // The other repositories the thread works in: its task folder's worktrees, or the
       // project's folders when it runs in the project folder itself. A retry confirming an
       // import skips them: the attempt that sent it already found them clean.
       const taskFolder =
-        scratch || thread.worktreePath === null || handoff.confirmingImport === true
+        thread.worktreePath === null || handoff.confirmingImport === true
           ? null
           : yield* taskFolders
               .find(thread.worktreePath)
@@ -847,7 +845,7 @@ const make = Effect.gen(function* () {
           threadId,
           handoffId: handoff.handoffId,
         },
-        ...(projectId === undefined ? { scratch: true } : { projectId }),
+        projectId,
         title: thread.title,
         modelSelection: thread.modelSelection,
         runtimeMode: yield* modeWithinLink(handoff.environmentId, thread.runtimeMode),
@@ -1097,10 +1095,9 @@ const make = Effect.gen(function* () {
           Effect.map((project) => Option.getOrUndefined(project)?.workspaceRoot),
           Effect.orElseSucceed(() => undefined),
         ));
-      const scratch = yield* folders.isScratchProject(records.thread.projectId);
       const blocked = yield* blockerOf(records.thread);
       // The move would refuse it once accepted, so no destination is offered.
-      const notGit = !scratch && cwd !== undefined && !(yield* git.canPack(cwd));
+      const notGit = cwd !== undefined && !(yield* git.canPack(cwd));
       return yield* Effect.forEach(
         listed,
         (link) =>
@@ -1119,7 +1116,6 @@ const make = Effect.gen(function* () {
               };
             }
             if (blocked !== null) return { ...destination, projectId: null, reason: blocked };
-            if (scratch) return { ...destination, projectId: null, reason: null, ...wrapsUp };
             if (notGit) {
               return {
                 ...destination,
@@ -1332,16 +1328,13 @@ const make = Effect.gen(function* () {
       if (blocked !== null) {
         return yield* new ThreadHandoffError({ reason: "refused", message: blocked });
       }
-      // Resolved once and kept, so a restart mid-move lands in the same project. A No project
-      // thread has none: it goes to the No project there.
-      const projectId = (yield* folders.isScratchProject(thread.projectId))
-        ? undefined
-        : yield* remoteProject(
-            scopeFor(thread),
-            input.environmentId,
-            thread.projectId,
-            projectHint,
-          );
+      // Resolved once and kept, so a restart mid-move lands in the same project.
+      const projectId = yield* remoteProject(
+        scopeFor(thread),
+        input.environmentId,
+        thread.projectId,
+        projectHint,
+      );
       const handoffId = (yield* random.uuidV4()).replaceAll("-", "");
       const busy = records.runs.some(
         (run) =>
@@ -1355,7 +1348,7 @@ const make = Effect.gen(function* () {
         handoffId,
         environmentId: input.environmentId,
         label: link.label,
-        ...(projectId === undefined ? {} : { projectId }),
+        projectId,
         ...(request?.continuationPrompt === undefined
           ? {}
           : { continuationPrompt: request.continuationPrompt }),

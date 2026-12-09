@@ -4,7 +4,7 @@
   "files": [
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
-      "maxChangedLines": 6177,
+      "maxChangedLines": 6053,
       "reason": "Core upstream orchestration engine; keep new fork handlers in fork-owned modules with thin dispatch hooks."
     },
     {
@@ -24,7 +24,7 @@
     },
     {
       "path": "packages/contracts/src/orchestrationV2.ts",
-      "maxChangedLines": 1053,
+      "maxChangedLines": 956,
       "reason": "Shared upstream wire schema; add only additive optional fields or fork-owned sub-modules."
     },
     {

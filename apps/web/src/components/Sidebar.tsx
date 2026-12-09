@@ -152,7 +152,6 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useStartNewThread } from "../hooks/useStartNewThread";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
@@ -1261,7 +1260,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   } | null>(null);
   const snoozingThreadKeysRef = useRef(new Set<string>());
   const removeFromSelection = useThreadSelectionStore((s) => s.removeFromSelection);
-  const startNewThread = useStartNewThread();
   const openAddProjectCommandPalette = () => {
     if (isMobile) setOpenMobile(false);
     openCommandPalette({ open: "add-project" });
@@ -3754,7 +3752,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return;
     }
     if (isMobile) setOpenMobile(false);
-    void startNewThread();
+    dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
   };
 
   const newThreadShortcutLabel =
@@ -3789,7 +3787,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   defaultProjectRef: context.defaultProjectRef,
                   handleNewThread,
                 }).then((started) => {
-                  if (!started) void startNewThread();
+                  if (!started) dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
                 });
               }}
             />

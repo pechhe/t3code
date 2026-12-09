@@ -20,7 +20,6 @@ import {
   type DraftThreadState,
   useComposerDraftStore,
 } from "../composerDraftStore";
-import { useDraftProjectChoiceStore } from "../draftProjectChoiceStore";
 import { newDraftId, newThreadId } from "../lib/utils";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
@@ -125,8 +124,6 @@ export function createNewThreadHandler(router: AnyRouter) {
       retargetDraftId?: DraftId;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
-      /** The draft opens with its project still to be chosen: the composer waits for a chip. */
-      projectUnchosen?: boolean;
       /**
        * Opens the project's draft for this thread group, which joins the group when sent. It is
        * never the project's ordinary draft, and an ordinary call never opens or changes it.
@@ -160,8 +157,6 @@ export function createNewThreadHandler(router: AnyRouter) {
     } = useComposerDraftStore.getState();
     // The seed never goes over text the user wrote: a draft can gain some while this awaits.
     const prepareOpenedDraft = (draftId: DraftId) => {
-      // Marked before the draft shows, so it never opens unlocked.
-      if (options?.projectUnchosen) useDraftProjectChoiceStore.getState().markUnchosen(draftId);
       if (options?.prompt === undefined) return;
       if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
       setPrompt(draftId, options.prompt);

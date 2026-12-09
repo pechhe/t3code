@@ -22,10 +22,7 @@ import { codexThreadRuntimeParams } from "../orchestration-v2/Adapters/CodexAdap
 import { codexTurnInstructionListing } from "../orchestration-v2/Adapters/CodexToolListing.ts";
 import type * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { buildCodexAdditionalContext } from "../provider/CodexDeveloperInstructions.ts";
-import {
-  NO_PROJECT_NOTE,
-  unreplacedWorkspaceNote,
-} from "../orchestration-v2/ProviderTurnStartService.ts";
+import { unreplacedWorkspaceNote } from "../orchestration-v2/ProviderTurnStartService.ts";
 import { buildPiRpcLaunch } from "../../../../packages/provider-pi/src/server/mcpInjection.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { BrowserSnapshotToolkit, BrowserToolkit } from "./toolkits/browser/tools.ts";
@@ -161,7 +158,6 @@ it("lists every tool the instructions its threads receive name", () => {
   // here rather than in a thread whose agent has no way to comply.
   const parentText = [
     T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-    NO_PROJECT_NOTE,
     unreplacedWorkspaceNote("/tmp/checkout"),
   ].join("\n");
   const parentNamed = toolsNamedIn(parentText);

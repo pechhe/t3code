@@ -142,7 +142,6 @@ import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 import { useAway } from "../state/away";
 import { useScratchProject } from "../hooks/useScratchProject";
-import { useMoveThreadToProject } from "../hooks/useMoveThreadToProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "../lib/triageTarget";
@@ -292,7 +291,6 @@ import { openLinkPullRequestDialog } from "./pullRequest/LinkPullRequestDialog";
 import { openLinkForgeItemDialog } from "./forgeItem/LinkForgeItemDialog";
 import { buildExportTranscriptItem } from "./exportTranscriptPaletteItem";
 import { buildChampionsItem } from "./champions/commandPaletteChampionItems";
-import { buildMoveToProjectItem } from "./commandPalette/moveToProjectItem";
 import { useForgeConnected } from "../state/forgeWorkItems";
 import { canShareWithGuestAtom } from "./chat/guestShareAvailability";
 import { openGuestShareDialog } from "./chat/guestShareDialogState";
@@ -549,7 +547,6 @@ function OpenCommandPaletteDialog(props: {
     startScratchThread,
   } = useScratchProject();
   const startTriage = useStartTriage();
-  const moveThreadToProject = useMoveThreadToProject();
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
   });
@@ -1605,15 +1602,6 @@ function OpenCommandPaletteDialog(props: {
       run: () => startScratchThread(scratchTargetEnvironmentId),
     });
   }
-
-  const moveToProjectItem = buildMoveToProjectItem({
-    resolve: messages,
-    activeThread,
-    projects,
-    scratchWorkspaceRootFor,
-    moveThreadToProject,
-  });
-  if (moveToProjectItem) actionItems.push(moveToProjectItem);
 
   if (triageEnvironmentId !== null && canTriage) {
     actionItems.push({

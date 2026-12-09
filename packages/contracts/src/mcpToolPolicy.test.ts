@@ -98,8 +98,6 @@ describe("consolidated tools", () => {
       "t3_thread_organize",
       "t3_thread_configure",
       "t3_thread_transfer",
-      "t3_thread_move_to_project",
-      "t3_thread_suggest_project",
       "link_pull_request",
       "unlink_pull_request",
     ]) {

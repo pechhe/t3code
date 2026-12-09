@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
-  isProjectSelectionRequired,
   isUnstartedThreadShell,
   serverThreadOwnsDraft,
   shouldLaunchWarmThread,
@@ -17,22 +16,10 @@ const session = (
   ...extra,
 });
 
-describe("isProjectSelectionRequired", () => {
-  it.each([
-    { isDraft: true, hasProject: true, projectUnchosen: true, required: true },
-    { isDraft: true, hasProject: false, projectUnchosen: false, required: true },
-    { isDraft: true, hasProject: true, projectUnchosen: false, required: false },
-    { isDraft: false, hasProject: false, projectUnchosen: true, required: false },
-  ])("locks typing only for a draft without a chosen project: %j", ({ required, ...input }) => {
-    expect(isProjectSelectionRequired(input)).toBe(required);
-  });
-});
-
 describe("shouldLaunchWarmThread", () => {
   const ready = {
     hasDraftSession: true,
     promoted: false,
-    projectChosen: true,
     hasProject: true,
     shellExists: false,
     alreadyAttempted: false,
@@ -45,7 +32,6 @@ describe("shouldLaunchWarmThread", () => {
     expect(shouldLaunchWarmThread({ ...ready, shellExists: true })).toBe(false);
   });
   it.each([
-    { projectChosen: false },
     { hasProject: false },
     { promoted: true },
     { hasDraftSession: false },

@@ -32,8 +32,6 @@ const declarations = {
   t3_thread_update: OrchestratorHandlers.handlers.t3_thread_update,
   t3_thread_organize: ThreadHandlers.handlers.t3_thread_organize,
   t3_thread_configure: ThreadHandlers.handlers.t3_thread_configure,
-  t3_thread_move_to_project: ThreadHandlers.handlers.t3_thread_move_to_project,
-  t3_thread_suggest_project: ThreadHandlers.handlers.t3_thread_suggest_project,
   t3_thread_transfer: ThreadHandlers.handlers.t3_thread_transfer,
 } satisfies Record<ThreadUpdateRoute, unknown>;
 
@@ -41,8 +39,6 @@ const tools: Record<ThreadUpdateRoute, Tool.Any> = {
   t3_thread_update: OrchestratorToolkit.tools.t3_thread_update,
   t3_thread_organize: ThreadToolkit.tools.t3_thread_organize,
   t3_thread_configure: ThreadToolkit.tools.t3_thread_configure,
-  t3_thread_move_to_project: ThreadToolkit.tools.t3_thread_move_to_project,
-  t3_thread_suggest_project: ThreadToolkit.tools.t3_thread_suggest_project,
   t3_thread_transfer: ThreadToolkit.tools.t3_thread_transfer,
 };
 

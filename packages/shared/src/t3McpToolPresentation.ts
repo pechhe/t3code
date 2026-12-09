@@ -470,14 +470,6 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_thread_configure: tool(["Use", "Using", "Used", "thread model settings"], "thread-configure"),
   t3_thread_transfer: tool(["Use", "Using", "Used", "thread transfers"], "thread-fork"),
   t3_thread_fork: tool(["Fork", "Forking", "Requested a fork of", "this thread"], "thread-fork"),
-  t3_thread_suggest_project: tool(
-    ["Suggest", "Suggesting", "Suggested", "a project for this chat"],
-    "thread-update",
-  ),
-  t3_thread_move_to_project: tool(
-    ["Move", "Moving", "Moved", "this chat into a project"],
-    "worktree-handoff",
-  ),
   t3_thread_merge_back: tool(
     ["Merge", "Merging", "Requested a merge of", "thread context"],
     "thread-merge",
@@ -634,8 +626,6 @@ const ACTION_TOOLS: Readonly<Record<string, (action: string) => string | undefin
     (
       {
         configure: "t3_thread_configure",
-        move_to_project: "t3_thread_move_to_project",
-        suggest_project: "t3_thread_suggest_project",
         fork: "t3_thread_fork",
         merge_back: "t3_thread_merge_back",
         transfers: "t3_thread_transfers",

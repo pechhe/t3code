@@ -53,7 +53,6 @@ import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProviderAdapterRegistryV2 from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadProjectMoveService from "../orchestration-v2/ThreadProjectMoveService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as FleetSummaryService from "../fleet/FleetSummaryService.ts";
@@ -142,7 +141,6 @@ const serviceMocks = Layer.mergeAll(
   Layer.mock(ProviderAdapterRegistryV2.ProviderAdapterRegistryV2)({}),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
-  Layer.mock(ThreadProjectMoveService.ThreadProjectMoveService)({}),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
   // Never queried: the registry only describes tools.
@@ -285,7 +283,6 @@ it.effect("gives an editor every toolkit, including what used to be workspace-on
     // One tool each for launching, changing a thread and linking pull requests.
     for (const retired of [
       "create_threads",
-      "t3_thread_move_to_project",
       "t3_thread_organize",
       "link_pull_request",
       "unlink_pull_request",

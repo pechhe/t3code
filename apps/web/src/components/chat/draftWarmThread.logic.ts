@@ -1,7 +1,7 @@
 /**
  * A draft with a project chosen launches its server thread while the user types, so Send only
- * dispatches the first message. These are the decisions around that: when the composer waits for
- * a project, when to launch, and which launched-but-never-used threads to give back.
+ * dispatches the first message. These are the decisions around that: when to launch, and which
+ * launched-but-never-used threads to give back.
  */
 
 interface WarmShell {
@@ -25,20 +25,10 @@ export function serverThreadOwnsDraft(shell: WarmShell | null | undefined): bool
   return shell != null && !isUnstartedThreadShell(shell);
 }
 
-/** The composer waits for a project chip while the draft has none, or none was picked yet. */
-export function isProjectSelectionRequired(input: {
-  readonly isDraft: boolean;
-  readonly hasProject: boolean;
-  readonly projectUnchosen: boolean;
-}): boolean {
-  return input.isDraft && (!input.hasProject || input.projectUnchosen);
-}
-
 /** Launch once per draft thread: a failed launch is not retried, Send then creates the thread itself. */
 export function shouldLaunchWarmThread(input: {
   readonly hasDraftSession: boolean;
   readonly promoted: boolean;
-  readonly projectChosen: boolean;
   readonly hasProject: boolean;
   readonly shellExists: boolean;
   readonly alreadyAttempted: boolean;
@@ -49,7 +39,6 @@ export function shouldLaunchWarmThread(input: {
   return (
     input.hasDraftSession &&
     !input.promoted &&
-    input.projectChosen &&
     input.hasProject &&
     !input.shellExists &&
     !input.alreadyAttempted &&

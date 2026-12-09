@@ -643,27 +643,6 @@ const OrchestrationV2ThreadWorkFocusJson = OrchestrationV2ThreadWorkFocus.mapFie
   updatedAt: Schema.DateTimeUtcFromString,
 }));
 
-/**
- * A project an agent suggested for its own No project chat. The user moves the
- * chat there or keeps it; a dismissed suggestion stays recorded so the chat is
- * suggested at most once.
- */
-export const OrchestrationV2ThreadProjectSuggestion = Schema.Struct({
-  projectId: ProjectId,
-  reason: TrimmedNonEmptyString,
-  suggestedAt: Schema.DateTimeUtc,
-  dismissedAt: Schema.NullOr(Schema.DateTimeUtc),
-});
-export type OrchestrationV2ThreadProjectSuggestion =
-  typeof OrchestrationV2ThreadProjectSuggestion.Type;
-
-export const OrchestrationV2ThreadProjectSuggestionJson =
-  OrchestrationV2ThreadProjectSuggestion.mapFields((fields) => ({
-    ...fields,
-    suggestedAt: Schema.DateTimeUtcFromString,
-    dismissedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
-  }));
-
 /** A one-shot watch. Only a thread target may name another environment; the rest are local to the watcher's. */
 export const OrchestrationV2WatchTarget = Schema.Union([
   Schema.Struct({
@@ -931,25 +910,6 @@ export const OrchestrationV2WorkspaceAttachment = Schema.Struct({
 export type OrchestrationV2WorkspaceAttachment = typeof OrchestrationV2WorkspaceAttachment.Type;
 
 /**
- * Where a No project chat was before T3 moved it into a project, kept so Undo can put it
- * back. The move keeps the thread itself: only its project and workspace change.
- */
-export const OrchestrationV2ThreadProjectMove = Schema.Struct({
-  fromProjectId: ProjectId,
-  fromWorktreePath: Schema.NullOr(TrimmedNonEmptyString),
-  fromBranch: Schema.NullOr(TrimmedNonEmptyString),
-  fromWorkspaceIssue: Schema.NullOr(PositiveInt),
-  /** The attachment in the target project that became the primary workspace. */
-  promotedAttachment: Schema.NullOr(OrchestrationV2WorkspaceAttachment),
-  /** The chat runs in the project's default workspace, which a turn prepares whenever the
-      chat has none, including after a cancelled preparation. */
-  pendingWorkspace: Schema.Boolean,
-  /** Runs the thread had when it moved; Undo is refused once it has another. */
-  runCount: NonNegativeInt,
-});
-export type OrchestrationV2ThreadProjectMove = typeof OrchestrationV2ThreadProjectMove.Type;
-
-/**
  * `openedAt` is the latest open time for recency sorting.
  * `score` is an open count that halves every two weeks, as of `scoredAt ?? openedAt`.
  * `picks` stores lowercase palette queries, newest first.
@@ -1082,11 +1042,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
    */
   workspaceIssue: Schema.optional(Schema.NullOr(PositiveInt)),
   workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocus)),
-  projectSuggestion: Schema.optional(Schema.NullOr(OrchestrationV2ThreadProjectSuggestion)),
   /** This thread's compact-at point, in context tokens; absent or null follows the provider's setting. */
   compactAt: Schema.optional(Schema.NullOr(PositiveInt)),
-  /** The last move from No project into a project, until Undo or the next run makes it final. */
-  projectMove: Schema.optional(Schema.NullOr(OrchestrationV2ThreadProjectMove)),
   // Fractional-index slot in the user-arranged pinned order. Optional so
   // payloads from pre-reorder servers still decode.
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -3344,7 +3301,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   autoSettleDisabledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   workItem: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkItem)),
   workFocus: Schema.optional(Schema.NullOr(OrchestrationV2ThreadWorkFocus)),
-  projectSuggestion: Schema.optional(Schema.NullOr(OrchestrationV2ThreadProjectSuggestion)),
   compactAt: Schema.optional(Schema.NullOr(PositiveInt)),
   /** Slot in the user-arranged pinned order; omitted by pre-reorder servers. */
   pinOrderKey: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
@@ -3466,7 +3422,6 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   pendingReleaseApprovals: OrchestrationV2ThreadShell.fields.pendingReleaseApprovals,
   workItem: OrchestrationV2ThreadShell.fields.workItem,
   workFocus: OrchestrationV2ThreadShell.fields.workFocus,
-  projectSuggestion: OrchestrationV2ThreadShell.fields.projectSuggestion,
   compactAt: OrchestrationV2ThreadShell.fields.compactAt,
   readOnCompletionRunId: OrchestrationV2ThreadShell.fields.readOnCompletionRunId,
   deletedAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.deletedAt),
@@ -3706,7 +3661,6 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
       }),
     ),
   ),
-  projectSuggestion: Schema.optional(Schema.NullOr(OrchestrationV2ThreadProjectSuggestionJson)),
   lastTitleRegeneration: Schema.optional(
     Schema.NullOr(
       OrchestrationV2LastTitleRegeneration.mapFields((fields) => ({
@@ -4189,7 +4143,6 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
       }),
     ),
   ),
-  projectSuggestion: Schema.optional(Schema.NullOr(OrchestrationV2ThreadProjectSuggestionJson)),
   lastTitleRegeneration: Schema.optional(
     Schema.NullOr(
       OrchestrationV2LastTitleRegeneration.mapFields((fields) => ({
@@ -4616,17 +4569,6 @@ export const OrchestrationV2Command = Schema.Union([
     /** The Forge item the new worktreePath belongs to; a new worktreePath without one clears it. */
     workspaceIssue: Schema.optional(PositiveInt),
     workFocus: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
-    /** Record a suggested project, or dismiss the recorded one; absent leaves it unchanged. */
-    projectSuggestion: Schema.optional(
-      Schema.Union([
-        Schema.Struct({
-          projectId: ProjectId,
-          /** Replaces any earlier suggestion, dismissed or not. */
-          reason: TrimmedNonEmptyString,
-        }),
-        Schema.Literal("dismissed"),
-      ]),
-    ),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),
@@ -4965,22 +4907,6 @@ export const OrchestrationV2Command = Schema.Union([
     title: Schema.optional(TrimmedNonEmptyString),
     sideChat: Schema.optional(Schema.Boolean),
     createdAt: Schema.optional(Schema.DateTimeUtc),
-  }),
-  /**
-   * Moves a No project chat into a project in place. The server prepares the chat's workspace
-   * in the project and records the move as `thread.project-move.record`.
-   */
-  Schema.Struct({
-    type: Schema.Literal("thread.project.move"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    projectId: ProjectId,
-  }),
-  /** Puts a moved chat back in No project, refused once it has run in the project. */
-  Schema.Struct({
-    type: Schema.Literal("thread.project.move.undo"),
-    commandId: CommandId,
-    threadId: ThreadId,
   }),
   Schema.Struct({
     type: Schema.Literal("thread.merge_back"),
@@ -5473,29 +5399,6 @@ const OrchestrationV2InternalCommand = Schema.Union([
         action: Schema.Literals(["release", "detach"]),
         workspacePath: TrimmedNonEmptyString,
       }),
-    ]),
-  }),
-  /**
-   * Records a project move, or its Undo. `apply` names the primary workspace the chat
-   * continues in: an attachment it already holds in the project, or none (null), when the
-   * project root serves or `pendingWorkspace` defers preparation to the next turn. It is
-   * refused unless the chat is still in `fromProjectId`, so concurrent moves cannot both land.
-   */
-  Schema.Struct({
-    type: Schema.Literal("thread.project-move.record"),
-    commandId: CommandId,
-    threadId: ThreadId,
-    change: Schema.Union([
-      Schema.Struct({
-        action: Schema.Literal("apply"),
-        fromProjectId: ProjectId,
-        projectId: ProjectId,
-        worktreePath: Schema.NullOr(TrimmedNonEmptyString),
-        branch: Schema.NullOr(TrimmedNonEmptyString),
-        workspaceIssue: Schema.NullOr(PositiveInt),
-        pendingWorkspace: Schema.Boolean,
-      }),
-      Schema.Struct({ action: Schema.Literal("revert") }),
     ]),
   }),
   Schema.Struct({

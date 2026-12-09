@@ -31,11 +31,6 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 
 const IMPORT_EVENT_PREFIX = "thread-import:v1";
 
-/** An import whose project here is already resolved, a No project (`scratch`) one included. */
-export type ThreadImportInput = Omit<OrchestratorMcpThreadImportInput, "projectId" | "scratch"> & {
-  readonly projectId: ProjectId;
-};
-
 type ThreadWaitCommand = Extract<
   Parameters<ThreadManagement.ThreadManagementService["Service"]["dispatch"]>[0],
   { readonly type: "thread.thread-watch" | "thread.pull-request.watch" }
@@ -92,7 +87,7 @@ export class ThreadImportService extends Context.Service<
   ThreadImportService,
   {
     readonly importThread: <E = never>(
-      input: ThreadImportInput & {
+      input: OrchestratorMcpThreadImportInput & {
         readonly runtimeMode: RuntimeMode;
         readonly interactionMode: ProviderInteractionMode;
         readonly linkOrigin: OrchestrationV2LinkOrigin | undefined;
@@ -299,7 +294,7 @@ const make = Effect.gen(function* () {
    */
   const keepWaits = Effect.fn("ThreadImportService.keepWaits")(function* (
     threadId: ThreadId,
-    input: ThreadImportInput,
+    input: OrchestratorMcpThreadImportInput,
   ) {
     const skipped: Array<string> = [];
     const dispatch = (commandId: string, name: string, command: ThreadWaitCommand) =>

@@ -3,7 +3,6 @@ import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as WeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as RunSetupStoreModule from "../agents/RunSetupStore.ts";
-import * as ThreadProjectMove from "../orchestration-v2/ThreadProjectMoveService.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -140,7 +139,6 @@ const layerTools = Layer.mergeAll(
         Layer.mock(WeaveAgentConnections.WeaveAgentConnections)({}),
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-        Layer.mock(ThreadProjectMove.ThreadProjectMoveService)({}),
       ),
     ),
     Layer.provide(
