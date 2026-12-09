@@ -576,8 +576,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       hasUserDonsetch(ctx.cwd);
   };
   const isScoutWebTool = (name: string, ctx: ExtensionContext) =>
-    env(ROLE_ENV) === "scout" &&
-    (name === "google_search" || name === "read_url_content" || isDonsetchWebTool(name, ctx));
+    env(ROLE_ENV) === "scout" && isDonsetchWebTool(name, ctx);
 
   const within = (parent: string, child: string) => {
     const relative = NodePath.relative(parent, child);

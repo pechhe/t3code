@@ -128,4 +128,33 @@ describe("pi T3 MCP injection", () => {
     });
     assert.isUndefined(writable.env[T3_PI_READ_ONLY_ENV]);
   });
+
+  it("leaves a read-only Antigravity model only the bridge's route to Pi's tools", () => {
+    const userBridgeEnv = {
+      AGY_ENGINE: "stream-json",
+      AGY_ACP_LEAN_AGENT: "0",
+      AGY_BRIDGE_TOOLS: "none",
+    };
+    const readOnly = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: userBridgeEnv,
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+      readOnlyTools: true,
+      readOnlyShell: true,
+    });
+    assert.equal(readOnly.env["AGY_ENGINE"], "acp");
+    assert.equal(readOnly.env["AGY_ACP_LEAN_AGENT"], "1");
+    assert.equal(readOnly.env["AGY_BRIDGE_TOOLS"], "codemode");
+
+    const writable = buildPiRpcLaunch({
+      launchArgs: [],
+      environment: userBridgeEnv,
+      mcpSession,
+      extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+    });
+    assert.equal(writable.env["AGY_ENGINE"], "stream-json");
+    assert.equal(writable.env["AGY_ACP_LEAN_AGENT"], "0");
+    assert.equal(writable.env["AGY_BRIDGE_TOOLS"], "none");
+  });
 });

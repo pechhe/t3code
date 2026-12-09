@@ -73,8 +73,6 @@ describe("pi T3 MCP injection", () => {
       });
       const allowed = listed.args[listed.args.indexOf("--tools") + 1]!.split(",");
       for (const tool of [
-        "google_search",
-        "read_url_content",
         "web_search",
         "web_fetch",
         "web_crawl",

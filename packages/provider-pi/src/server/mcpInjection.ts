@@ -233,10 +233,19 @@ const PI_READ_ONLY_TOOLS = ["read", "grep", "find", "ls", "tool_search", "codemo
 /** Optional user extension tools whose provenance the T3 permission hook checks at call time. */
 const PI_READ_ONLY_EXTENSION_TOOLS = ["vcc_hybrid_recall"] as const;
 
-/** Web tools a Pi scout may list: Antigravity search and DonSeTch reads. */
+/**
+ * Antigravity's own write and command tools bypass Pi's allowlist and sandbox. The bridge's lean
+ * agent leaves only its MCP route to Pi's tools; it is skipped when no Pi tools are bridged, so the
+ * mode is pinned. Denying the bridge's permissions would deny those bridged Pi tools too.
+ */
+const PI_READ_ONLY_ANTIGRAVITY_ENV = {
+  AGY_ENGINE: "acp",
+  AGY_ACP_LEAN_AGENT: "1",
+  AGY_BRIDGE_TOOLS: "codemode",
+} as const;
+
+/** Web tools a Pi scout may list: DonSeTch reads. */
 const PI_SCOUT_WEB_TOOLS = [
-  "google_search",
-  "read_url_content",
   "web_search",
   "web_fetch",
   "web_crawl",
@@ -429,6 +438,7 @@ export function buildPiRpcLaunch(input: {
         ? { [T3_PI_MCP_EXTENSION_PATH_ENV]: input.extensionPath }
         : {}),
       ...(hasT3Extension && input.readOnlyTools === true ? { [T3_PI_READ_ONLY_ENV]: "1" } : {}),
+      ...(input.readOnlyTools === true ? PI_READ_ONLY_ANTIGRAVITY_ENV : {}),
       ...(readOnlyShell ? { [T3_PI_READ_ONLY_SHELL_ENV]: "1" } : {}),
       ...(hasT3Extension && input.runtimeMode !== undefined
         ? {

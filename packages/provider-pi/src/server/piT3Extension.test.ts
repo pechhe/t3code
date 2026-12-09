@@ -935,20 +935,6 @@ describe("Pi tool discovery permissions", () => {
   });
 
   it.each([
-    { role: "scout", blocked: false },
-    { role: "reviewer", blocked: true },
-  ])("lets only a read-only scout use Pi's own web tools ($role)", async ({ role, blocked }) => {
-    const extension = await loadPiT3Extension({
-      environment: { ...T3_ENV, T3_PI_READ_ONLY: "1", T3_PI_AGENT_ROLE: role },
-    });
-    const hook = extension.hook<ToolCallHook>("tool_call");
-    for (const toolName of ["google_search", "read_url_content"]) {
-      const result = await hook({ toolName, input: {} }, { ui: { confirm: async () => true } });
-      assert.equal(result?.block === true, blocked, toolName);
-    }
-  });
-
-  it.each([
     { role: "scout", source: "npm:donsetch", blocked: false },
     { role: "scout", source: "npm:other-web", blocked: true },
     { role: "reviewer", source: "npm:donsetch", blocked: true },
@@ -1418,8 +1404,6 @@ describe("read-only Pi scout isolation", () => {
 
   const builtinBash = { name: "bash", sourceInfo: { path: "builtin:bash" } };
   const webToolNames = [
-    "google_search",
-    "read_url_content",
     "web_search",
     "web_fetch",
     "web_crawl",
@@ -1429,7 +1413,7 @@ describe("read-only Pi scout isolation", () => {
     "mcp__t3_code__html_preview",
     "mcp__t3_code__html_render",
   ];
-  const donsetchTools = webToolNames.slice(2, 6).map((name) => ({
+  const donsetchTools = webToolNames.slice(0, 4).map((name) => ({
     name,
     sourceInfo: { source: "npm:donsetch" },
   }));
@@ -1529,7 +1513,7 @@ describe("read-only Pi scout isolation", () => {
       const insidePaths = ["internal", "file.txt/x", insideUrl];
       for (const path of insidePaths) assert.isUndefined(await read(path), path);
       assert.isEmpty(extension.appendedEntries);
-      assert.isUndefined(await hook({ toolName: "google_search", input: {} }, { cwd }));
+      assert.isUndefined(await hook({ toolName: "mcp__t3_code__web_search", input: {} }, { cwd }));
       for (const path of insidePaths) assert.isUndefined(await read(path), path);
       const outsideUrl = NodeURL.pathToFileURL(NodePath.join(outside, "fixture.txt")).href;
       for (const path of [outsideUrl, "@" + outsideUrl.replace(/^file/, "FiLe")]) {
@@ -1537,7 +1521,8 @@ describe("read-only Pi scout isolation", () => {
         const localHook = local.hook<ToolCallHook>("tool_call");
         assert.isUndefined(await localHook({ toolName: "read", input: { path } }, { cwd }));
         assert.include(
-          (await localHook({ toolName: "google_search", input: {} }, { cwd }))?.reason ?? "",
+          (await localHook({ toolName: "mcp__t3_code__web_search", input: {} }, { cwd }))?.reason ??
+            "",
           "web tools are blocked",
         );
         assert.isUndefined(
@@ -1637,7 +1622,7 @@ describe("read-only Pi scout isolation", () => {
     assert.isTrue((await hook({ toolName: "web_fetch", input: {} }))?.block);
     assert.include((await hook(bash()))?.reason ?? "", "sandbox unavailable");
     assert.isEmpty(extension.appendedEntries);
-    assert.isUndefined(await hook({ toolName: "read_url_content", input: {} }));
+    assert.isUndefined(await hook({ toolName: "mcp__t3_code__web_fetch", input: {} }));
   });
 
   it.each(["reviewer", "advisor", "implementer", "lead", "browser", "ordinary"])(
@@ -1694,7 +1679,7 @@ describe("read-only Pi scout isolation", () => {
     const extension = await loadPiT3Extension({ environment: scoutEnvironment, sessionBranch });
     const hook = extension.hook<ToolCallHook>("tool_call");
     const sessionTree = extension.hook<SessionStartHook>("session_tree");
-    const web = { toolName: "google_search", input: {} };
+    const web = { toolName: "mcp__t3_code__web_search", input: {} };
     const local = { toolName: "read", input: { path: "~/runs" } };
     assert.isUndefined(await hook(web));
     const webEntry = extension.appendedEntries[0];
