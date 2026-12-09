@@ -342,8 +342,6 @@ interface MessagesTimelineProps {
   onFileDownload?: (attachment: ChatFileAttachment) => void;
   activeThreadEnvironmentId: EnvironmentId;
   markdownCwd: string | undefined;
-  /** The project streams responses "live", so assistant text and the working row take the fork's calm look. */
-  calmStreaming?: boolean | undefined;
   resolvedTheme: "light" | "dark";
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
@@ -459,7 +457,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
   onFileDownload = NOOP_OPEN_ATTACHMENT,
   activeThreadEnvironmentId,
   markdownCwd,
-  calmStreaming = false,
   onManualNavigation,
   resolvedTheme,
   timestampFormat,
@@ -1431,7 +1428,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     routeThreadKey,
     threadRef: citationThreadRef,
     markdownCwd,
-    calmStreaming,
     resolvedTheme,
     workspaceRoot,
     windowsHost,

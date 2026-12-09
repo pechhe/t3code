@@ -544,8 +544,6 @@ export type MessagesTimelineRow = MessagesTimelineRowContent & {
   readonly historyEndOrdinal?: number | undefined;
 };
 
-export type WorkingPhase = "Thinking" | "Running tools" | "Writing" | "Waiting for agent";
-
 export function timelineRowHistoryEndOrdinal(row: MessagesTimelineRow): number | undefined {
   switch (row.kind) {
     case "message":
@@ -616,11 +614,7 @@ type MessagesTimelineRowContent =
       kind: "working";
       id: string;
       createdAt: string | null;
-      /** What the agent is doing now, shown at the end of the status line. */
-      phase: WorkingPhase;
       label?: string;
-      /** Subagents and tasks still working for this response. */
-      runningTasks: number;
       /** A running compaction owns the working row, so its divider appears only once it ends. */
       compacting?: true;
     }
@@ -2291,17 +2285,6 @@ export function deriveMessagesTimelineRows(
     : (resumeCompactionEntry?.entry.runId ?? null);
   const waitingOn =
     unsettledRunId === null ? 0 : runningSubagentsAtRunTail(input.timelineEntries, unsettledRunId);
-  const runningTasks = input.timelineEntries.filter(
-    (entry) => entry.kind === "event" && isLiveSubagentTurnItem(entry.projectedItem.item),
-  ).length;
-  const workingPhase = (): WorkingPhase => {
-    const last = nextRows.at(-1);
-    if (last?.kind === "message" && last.message.role === "assistant" && last.message.streaming)
-      return "Writing";
-    if (hasActivityRow) return "Running tools";
-    if (waitingOn > 0) return "Waiting for agent";
-    return "Thinking";
-  };
   const endedRunId = input.latestRun?.turnEnded === true ? input.latestRun.runId : null;
   const zenAnswerLanded =
     input.toolCallVisibility === "zen" &&
@@ -2323,18 +2306,14 @@ export function deriveMessagesTimelineRows(
         input.activeTurnStartedAt ??
         null,
       ...(activeCompactionRunId !== null ? { compacting: true as const } : {}),
-      phase: workingPhase(),
       ...(waitingOn > 0 ? { label: waitingOnSubagentsLabel(waitingOn) } : {}),
-      runningTasks,
     });
   };
-  let hasActivityRow = false;
   const hasActiveCompaction =
     activeCompactionEntry !== undefined || (activeRunIsCompaction && !compactionRunFinished);
   const appendActiveWorkRows = () => {
     if (activeWorkRow === null) return;
     nextRows.push(activeWorkRow);
-    hasActivityRow ||= activeWorkRow.active;
     if (activeWorkRow.expanded) {
       nextRows.push(
         expandedWorkGroupRow(
@@ -2597,7 +2576,6 @@ export function deriveMessagesTimelineRows(
             active: true,
             running: true,
           });
-          hasActivityRow = true;
           if (expanded) {
             nextRows.push(
               expandedWorkGroupRow(groupId, timelineEntry.createdAt, visibleGroupedEntries),
@@ -2883,8 +2861,6 @@ export function deriveMessagesTimelineRows(
                 kind: "working",
                 id: "working-indicator-row",
                 createdAt: input.worktreeSetup.startedAt,
-                phase: "Thinking",
-                runningTasks: 0,
               } as const,
               setupRow,
             ]

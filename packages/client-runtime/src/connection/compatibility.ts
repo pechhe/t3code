@@ -1,7 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
 import {
-  LIVE_RESPONSE_STREAMING_QUERY_PARAM,
   CHAMPION_THREADS_CAPABILITY,
   CLIENT_CAPABILITIES_QUERY_PARAM,
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
@@ -50,7 +49,6 @@ function canSelfUpdate(descriptor: ExecutionEnvironmentDescriptor): boolean {
 export function appendOrchestrationProtocol(socketUrl: string): string {
   const url = new URL(socketUrl);
   url.searchParams.set(ORCHESTRATION_PROTOCOL_QUERY_PARAM, String(ORCHESTRATION_PROTOCOL_VERSION));
-  url.searchParams.set(LIVE_RESPONSE_STREAMING_QUERY_PARAM, "1");
   url.searchParams.set(
     CLIENT_CAPABILITIES_QUERY_PARAM,
     [

@@ -46,7 +46,7 @@ describe("ServerSettings response streaming", () => {
     expect(decodeServerSettings({}).responseStreamingMode).toBe("paragraph");
   });
 
-  it.each(["turn", "paragraph", "live"])(
+  it.each(["turn", "paragraph"])(
     "round-trips %s as an environment setting and project override",
     (responseStreamingMode) => {
       const input = {

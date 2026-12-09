@@ -972,7 +972,6 @@
   "apps/web/src/components/chat/agentSpawnSummary.test.ts": 3,
   "apps/web/src/components/chat/assistantCitationCommentDismissal.test.ts": 3,
   "apps/web/src/components/chat/AssistantCitationSource.test.ts": 3,
-  "apps/web/src/components/chat/AssistantMessageText.logic.test.ts": 3,
   "apps/web/src/components/chat/chatCanvasLayout.test.ts": 3.1,
   "apps/web/src/components/chat/ChatHeader.test.ts": 3,
   "apps/web/src/components/chat/compactOnSend.logic.test.ts": 3,

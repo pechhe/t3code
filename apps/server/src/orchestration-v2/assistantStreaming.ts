@@ -253,22 +253,6 @@ export function makeAssistantStreamingFilter(
     if (!message.streaming) return { delivered: event, key, track: null };
     if (mode === "turn") return { delivered: null };
     const previous = tracks.get(key);
-    if (mode === "live") {
-      // The adapters already batch deltas, about every 50ms; this only caps a
-      // faster burst, and is short enough not to drop those batches.
-      if (previous && now - previous.at < 45) return { delivered: null };
-      return {
-        delivered: event,
-        key,
-        track: {
-          text: message.text,
-          at: now,
-          held: null,
-          dueAt: now,
-          scan: previous?.scan ?? EMPTY_SCAN,
-        },
-      };
-    }
     const delivered = previous?.text ?? "";
     const hold = (scan = previous?.scan ?? EMPTY_SCAN) => ({
       delivered: null,

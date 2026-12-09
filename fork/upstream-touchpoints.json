@@ -9,7 +9,7 @@
     },
     {
       "path": "apps/server/src/ws.ts",
-      "maxChangedLines": 3884,
+      "maxChangedLines": 3877,
       "reason": "Core upstream WebSocket RPC router; keep fork RPC implementations in dedicated server modules."
     },
     {
@@ -29,7 +29,7 @@
     },
     {
       "path": "apps/web/src/components/ChatView.tsx",
-      "maxChangedLines": 910,
+      "maxChangedLines": 907,
       "reason": "Busiest upstream chat UI component; keep fork UI in sibling components and logic modules."
     },
     {
@@ -129,7 +129,7 @@
     },
     {
       "path": "apps/server/src/serverSettings.ts",
-      "maxChangedLines": 589,
+      "maxChangedLines": 563,
       "reason": "Upstream server settings service; keep fork settings in fork-owned modules with a thin hook here."
     }
   ]

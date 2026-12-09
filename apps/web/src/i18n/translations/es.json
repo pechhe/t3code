@@ -8891,6 +8891,7 @@
   "1f8bf7d711574275": "Hilo",
   "875235e18aff9e7e": "Archivar hilo",
   "22cdd22bba830acc": "Eliminar",
+  "f87d2d384e3b23b9": "Could not move the thread",
   "6ac6617c5cc58099": "Falló la generación del título.",
   "9c3335ce1b33fac4": "No se pudo regenerar el título del hilo",
   "c08c99c7d9ab54c8": [
@@ -20399,10 +20400,8 @@
   "942288093ef3e3ec": "Vista previa flotante",
   "5493cb026f922103": "Esperar a la respuesta completa",
   "23af08cd040b3075": "Mostrar párrafos terminados",
-  "e5768f3e48567ef0": "Stream as it's written",
   "5d029724f9064b65": "El texto aparece cuando el agente termina su turno.",
   "bb3c7c70d30c7891": "Cada párrafo o bloque de código aparece en cuanto está completo.",
-  "d99a1c974671ac4a": "Text flows in smoothly, a sentence at a time, with an animated working indicator. Uses more CPU while the agent writes.",
   "83690272e2be1308": "Último mensaje",
   "a5c1aee697204304": "Fecha de creación",
   "a0d235e2e38f9a13": "Manual",

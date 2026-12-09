@@ -8942,6 +8942,7 @@
   "1f8bf7d711574275": "Thread",
   "875235e18aff9e7e": "Thread archivieren",
   "22cdd22bba830acc": "Löschen",
+  "f87d2d384e3b23b9": "Could not move the thread",
   "6ac6617c5cc58099": "Titelerzeugung fehlgeschlagen.",
   "9c3335ce1b33fac4": "Thread-Titel konnte nicht neu erzeugt werden",
   "c08c99c7d9ab54c8": [
@@ -20462,10 +20463,8 @@
   "942288093ef3e3ec": "Schwebende Vorschau",
   "5493cb026f922103": "Auf die vollständige Antwort warten",
   "23af08cd040b3075": "Fertige Absätze anzeigen",
-  "e5768f3e48567ef0": "Stream as it's written",
   "5d029724f9064b65": "Der Text erscheint, sobald der Agent seine Runde beendet hat.",
   "bb3c7c70d30c7891": "Jeder Absatz oder Codeblock erscheint, sobald er vollständig ist.",
-  "d99a1c974671ac4a": "Text flows in smoothly, a sentence at a time, with an animated working indicator. Uses more CPU while the agent writes.",
   "83690272e2be1308": "Letzte eigene Nachricht",
   "a5c1aee697204304": "Erstellungsdatum",
   "a0d235e2e38f9a13": "Manuell",

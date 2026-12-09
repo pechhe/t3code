@@ -8133,6 +8133,7 @@
   "1f8bf7d711574275": "会话",
   "875235e18aff9e7e": "归档会话",
   "22cdd22bba830acc": "删除",
+  "f87d2d384e3b23b9": "Could not move the thread",
   "6ac6617c5cc58099": "标题生成失败。",
   "9c3335ce1b33fac4": "重新生成会话标题失败",
   "c08c99c7d9ab54c8": [
@@ -19073,10 +19074,8 @@
   "942288093ef3e3ec": "浮动预览",
   "5493cb026f922103": "等待完整回复",
   "23af08cd040b3075": "显示已完成的段落",
-  "e5768f3e48567ef0": "Stream as it's written",
   "5d029724f9064b65": "智能体完成本轮后一次性显示文本。",
   "bb3c7c70d30c7891": "每个段落或代码块完成后立即显示。",
-  "d99a1c974671ac4a": "Text flows in smoothly, a sentence at a time, with an animated working indicator. Uses more CPU while the agent writes.",
   "83690272e2be1308": "最后一条用户消息",
   "a5c1aee697204304": "创建时间",
   "a0d235e2e38f9a13": "手动",

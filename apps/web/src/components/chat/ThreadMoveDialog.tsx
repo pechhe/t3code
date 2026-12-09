@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
+import { useGT } from "gt-react";
 
 import { threadHandoffEnvironment } from "../../state/threadHandoff";
-import { startThreadHandoff } from "../threadHandoffMenu";
+import { startThreadHandoff } from "../threadHandoffStart";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -32,6 +33,7 @@ export function ThreadMoveDialog({
   readonly running: boolean;
   readonly onClose: () => void;
 }) {
+  const gt = useGT();
   const result = useAtomValue(
     threadHandoffEnvironment.options({ environmentId, input: { threadId } }),
   );
@@ -64,7 +66,7 @@ export function ThreadMoveDialog({
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="outline" />}>
-            {copy.canMove ? "Keep it here" : "Close"}
+            {copy.canMove ? gt`Keep it here` : gt`Close`}
           </AlertDialogClose>
           {copy.choices.map((choice) => (
             <Button key={choice.projectId} onClick={() => move(choice.projectId)}>

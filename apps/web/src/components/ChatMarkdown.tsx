@@ -272,8 +272,6 @@ interface ChatMarkdownProps {
   isStreaming?: boolean;
   /** Identifies a streaming reply across remounts, so text already shown does not fade in again. */
   streamingId?: string | undefined;
-  /** Fades streamed words in as they arrive: the fork's opt-in calm streaming look. */
-  revealWords?: boolean;
   skills?: ReadonlyArray<ServerProviderSkill>;
   className?: string;
   lineBreaks?: boolean;
@@ -2293,73 +2291,29 @@ function markdownIslandOptions(state: ChatMarkdownComponentState): MarkdownIslan
   return options;
 }
 
-type ForkHastNode = {
-  type?: string;
-  tagName?: string;
-  value?: string;
-  properties?: Record<string, unknown>;
-  children?: ForkHastNode[];
-};
-// Code, links and media keep their own rendering, so their words arrive whole.
-const STREAM_WORD_SKIP_TAGS = new Set(["pre", "code", "a", "img", "svg", "math"]);
-// Only the newest blocks can still be fading words in; earlier ones stay plain text.
-const STREAM_WORD_BLOCKS = 2;
-
-/**
- * While a reply streams, wraps each word in a span that fades in once when inserted. Words
- * keep their position in the tree between updates, so React reuses their spans and only newly
- * revealed words animate.
- */
-function wrapStreamWords(node: ForkHastNode) {
-  if (!node.children) return;
-  node.children = node.children.flatMap((child) => {
-    if (child.type === "text" && child.value) {
-      return (child.value.match(/\s+|\S+/g) ?? []).map((part): ForkHastNode =>
-        /^\s/.test(part)
-          ? { type: "text", value: part }
-          : {
-              type: "element",
-              tagName: "span",
-              properties: { className: ["chat-stream-word"] },
-              children: [{ type: "text", value: part }],
-            },
-      );
-    }
-    if (child.type === "element" && !STREAM_WORD_SKIP_TAGS.has(child.tagName ?? "")) {
-      wrapStreamWords(child);
-    }
-    return [child];
-  });
-}
-
 // Parsed trees are cached and shared, so the fork's transforms run on a copy, once per tree.
 const forkTreeCache = new WeakMap<object, Map<string, Root>>();
 
-/** Forge mention chips and calm streaming, applied over upstream's parsed tree. */
-function withForkTreeFeatures(tree: Root, buildOrigin: string | null, revealWords: boolean): Root {
-  if (buildOrigin === null && !revealWords) return tree;
-  const key = `${buildOrigin ?? ""}|${revealWords ? 1 : 0}`;
-  let byKey = forkTreeCache.get(tree);
-  const cached = byKey?.get(key);
+/** Forge mention chips, applied over upstream's parsed tree. */
+function withForkTreeFeatures(tree: Root, buildOrigin: string | null): Root {
+  if (buildOrigin === null) return tree;
+  let byOrigin = forkTreeCache.get(tree);
+  const cached = byOrigin?.get(buildOrigin);
   if (cached) return cached;
-  const copy = structuredClone(tree) as unknown as ForkHastNode;
-  if (buildOrigin !== null) rehypeForgeMentions({ origin: buildOrigin })(copy as never);
-  if (revealWords) wrapStreamWords(copy);
-  if (!byKey) forkTreeCache.set(tree, (byKey = new Map()));
-  byKey.set(key, copy as unknown as Root);
-  return copy as unknown as Root;
+  const copy = structuredClone(tree);
+  rehypeForgeMentions({ origin: buildOrigin })(copy as never);
+  if (!byOrigin) forkTreeCache.set(tree, (byOrigin = new Map()));
+  byOrigin.set(buildOrigin, copy);
+  return copy;
 }
 
 const MarkdownSource = memo(function MarkdownSource({
   text,
   markdown,
   cache,
-  revealWords,
 }: {
   text: string;
   markdown: WordsHastOptions;
-  /** The fork's calm streaming look: this block's words fade in as they arrive. */
-  revealWords: boolean;
   /** The text will not change again; streamed text would only fill the cache with prefixes. */
   cache: boolean;
 }) {
@@ -2370,7 +2324,7 @@ const MarkdownSource = memo(function MarkdownSource({
     if (cache) render.remember(text, entry);
   }, [render, text, entry, cache]);
   const islandState = use(ChatMarkdownRendererContext);
-  const tree = withForkTreeFeatures(entry.tree, islandState?.buildOrigin ?? null, revealWords);
+  const tree = withForkTreeFeatures(entry.tree, islandState?.buildOrigin ?? null);
   return (
     <ChatMarkdownTextContext value={text}>
       {islandState
@@ -2388,7 +2342,6 @@ function ChatMarkdown({
   parseRawHtml = true,
   extensions = NO_EXTENSIONS,
   renderInsights = false,
-  revealWords = false,
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
@@ -2443,11 +2396,6 @@ function ChatMarkdown({
             markdown={markdown}
             // Every block before the last is finished, so its parse can be reused.
             cache={!props.isStreaming || index < blocks.length - 1}
-            revealWords={
-              revealWords &&
-              props.isStreaming === true &&
-              index >= blocks.length - STREAM_WORD_BLOCKS
-            }
           />
         ))}
       </ChatMarkdownRendererContext>

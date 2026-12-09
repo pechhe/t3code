@@ -83,7 +83,6 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
               threadRef={ctx.threadRef ?? undefined}
               streaming={Boolean(row.message.streaming)}
               streamingId={row.message.id}
-              calm={ctx.calmStreaming}
               skills={ctx.skills}
               onUseArtifactTemplate={ctx.onUseArtifactTemplate}
               onRunShellCommand={ctx.onRunShellCommand}

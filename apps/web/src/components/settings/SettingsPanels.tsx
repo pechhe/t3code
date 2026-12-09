@@ -159,15 +159,11 @@ import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
 const RESPONSE_STREAMING_MODE_LABELS: Record<ResponseStreamingMode, string> = {
   turn: msg("Wait for the full response"),
   paragraph: msg("Show finished paragraphs"),
-  live: msg("Stream as it's written"),
 };
 
 const RESPONSE_STREAMING_MODE_DESCRIPTIONS: Record<ResponseStreamingMode, string> = {
   turn: msg("Text appears once the agent finishes its turn."),
   paragraph: msg("Each paragraph or code block appears as soon as it is complete."),
-  live: msg(
-    "Text flows in smoothly, a sentence at a time, with an animated working indicator. Uses more CPU while the agent writes.",
-  ),
 };
 
 const SIDEBAR_PROJECT_SORT_ORDER_LABELS: Record<SidebarProjectSortOrder, string> = {
@@ -2348,7 +2344,7 @@ export function ThreadsSettingsPanel() {
               <Select
                 value={mixedResponseStreamingMode ? null : settings.responseStreamingMode}
                 onValueChange={(value) => {
-                  if (value === "turn" || value === "paragraph" || value === "live") {
+                  if (value === "turn" || value === "paragraph") {
                     updateSettings({ responseStreamingMode: value });
                   }
                 }}
@@ -2367,9 +2363,6 @@ export function ThreadsSettingsPanel() {
                 <SelectPopup align="end" alignItemWithTrigger={false}>
                   <SelectItem hideIndicator value="turn">
                     {messages(RESPONSE_STREAMING_MODE_LABELS.turn)}
-                  </SelectItem>
-                  <SelectItem hideIndicator value="live">
-                    {RESPONSE_STREAMING_MODE_LABELS.live}
                   </SelectItem>
                   <SelectItem hideIndicator value="paragraph">
                     {messages(RESPONSE_STREAMING_MODE_LABELS.paragraph)}

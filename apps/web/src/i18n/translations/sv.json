@@ -8829,6 +8829,7 @@
   "1f8bf7d711574275": "Tråd",
   "875235e18aff9e7e": "Arkivera tråd",
   "22cdd22bba830acc": "Ta bort",
+  "f87d2d384e3b23b9": "Could not move the thread",
   "6ac6617c5cc58099": "Titelgenereringen misslyckades.",
   "9c3335ce1b33fac4": "Det gick inte att generera om trådens titel",
   "c08c99c7d9ab54c8": [
@@ -20282,10 +20283,8 @@
   "942288093ef3e3ec": "Flytande förhandsvisning",
   "5493cb026f922103": "Vänta på hela svaret",
   "23af08cd040b3075": "Visa färdiga stycken",
-  "e5768f3e48567ef0": "Stream as it's written",
   "5d029724f9064b65": "Texten visas när agenten har avslutat sin omgång.",
   "bb3c7c70d30c7891": "Varje stycke eller kodblock visas så snart det är klart.",
-  "d99a1c974671ac4a": "Text flows in smoothly, a sentence at a time, with an animated working indicator. Uses more CPU while the agent writes.",
   "83690272e2be1308": "Senaste meddelande",
   "a5c1aee697204304": "Skapad",
   "a0d235e2e38f9a13": "Manuell",

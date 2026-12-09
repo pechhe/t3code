@@ -1,10 +1,12 @@
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import {
   runAtomCommand,
   squashAtomCommandFailure,
   isAtomCommandInterrupted,
 } from "@t3tools/client-runtime/state/runtime";
 
+import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { threadHandoffEnvironment } from "../state/threadHandoff";
 import { parseHandoffChoice } from "./chat/threadMoveDialog.logic";
@@ -34,7 +36,7 @@ export async function startThreadHandoff(
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: "Could not move the thread",
+        title: m(msg("Could not move the thread")),
         description: String(squashAtomCommandFailure(result)),
       }),
     );

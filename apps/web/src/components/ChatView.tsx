@@ -4568,9 +4568,6 @@ export default function ChatView(props: ChatViewProps) {
                   onImageExpand={onExpandTimelineImageStable}
                   onFileOpen={openFileAttachmentStable}
                   onFileDownload={downloadFileAttachmentStable}
-                  calmStreaming={
-                    !vanillaUi && activeProjectSettings.settings.responseStreamingMode === "live"
-                  }
                   markdownCwd={gitCwd ?? undefined}
                   resolvedTheme={resolvedTheme}
                   timestampFormat={timestampFormat}

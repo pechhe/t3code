@@ -95,7 +95,6 @@ import {
   type OrchestrationV2ThreadProjection,
   OrchestrationGetTurnDiffError,
   ORCHESTRATION_V2_WS_METHODS,
-  LIVE_RESPONSE_STREAMING_QUERY_PARAM,
   OrchestrationV2DetachWorkspaceError,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   CLIENT_CAPABILITIES_QUERY_PARAM,
@@ -2111,7 +2110,6 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
 export const layerWsRpc = (
   currentSession: EnvironmentAuth.AuthenticatedSession,
   clientAnalyticsProps: Readonly<Record<string, unknown>>,
-  liveResponseStreaming: boolean,
   serverBrowser: ServerBrowser.ServerBrowser["Service"],
   reportProfiles: ServerBrowser.ProfileReporter,
   settingsClient: ServerSettings.SettingsClient & { readonly storageAwareSecrets?: boolean },
@@ -2120,8 +2118,8 @@ export const layerWsRpc = (
   Layer.unwrap(
     Effect.gen(function* () {
       const settingsForClient = (
-        settings: Parameters<typeof ServerSettings.settingsForClient>[0],
-      ) => ServerSettings.settingsForClient(settings, { liveResponseStreaming, ...settingsClient });
+        settings: Parameters<typeof ServerSettings.redactServerSettingsForClient>[0],
+      ) => ServerSettings.redactServerSettingsForClient(settings, settingsClient);
       const currentSessionId = currentSession.sessionId;
       const awayReactor = yield* UnattendedReactor.UnattendedReactor;
       const awayPeers = yield* PeerEnvironments.PeerEnvironments;
@@ -5191,11 +5189,6 @@ export const layer = Layer.unwrap(
               layerWsRpc(
                 session,
                 clientAnalyticsProps,
-                HttpServerRequest.toURL(request).pipe(
-                  Option.exists(
-                    (url) => url.searchParams.get(LIVE_RESPONSE_STREAMING_QUERY_PARAM) === "1",
-                  ),
-                ),
                 serverBrowser,
                 reportProfiles,
                 readSettingsClient(url.value),

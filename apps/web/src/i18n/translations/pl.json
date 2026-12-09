@@ -9778,6 +9778,7 @@
   "1f8bf7d711574275": "Wątek",
   "875235e18aff9e7e": "Zarchiwizuj wątek",
   "22cdd22bba830acc": "Usuń",
+  "f87d2d384e3b23b9": "Could not move the thread",
   "6ac6617c5cc58099": "Generowanie tytułu nie powiodło się.",
   "9c3335ce1b33fac4": "Nie udało się wygenerować ponownie tytułu wątku",
   "c08c99c7d9ab54c8": [
@@ -21828,10 +21829,8 @@
   "942288093ef3e3ec": "Pływający podgląd",
   "5493cb026f922103": "Czekaj na pełną odpowiedź",
   "23af08cd040b3075": "Pokazuj ukończone akapity",
-  "e5768f3e48567ef0": "Stream as it's written",
   "5d029724f9064b65": "Tekst pojawia się po zakończeniu tury przez agenta.",
   "bb3c7c70d30c7891": "Każdy akapit lub blok kodu pojawia się natychmiast po ukończeniu.",
-  "d99a1c974671ac4a": "Text flows in smoothly, a sentence at a time, with an animated working indicator. Uses more CPU while the agent writes.",
   "83690272e2be1308": "Ostatnia wiadomość użytkownika",
   "a5c1aee697204304": "Utworzono",
   "a0d235e2e38f9a13": "Ręcznie",

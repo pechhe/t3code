@@ -8934,6 +8934,7 @@
   "1f8bf7d711574275": "Fil",
   "875235e18aff9e7e": "Archiver le fil",
   "22cdd22bba830acc": "Supprimer",
+  "f87d2d384e3b23b9": "Could not move the thread",
   "6ac6617c5cc58099": "Échec de la génération du titre.",
   "9c3335ce1b33fac4": "Échec de la régénération du titre du fil",
   "c08c99c7d9ab54c8": [
@@ -20495,10 +20496,8 @@
   "942288093ef3e3ec": "Aperçu flottant",
   "5493cb026f922103": "Attendre la réponse complète",
   "23af08cd040b3075": "Afficher les paragraphes terminés",
-  "e5768f3e48567ef0": "Stream as it's written",
   "5d029724f9064b65": "Le texte apparaît quand l’agent a terminé son tour.",
   "bb3c7c70d30c7891": "Chaque paragraphe ou bloc de code apparaît dès qu’il est complet.",
-  "d99a1c974671ac4a": "Text flows in smoothly, a sentence at a time, with an animated working indicator. Uses more CPU while the agent writes.",
   "83690272e2be1308": "Dernier message envoyé",
   "a5c1aee697204304": "Date de création",
   "a0d235e2e38f9a13": "Manuel",

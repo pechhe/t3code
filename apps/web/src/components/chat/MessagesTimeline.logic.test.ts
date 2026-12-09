@@ -312,7 +312,7 @@ describe("deriveMessagesTimelineRows", () => {
         label: "Context compacted 899K → 19K tokens",
         tokenCounts: { before: "899K", after: "19K" },
       });
-      expect(completedRows.at(-1)).toMatchObject({ kind: "working", phase: "Thinking" });
+      expect(completedRows.at(-1)).toMatchObject({ kind: "working" });
 
       const settledRows = deriveMessagesTimelineRows({
         ...input,
@@ -725,10 +725,7 @@ describe("deriveMessagesTimelineRows", () => {
         supportsConversationRollback: false,
       });
       expect(rows[0]?.id).toBe("initial-prompt");
-      expect(rows.at(-1)).toMatchObject({
-        id: "working-indicator-row",
-        phase: "Thinking",
-      });
+      expect(rows.at(-1)).toMatchObject({ id: "working-indicator-row" });
       expect(rows.filter((row) => row.kind === "working")).toEqual([
         expect.objectContaining({ createdAt: startedAt }),
       ]);
@@ -884,7 +881,7 @@ describe("deriveMessagesTimelineRows", () => {
     ]);
     const finalRow = rows.find((row) => row.id === "assistant-final-entry");
     expect(finalRow?.kind === "message" && finalRow.showAssistantMeta).toBe(true);
-    expect(rows.at(-1)).toMatchObject({ kind: "working", phase: "Thinking" });
+    expect(rows.at(-1)).toMatchObject({ kind: "working" });
   });
 
   it("does not show Thinking once the provider turn has ended or its reply is streaming", () => {
@@ -946,7 +943,7 @@ describe("deriveMessagesTimelineRows", () => {
     });
     // The fork keeps a Writing status line under a streaming reply; the Thinking row stays away.
     expect(streamingReply.at(-2)?.id).toBe("assistant-entry");
-    expect(streamingReply.at(-1)).toMatchObject({ kind: "working", phase: "Writing" });
+    expect(streamingReply.at(-1)).toMatchObject({ kind: "working" });
     expect(streamingReply.some((row) => row.kind === "thinking")).toBe(false);
   });
 
@@ -1456,11 +1453,11 @@ describe("deriveMessagesTimelineRows", () => {
     const completedActivityRow = completedRows.find((row) => row.id === "live-activity-row");
 
     expect(initialActivityRow).toBeUndefined();
-    expect(initialRows.at(-1)).toMatchObject({ kind: "working", phase: "Thinking" });
+    expect(initialRows.at(-1)).toMatchObject({ kind: "working" });
     expect(runningActivityRow).toMatchObject({ kind: "work-live", active: true, running: true });
     expect(completedActivityRow).toMatchObject({ kind: "work-live", active: true, running: false });
     expect(failedRows.some((row) => row.kind === "work-live")).toBe(false);
-    expect(failedRows.at(-1)).toMatchObject({ kind: "working", phase: "Thinking" });
+    expect(failedRows.at(-1)).toMatchObject({ kind: "working" });
     const failedThinkingRow = failedRows.find((row) => row.kind === "thinking");
     const failedGroupId =
       failedThinkingRow?.kind === "thinking" ? failedThinkingRow.groupId : undefined;
@@ -1473,10 +1470,10 @@ describe("deriveMessagesTimelineRows", () => {
         isExpandedToolGroup: true,
         groupedEntries: [{ id: "latest-command" }],
       },
-      { kind: "working", phase: "Thinking" },
+      { kind: "working" },
     ]);
     expect(declinedRows.find((row) => row.kind === "work-live")).toMatchObject({ active: false });
-    expect(declinedRows.at(-1)).toMatchObject({ kind: "working", phase: "Thinking" });
+    expect(declinedRows.at(-1)).toMatchObject({ kind: "working" });
     expect(declinedRows.some((row) => row.kind === "thinking")).toBe(false);
     expect(initialRows.filter((row) => row.id === "live-activity-row")).toHaveLength(0);
     expect(runningRows.filter((row) => row.id === "live-activity-row")).toHaveLength(1);
@@ -1532,8 +1529,8 @@ describe("computeStableMessagesTimelineRows", () => {
 
       const initialStatus = initial.byId.get("working-indicator-row");
       const updatedStatus = updated.byId.get("working-indicator-row");
-      expect(initialStatus).toMatchObject({ kind: "working", phase: "Writing" });
-      expect(updatedStatus).toMatchObject({ kind: "working", phase: "Writing" });
+      expect(initialStatus).toMatchObject({ kind: "working" });
+      expect(updatedStatus).toMatchObject({ kind: "working" });
       expect(updatedStatus).toBe(initialStatus);
       expect(updated.result.at(-1)).toBe(updatedStatus);
       expect(updated.result.some((row) => row.kind === "thinking")).toBe(false);
@@ -3671,8 +3668,6 @@ it("keeps setup visible until handoff and then puts live status at the response 
       kind: "working",
       id: "working-indicator-row",
       createdAt: snapshot.startedAt,
-      phase: "Thinking",
-      runningTasks: 0,
     },
     {
       kind: "worktree-setup",
@@ -4542,20 +4537,14 @@ describe("parent run waiting on foreground subagents", () => {
     kind: "working",
     id: "working-indicator-row",
     createdAt: DateTime.formatIso(at(0)),
-    phase: "Thinking",
-    runningTasks: 2,
   };
 
   it("names the running children while the open run has done nothing since launching them", () => {
-    const waiting = {
-      ...thinking,
-      phase: "Waiting for agent",
-      label: "Waiting on 2 subagents",
-    };
+    const waiting = { ...thinking, label: "Waiting on 2 subagents" };
     expect(liveRow([])).toEqual([waiting]);
     expect(liveRow([], "hideAll")).toEqual([waiting]);
     expect(liveRow([], undefined, [child("a", 2)])).toEqual([
-      { ...waiting, runningTasks: 1, label: "Waiting on a subagent" },
+      { ...waiting, label: "Waiting on a subagent" },
     ]);
   });
 
@@ -4569,11 +4558,7 @@ describe("parent run waiting on foreground subagents", () => {
       text: "Subagents launched; waiting for them to report back.",
       streaming: false,
     };
-    expect(liveRow([status]).at(-1)).toEqual({
-      ...thinking,
-      phase: "Waiting for agent",
-      label: "Waiting on 2 subagents",
-    });
+    expect(liveRow([status]).at(-1)).toEqual({ ...thinking, label: "Waiting on 2 subagents" });
     expect(liveRow([{ ...status, runId: RunId.make("other-run") }]).at(-1)).toEqual(thinking);
   });
 
@@ -4763,21 +4748,16 @@ describe("live response status", () => {
     });
 
   it.each([
-    { phase: "Thinking", items: [], runningTasks: 0 },
-    { phase: "Running tools", items: [thought, liveCommand], runningTasks: 0 },
-    { phase: "Writing", items: [thought, liveCommand, assistant], runningTasks: 0 },
-    { phase: "Waiting for agent", items: [child], runningTasks: 1 },
-  ])("ends the live response with one $phase status line", ({ phase, items, runningTasks }) => {
+    { name: "thinking", items: [] },
+    { name: "running tools", items: [thought, liveCommand] },
+    { name: "writing", items: [thought, liveCommand, assistant] },
+    { name: "waiting for a subagent", items: [child] },
+  ])("ends the live response with one status line while $name", ({ name, items }) => {
     const rows = rowsFor(items);
     expect(rows.filter((row) => row.kind === "working")).toHaveLength(1);
-    expect(rows.at(-1)).toMatchObject({
-      kind: "working",
-      id: "working-indicator-row",
-      phase,
-      runningTasks,
-    });
+    expect(rows.at(-1)).toMatchObject({ kind: "working", id: "working-indicator-row" });
     expect(rows.some((row) => row.kind === "thinking")).toBe(false);
-    if (phase === "Writing") {
+    if (name === "writing") {
       expect(rows.at(-2)).toMatchObject({
         kind: "message",
         message: { role: "assistant", streaming: true },

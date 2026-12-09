@@ -165,7 +165,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );
-  it.effect("migrates saved token delivery to live streaming without resetting settings", () =>
+  it.effect("migrates saved token and live delivery to paragraph without resetting settings", () =>
     Effect.gen(function* () {
       const config = yield* ServerConfig.ServerConfig;
       const fs = yield* FileSystem.FileSystem;
@@ -173,10 +173,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       yield* fs.writeFileString(
         config.settingsPath,
         `{
-          "responseStreamingMode": "token",
+          "responseStreamingMode": "live",
           "enableAgentBrowserAccess": false,
           "projectSettingsOverrides": {
             "legacy": { "responseStreamingMode": "token", "defaultAutoPull": true },
+            "live": { "responseStreamingMode": "live" },
             "buffered": { "responseStreamingMode": "turn" },
             "inherited": { "defaultAutoPull": false }
           }
@@ -184,10 +185,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       );
 
       const settings = yield* service.getSettings;
-      assert.equal(settings.responseStreamingMode, "live");
+      assert.equal(settings.responseStreamingMode, "paragraph");
       assert.isFalse(settings.enableAgentBrowserAccess);
       assert.deepEqual(settings.projectSettingsOverrides, {
-        [ProjectId.make("legacy")]: { responseStreamingMode: "live", defaultAutoPull: true },
+        [ProjectId.make("legacy")]: { responseStreamingMode: "paragraph", defaultAutoPull: true },
+        [ProjectId.make("live")]: { responseStreamingMode: "paragraph" },
         [ProjectId.make("buffered")]: { responseStreamingMode: "turn" },
         [ProjectId.make("inherited")]: { defaultAutoPull: false },
       });
@@ -289,33 +291,6 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       }).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it("shows live response streaming only to clients that decode it", () => {
-    const settings = {
-      ...DEFAULT_SERVER_SETTINGS,
-      responseStreamingMode: "live" as const,
-      projectSettingsOverrides: {
-        [ProjectId.make("live")]: { responseStreamingMode: "live" as const },
-        [ProjectId.make("buffered")]: { responseStreamingMode: "turn" as const },
-        [ProjectId.make("inherited")]: { defaultAutoPull: false },
-      },
-    };
-
-    const older = ServerSettingsModule.settingsForClient(settings, {
-      liveResponseStreaming: false,
-    });
-    assert.equal(older.responseStreamingMode, "paragraph");
-    assert.deepEqual(older.projectSettingsOverrides, {
-      [ProjectId.make("live")]: { responseStreamingMode: "paragraph" },
-      [ProjectId.make("buffered")]: { responseStreamingMode: "turn" },
-      [ProjectId.make("inherited")]: { defaultAutoPull: false },
-    });
-
-    const current = ServerSettingsModule.settingsForClient(settings, {
-      liveResponseStreaming: true,
-    });
-    assert.equal(current.responseStreamingMode, "live");
-    assert.deepEqual(current.projectSettingsOverrides, settings.projectSettingsOverrides);
-  });
   it.effect("stores no secret provider of an unloaded kind or with a config its kind rejects", () =>
     Effect.gen(function* () {
       const service = yield* ServerSettingsModule.ServerSettingsService;

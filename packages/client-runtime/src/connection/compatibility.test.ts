@@ -31,7 +31,6 @@ describe("orchestration protocol compatibility", () => {
     expect(socketUrl.searchParams.get("orchestrationProtocol")).toBe(
       String(ORCHESTRATION_PROTOCOL_VERSION),
     );
-    expect(socketUrl.searchParams.get("liveResponseStreaming")).toBe("1");
     expect(socketUrl.searchParams.get("clientCapabilities")).toBe(
       "settingsSecretReferences,implementerRole,storageAwareSecretRequests,championThreads,httpUsageLimitSources",
     );

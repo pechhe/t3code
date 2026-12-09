@@ -1,4 +1,3 @@
-import { DotMatrixSpinner } from "./DotMatrixSpinner";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import { WorkLogButton, WorkLogList, WorkLogRow } from "./WorkLog";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts";
@@ -346,15 +345,6 @@ function ExpandedWorkGroupEntries({
 const workEntryKey = (entry: TimelineWorkEntry) => entry.id;
 
 export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { calmStreaming } = use(TimelineRowCtx);
-  return calmStreaming ? (
-    <CalmWorkingTimelineRow row={row} />
-  ) : (
-    <PlainWorkingTimelineRow row={row} />
-  );
-}
-
-function PlainWorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
   const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
     use(TimelineRowActivityCtx);
   const compacting = row.compacting === true || isCompacting;
@@ -380,46 +370,6 @@ function PlainWorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "w
       >
         {label}
         {shimmer ? <ActivityShimmerOverlay>{label}</ActivityShimmerOverlay> : null}
-      </span>
-      {backgroundWorktreeSetup ? (
-        <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />
-      ) : null}
-    </div>
-  );
-}
-
-function CalmWorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "working" }> }) {
-  const { isCompacting, isPreparingWorktree, backgroundWorktreeSetup } =
-    use(TimelineRowActivityCtx);
-  const compacting = row.compacting ?? (isCompacting ? "Compacting…" : undefined);
-  const phase = isPreparingWorktree ? (
-    "Setting up worktree…"
-  ) : compacting !== undefined ? (
-    <CompactingLabel createdAt={row.createdAt} />
-  ) : (
-    (row.label ?? `${row.phase}…`)
-  );
-  return (
-    <div className="flex h-6 min-w-0 items-center gap-2 px-1 text-sm text-muted-foreground tabular-nums">
-      <span className="flex text-foreground/80">
-        <DotMatrixSpinner />
-      </span>
-      {row.createdAt ? (
-        <span className="shrink-0">
-          <WorkingTimer createdAt={row.createdAt} /> ·
-        </span>
-      ) : null}
-      {row.runningTasks > 0 ? (
-        <span className="shrink-0">
-          {row.runningTasks} running {row.runningTasks === 1 ? "task" : "tasks"} ·
-        </span>
-      ) : null}
-      <span
-        ref={observeVisibleAnimation}
-        className="relative min-w-0 overflow-hidden whitespace-nowrap"
-      >
-        {phase}
-        <ActivityShimmerOverlay>{phase}</ActivityShimmerOverlay>
       </span>
       {backgroundWorktreeSetup ? (
         <BackgroundWorktreeSetupChip snapshot={backgroundWorktreeSetup} />

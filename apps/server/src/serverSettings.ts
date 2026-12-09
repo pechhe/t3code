@@ -362,36 +362,6 @@ function withoutUnknownSecretProviderConfigs(
   ) as ServerSettings["secretProviders"];
 }
 
-/**
- * Settings as one socket's client may decode them. A client that predates
- * "live" response streaming rejects the whole config snapshot on that value,
- * so it is shown "paragraph", the closest mode it knows.
- */
-export function settingsForClient(
-  settings: ServerSettings,
-  client: { readonly liveResponseStreaming: boolean; readonly secretReferences?: boolean },
-): ServerSettings {
-  const redacted = redactServerSettingsForClient(settings, {
-    secretReferences: client.secretReferences ?? false,
-  });
-  if (client.liveResponseStreaming) {
-    return redacted;
-  }
-  const clamp = <T extends { readonly responseStreamingMode?: string }>(value: T): T =>
-    value.responseStreamingMode === "live"
-      ? { ...value, responseStreamingMode: "paragraph" }
-      : value;
-  return {
-    ...clamp(redacted),
-    projectSettingsOverrides: Object.fromEntries(
-      Object.entries(redacted.projectSettingsOverrides).map(([projectId, overrides]) => [
-        projectId,
-        clamp(overrides),
-      ]),
-    ),
-  };
-}
-
 export function applyProviderInstanceMutation(
   settings: ServerSettings,
   mutation: ProviderInstanceMutation,
@@ -697,15 +667,15 @@ export const layerTest = (
   managedPolicy?: ManagedPolicySummary,
 ) => Layer.effect(ServerSettingsService, makeTest(overrides, managedPolicy));
 
-// Accept retired token delivery only on load so one old value cannot reset all settings.
+// Accept retired token and live delivery only on load so one old value cannot reset all settings.
 const PersistedResponseStreamingMode = Schema.Union([
   ResponseStreamingMode,
-  Schema.Literal("token"),
+  Schema.Literals(["token", "live"]),
 ]).pipe(
   Schema.decodeTo(
     ResponseStreamingMode,
     SchemaTransformation.transform({
-      decode: (mode) => (mode === "token" ? "live" : mode),
+      decode: (mode) => (mode === "token" || mode === "live" ? "paragraph" : mode),
       encode: (mode) => mode,
     }),
   ),

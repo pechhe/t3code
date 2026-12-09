@@ -801,32 +801,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-@keyframes dot-matrix-sweep {
-  0%,
-  100% {
-    opacity: 0.28;
-  }
-  14% {
-    opacity: 1;
-  }
-  30% {
-    opacity: 0.4;
-  }
-}
-
-/* Opacity only, stepped like the shimmer so a 120Hz display paints no more. */
-@utility dot-matrix-dot {
-  opacity: 0.55;
-  animation: dot-matrix-sweep 1.5s steps(24) infinite;
-  animation-delay: calc(var(--dot-delay, 0) * -1.5s);
-  animation-play-state: var(--visible-animation-state, paused);
-
-  /* Paused on its staggered frame, so reduced motion shows a still pattern. */
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
-    animation-play-state: paused;
-  }
-}
-
 @property --assistant-citation-highlight-opacity {
   syntax: "<number>";
   inherits: true;
@@ -2529,30 +2503,8 @@ code {
    a reply it already showed until new text arrives, so remounting it (thread
    switch, virtualized scroll) never replays the fade. Opacity only, one shot,
    no layout change. */
-/* While a response streams, it is revealed a sentence at a time (see
-   AssistantMessageText) and each revealed word fades in, so a sentence fades in
-   together. Blocks without words, such as code and tables, fade in whole.
-   @starting-style only applies when an element is first inserted, and the rules
-   are gated on data-streaming, so opening a finished thread never replays them.
-   Opacity only, one shot. The streaming message's height eases open to fit. */
-.chat-stream-height {
-  overflow: hidden;
-}
-
 @media (prefers-reduced-motion: no-preference) {
-  .chat-stream-height {
-    transition: height 300ms cubic-bezier(0.25, 0.8, 0.3, 1);
-  }
-
-  .chat-markdown[data-streaming] .chat-stream-word {
-    transition: opacity 650ms ease-out;
-
-    @starting-style {
-      opacity: 0;
-    }
-  }
-
-  .chat-markdown[data-streaming] > :not(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6),
+  .chat-markdown[data-streaming] > *,
   .chat-markdown[data-streaming] .chat-markdown-shiki,
   .chat-markdown[data-streaming] .chat-markdown-mermaid {
     transition: opacity 600ms ease-out;

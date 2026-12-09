@@ -34,7 +34,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
-import { settingsForClient } from "./serverSettings.ts";
+import { redactServerSettingsForClient } from "./serverSettings.ts";
 import { rpcSerializationForClient } from "./clientRoleSerialization.ts";
 import {
   expireSubagentRecordDetail,
@@ -132,7 +132,6 @@ const forkSettings = {
     lastOffAt: "2026-12-01T08:00:00Z",
     lastScheduledOnDate: "2026-12-01",
   },
-  responseStreamingMode: "live" as const,
   pooledModelKeys: ["claude-opus-5-5"],
   favorites: [
     { provider: ProviderInstanceId.make("pi"), model: pooledFavoriteModel("claude-opus-5-5") },
@@ -152,16 +151,9 @@ const forkSettings = {
     defaultPersona: "admin",
   },
   projectSettingsOverrides: {
-    [ProjectId.make("live")]: { responseStreamingMode: "live" as const, agentBrowserSignIn: null },
+    [ProjectId.make("project")]: { agentBrowserSignIn: null },
   },
 };
-
-it.effect("the frozen shipped-client schema rejects what a fork-only value would send", () =>
-  Effect.gen(function* () {
-    const shipped = yield* loadShippedSettingsSchema;
-    assert.notDeepEqual(violations(encodeSettings(forkSettings), shipped, "settings"), []);
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
 
 it.effect(
   "settings sent to a client that has not opted into fork features decode as the shipped client",
@@ -169,7 +161,7 @@ it.effect(
     Effect.gen(function* () {
       const shipped = yield* loadShippedSettingsSchema;
       const sent = encodeSettings(
-        settingsForClient(forkSettings, { liveResponseStreaming: false }),
+        redactServerSettingsForClient(forkSettings, { secretReferences: false }),
       );
       assert.deepEqual(violations(sent, shipped, "settings"), []);
       const decoded = yield* decodeSettings(sent);
