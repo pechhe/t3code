@@ -192,8 +192,6 @@ import * as AgentPolicySettings from "./agents/AgentPolicySettingsService.ts";
 import * as PiAccounts from "./provider/PiAccountsService.ts";
 import * as PiVccHybrid from "./provider/PiVccHybridService.ts";
 import * as AccountAvailability from "./provider/AccountAvailability.ts";
-import * as ExperimentService from "./experiments/ExperimentService.ts";
-import * as ExperimentResults from "./experiments/ExperimentResults.ts";
 import * as PeerEnvironments from "./peers/PeerEnvironments.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as SlipJayLandings from "./project/SlipJayLandings.ts";
@@ -1726,8 +1724,6 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(WeaveSignIn.WeaveSignIn)({}),
   Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
   Layer.mock(AgentPolicySettings.AgentPolicySettingsService)({}),
-  Layer.mock(ExperimentService.ExperimentService)({}),
-  Layer.mock(ExperimentResults.ExperimentResults)({}),
   Layer.mock(PeerEnvironments.PeerEnvironments)({}),
   Layer.mock(ProjectEnrichmentService.ProjectEnrichmentService)({}),
   Layer.mock(SlipJayLandings.SlipJayLandings)({}),

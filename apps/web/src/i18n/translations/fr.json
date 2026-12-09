@@ -20966,6 +20966,23 @@
     }
   ],
   "a8c2b705bbb43a80": "Aucun résultat trouvé.",
+  "822715dd6e08d18a": "Ouvrir la page",
+  "de4c2aad3fefb51e": [
+    "Aucun réglage ne correspond à « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " » pour la cible sélectionnée."
+  ],
+  "8793e79a443395bd": [
+    "Aucun réglage ne correspond à « ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " »."
+  ],
   "9918143fb25b59c9": "Sections des paramètres",
   "37f93cf8a394f529": "Rechercher",
   "776b57ff6b80a04d": "Rechercher dans les paramètres",
@@ -22579,7 +22596,6 @@
   "057b5e3a90013be0": "Diffs et pull requests",
   "6cc80e231e32f6d3": "Raccourcis clavier",
   "99dc2bc33b72657d": "Accounts",
-  "440e5c3d6c128d59": "Experiments",
   "76761b7ac7ebd970": "Decisions",
   "6d094f19f872ffda": "Outils",
   "d539069ef50b4453": "Gestion de versions et tickets",

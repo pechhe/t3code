@@ -4,12 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
-import {
-  AgentRolesInput,
-  AgentTaskOutcomeInput,
-  ExperimentWorkAllocationInput,
-  ExperimentOutcomeInput,
-} from "@t3tools/contracts";
+import { AgentRolesInput, OrchestratorMcpTaskCancelInput } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as CliError from "effect/cli/CliError";
 import * as Option from "effect/Option";
@@ -57,31 +52,7 @@ it.effect("rejects malformed request values with a safe message", () =>
   }),
 );
 
-it.effect("decodes outcome requests with the task and assignment returned by submit", () =>
-  Effect.gen(function* () {
-    const request = {
-      taskId: "task-123",
-      outcome: {
-        id: "outcome-123",
-        assignmentId: "assignment-from-submit",
-        runId: null,
-        kind: "verified-completion",
-        source: "self-report",
-        evidence: ["Review completed"],
-        note: "Completed the requested work.",
-        actualModelSelection: null,
-        fallbackReason: null,
-      },
-    };
-    const decoded = yield* decodeAgentRequest(AgentTaskOutcomeInput, request);
-
-    assert.equal(decoded.taskId, request.taskId);
-    assert.equal(decoded.outcome.assignmentId, "assignment-from-submit");
-    assert.equal(decoded.outcome.source, "self-report");
-  }),
-);
-
-it.effect("validates and dispatches a work request once, returning structured server data", () =>
+it.effect("validates and dispatches a request once, returning structured server data", () =>
   Effect.gen(function* () {
     const calls: Array<{
       endpoint: string;
@@ -92,37 +63,31 @@ it.effect("validates and dispatches a work request once, returning structured se
       call: (endpoint: string, tool: string, args: Readonly<Record<string, unknown>>) =>
         Effect.sync(() => {
           calls.push({ endpoint, tool, args });
-          return { workUnitId: "work-unit-1", assignmentIds: ["assignment-1"] };
+          return { taskId: "task-1", status: "cancel_requested" };
         }),
     };
-    const request = {
-      id: "allocation-1",
-      workUnitId: "work-unit-1",
-      allocation: "delegated",
-      reason: "The task has a bounded implementation scope.",
-      deviationReason: null,
-    };
+    const request = { taskId: "task-1", reason: "The work is no longer needed." };
 
     const result = yield* callAgentTool(
       client,
       "https://t3.example",
-      "t3_work_allocate",
-      ExperimentWorkAllocationInput,
+      "task_cancel",
+      OrchestratorMcpTaskCancelInput,
       request,
     );
 
-    assert.deepEqual(result, { workUnitId: "work-unit-1", assignmentIds: ["assignment-1"] });
+    assert.deepEqual(result, { taskId: "task-1", status: "cancel_requested" });
     assert.deepEqual(calls, [
       {
         endpoint: "https://t3.example",
-        tool: "t3_work_allocate",
+        tool: "task_cancel",
         args: request,
       },
     ]);
   }),
 );
 
-it.effect("rejects unsafe work request values without exposing or dispatching them", () =>
+it.effect("rejects unsafe request values without exposing or dispatching them", () =>
   Effect.gen(function* () {
     let callCount = 0;
     const client = {
@@ -133,13 +98,10 @@ it.effect("rejects unsafe work request values without exposing or dispatching th
         }),
     };
     const result = yield* Effect.result(
-      callAgentTool(
-        client,
-        "https://t3.example",
-        "t3_work_allocate",
-        ExperimentWorkAllocationInput,
-        { id: "invalid", workUnitId: "work-unit-1", evidence: "private payload" },
-      ),
+      callAgentTool(client, "https://t3.example", "task_cancel", OrchestratorMcpTaskCancelInput, {
+        reason: 42,
+        evidence: "private payload",
+      }),
     );
 
     assert.equal(result._tag, "Failure");
@@ -151,44 +113,6 @@ it.effect("rejects unsafe work request values without exposing or dispatching th
       }
     }
     assert.equal(callCount, 0);
-  }),
-);
-
-it.effect("records work outcomes without a delegated task id and forces self-report source", () =>
-  Effect.gen(function* () {
-    const calls: Array<{ tool: string; args: Readonly<Record<string, unknown>> }> = [];
-    const client = {
-      call: (_endpoint: string, tool: string, args: Readonly<Record<string, unknown>>) =>
-        Effect.sync(() => {
-          calls.push({ tool, args });
-          return { recordedAt: "2026-10-14T12:00:00.000Z" };
-        }),
-    };
-    const request = {
-      id: "outcome-1",
-      assignmentId: "assignment-from-enroll",
-      runId: null,
-      kind: "verified-completion",
-      source: "independent-evidence",
-      evidence: ["The requested behavior was verified."],
-      note: "Completed the bounded work.",
-      actualModelSelection: null,
-      fallbackReason: null,
-    };
-
-    yield* callAgentTool(
-      client,
-      "https://t3.example",
-      "t3_work_outcome",
-      ExperimentOutcomeInput,
-      request,
-      (value) => ({ ...(value as Record<string, unknown>), source: "self-report" }),
-    );
-
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0]?.tool, "t3_work_outcome");
-    assert.equal(calls[0]?.args.source, "self-report");
-    assert.equal("taskId" in (calls[0]?.args ?? {}), false);
   }),
 );
 

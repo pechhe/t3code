@@ -32,7 +32,6 @@ export function uncapturedRunSetup(
     policy: null,
     modelSelection: run.modelSelection,
     effectiveOptions: null,
-    experimentAssignments: null,
   };
 }
 

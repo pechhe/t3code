@@ -1,4 +1,3 @@
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import {
@@ -50,15 +49,7 @@ const layerOrchestratorService = OrchestratorMcpService.layer.pipe(
   Layer.provide(Layer.mock(ThreadLaunchService.ThreadLaunchService)({})),
   Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
   Layer.provide(WorkspaceProvider.layerGitWorktree),
-  Layer.provide(
-    Layer.mergeAll(
-      Layer.mock(Experiments.ExperimentService)({
-        assignForTask: () => Effect.succeed([]),
-        assignments: () => Effect.succeed([]),
-      }),
-      Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-    ),
-  ),
+  Layer.provide(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({}))),
 );
 
 const environmentId = EnvironmentId.make("environment-mcp-orchestrator-detail");
@@ -263,13 +254,7 @@ it("readThread preserves caller access errors and matches shell status and lates
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
         } satisfies Partial<ProviderAdapterRegistry.ProviderAdapterRegistryV2["Service"]>),
-        Layer.merge(
-          NodeCrypto.layer,
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        NodeCrypto.layer,
       ),
     ),
   );
@@ -383,15 +368,7 @@ it("readThread preserves caller access errors and matches shell status and lates
   }).pipe(
     Effect.provide(
       layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-            Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          ),
-        ),
+        Layer.provideMerge(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({}))),
       ),
     ),
     Effect.runPromise,
@@ -958,13 +935,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({
           list: () => Effect.succeed([]),
         } satisfies Partial<ProviderAdapterRegistry.ProviderAdapterRegistryV2["Service"]>),
-        Layer.merge(
-          NodeCrypto.layer,
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        NodeCrypto.layer,
       ),
     ),
   );
@@ -1083,15 +1054,7 @@ it("readThread and sendToThread reach threads in other projects", async () => {
   }).pipe(
     Effect.provide(
       layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-            Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          ),
-        ),
+        Layer.provideMerge(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({}))),
       ),
     ),
     Effect.runPromise,
@@ -1209,15 +1172,7 @@ it("requestSecret saves a pasted value to a file without opening a card", async 
   }).pipe(
     Effect.provide(
       layer.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-            Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          ),
-        ),
+        Layer.provideMerge(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({}))),
       ),
     ),
     Effect.runPromise,
@@ -1299,15 +1254,7 @@ it("requestSecret returns the unsaved note for a declined, cancelled or timed-ou
       return { result, recorded: dispatched.map((command) => command.secretStatus), steerWaits };
     }).pipe(Effect.provide(Layer.merge(layer, TestClock.layer())));
   }).pipe(
-    Effect.provide(
-      Layer.mergeAll(
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
-        Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-      ),
-    ),
+    Effect.provide(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({}))),
     Effect.runPromise,
   );
 

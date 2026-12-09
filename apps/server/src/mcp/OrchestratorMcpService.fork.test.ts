@@ -1,6 +1,5 @@
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
 import * as ExternalAgentWork from "../agents/ExternalAgentWorkService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -83,7 +82,6 @@ describe("OrchestratorMcpService", () => {
       const shell = liveThreadShell(watcherId);
       const dependencies = Layer.mergeAll(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        Layer.mock(Experiments.ExperimentService)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: () => Effect.succeed(shell),
         }),
@@ -128,7 +126,6 @@ describe("OrchestratorMcpService", () => {
       const shell = liveThreadShell(watcherId);
       const dependencies = Layer.mergeAll(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        Layer.mock(Experiments.ExperimentService)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: () => Effect.succeed(shell),
         }),
@@ -181,7 +178,6 @@ describe("OrchestratorMcpService", () => {
       const dispatched: Array<unknown> = [];
       const dependencies = Layer.mergeAll(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        Layer.mock(Experiments.ExperimentService)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: () => Effect.succeed(shell),
           dispatch: (command) =>
@@ -263,7 +259,6 @@ describe("OrchestratorMcpService", () => {
       const dispatched: Array<{ target?: unknown; title?: unknown; watching?: unknown }> = [];
       const dependencies = Layer.mergeAll(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        Layer.mock(Experiments.ExperimentService)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: () => Effect.succeed(shell),
           dispatch: (command) =>
@@ -326,7 +321,6 @@ describe("OrchestratorMcpService", () => {
       const dispatched: Array<{ target?: unknown; watching?: unknown }> = [];
       const dependencies = Layer.mergeAll(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        Layer.mock(Experiments.ExperimentService)({}),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: () => Effect.succeed(shell),
           dispatch: (command) =>
@@ -452,13 +446,7 @@ describe("OrchestratorMcpService", () => {
           issuedAt: 1,
         };
         const layerDependencies = Layer.mergeAll(
-          Layer.merge(
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-          ),
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             waitForThread: () =>
               Effect.sync(() => calls.push("wait")).pipe(
@@ -577,13 +565,7 @@ describe("OrchestratorMcpService", () => {
       } as unknown as OrchestrationV2ThreadProjection;
       const sent = yield* Ref.make(false);
       const layerDependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: () => Effect.succeed(shell),
           getProjectThreadRecords: () => Effect.succeed(projection),
@@ -654,13 +636,7 @@ describe("OrchestratorMcpService", () => {
       }));
       const byId = new Map(shells.map((shell) => [shell.id, shell]));
       const layerDependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: (threadId) => Effect.succeed(byId.get(threadId) ?? null),
           listProjectThreads: () => Effect.succeed(shells),
@@ -781,13 +757,7 @@ describe("OrchestratorMcpService", () => {
       } as unknown as OrchestrationV2ThreadProjection;
       const sent: Array<Record<string, unknown>> = [];
       const dependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadShell: (threadId) =>
             Effect.succeed(
@@ -929,13 +899,7 @@ describe("OrchestratorMcpService", () => {
           runtimeRequests: [],
         } as unknown as OrchestrationV2ThreadProjection;
         const layerDependencies = Layer.mergeAll(
-          Layer.merge(
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-          ),
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadRecords: (threadId) =>
               Effect.succeed(threadId === parentThreadId ? parentProjection : childProjection),
@@ -1106,142 +1070,101 @@ describe("OrchestratorMcpService provider resolution", () => {
     turnItems: [],
     providerTurns: [],
   } as unknown as OrchestrationV2ThreadProjection;
-  it.effect.each([false, true])(
-    "resolves a driverKind target and applies an assigned experiment: %s",
-    (withExperiment) =>
-      Effect.gen(function* () {
-        const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
-        const task = {
-          id: taskId,
-          threadId: parentThreadId,
-          runId: parentRunId,
-          parentNodeId,
-          origin: "app_owned",
-          createdBy: "agent",
-          driver: ProviderDriverKind.make("antigravity"),
-          providerInstanceId: antigravityInstanceId,
-          providerThreadId: null,
-          childThreadId,
-          nativeTaskRef: null,
-          prompt: "Summarize the diff.",
-          title: null,
-          model: "ant-model",
-          status: "running",
-          result: null,
-          startedAt: null,
-          completedAt: null,
-        };
-        let delegated = false;
-        const layerDependencies = Layer.mergeAll(
-          Layer.merge(
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: (input) =>
-                Effect.succeed(
-                  withExperiment
-                    ? [
-                        {
-                          id: "assignment:test",
-                          experimentId: "experiment:test",
-                          revision: 1,
-                          lever: "delegation",
-                          unitKind: "task",
-                          unitId: input.unitId,
-                          threadId: input.threadId,
-                          projectId: input.projectId,
-                          taskCategory: "general",
-                          boundaryRunId: null,
-                          variant: {
-                            id: "codex",
-                            label: "Codex",
-                            modelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
-                          },
-                          assignedModelSelection: { instanceId: codexInstanceId, model: "gpt-5.4" },
-                          enrollment: "new",
-                          assignmentMethod: "randomized",
-                          assignedAt: "2026-10-14T12:00:00Z",
-                          codeRevision: null,
-                          briefRevision: null,
-                          provenance: null,
-                        },
-                      ]
-                    : [],
-                ),
-              assignments: () => Effect.succeed([]),
+  it.effect("resolves a driverKind target", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
+      const task = {
+        id: taskId,
+        threadId: parentThreadId,
+        runId: parentRunId,
+        parentNodeId,
+        origin: "app_owned",
+        createdBy: "agent",
+        driver: ProviderDriverKind.make("antigravity"),
+        providerInstanceId: antigravityInstanceId,
+        providerThreadId: null,
+        childThreadId,
+        nativeTaskRef: null,
+        prompt: "Summarize the diff.",
+        title: null,
+        model: "ant-model",
+        status: "running",
+        result: null,
+        startedAt: null,
+        completedAt: null,
+      };
+      let delegated = false;
+      const layerDependencies = Layer.mergeAll(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          hasReceipt: () => Effect.succeed(false),
+          assertProviderInstanceEnabled: () => Effect.void,
+          isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+          getThreadRecords: (threadId) =>
+            Effect.succeed(
+              threadId === parentThreadId
+                ? parentProjection(delegated ? [task] : [])
+                : childProjection,
+            ),
+          dispatch: (command) =>
+            Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  delegated = true;
+                }),
+              ),
+              Effect.as({
+                sequence: 1,
+                storedEvents: [
+                  {
+                    sequence: 1,
+                    commandId: null,
+                    event: { type: "subagent.updated", payload: task },
+                  },
+                ],
+              } as never),
+            ),
+        }),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({
+          getProviders: Effect.succeed([
+            providerSnapshot({
+              instanceId: codexInstanceId,
+              driver: ProviderDriverKind.make("codex"),
+              model: "gpt-5.4",
             }),
-          ),
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            hasReceipt: () => Effect.succeed(false),
-            assertProviderInstanceEnabled: () => Effect.void,
-            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
-            getThreadRecords: (threadId) =>
-              Effect.succeed(
-                threadId === parentThreadId
-                  ? parentProjection(delegated ? [task] : [])
-                  : childProjection,
-              ),
-            dispatch: (command) =>
-              Ref.update(dispatched, (commands) => [...commands, command]).pipe(
-                Effect.andThen(
-                  Effect.sync(() => {
-                    delegated = true;
-                  }),
-                ),
-                Effect.as({
-                  sequence: 1,
-                  storedEvents: [
-                    {
-                      sequence: 1,
-                      commandId: null,
-                      event: { type: "subagent.updated", payload: task },
-                    },
-                  ],
-                } as never),
-              ),
-          }),
-          ServerSettings.layerTest(),
-          Layer.mock(ProviderRegistry.ProviderRegistry)({
-            getProviders: Effect.succeed([
-              providerSnapshot({
-                instanceId: codexInstanceId,
-                driver: ProviderDriverKind.make("codex"),
-                model: "gpt-5.4",
-              }),
-              providerSnapshot({
-                instanceId: antigravityInstanceId,
-                driver: ProviderDriverKind.make("antigravity"),
-                model: "ant-model",
-              }),
-            ]),
-          }),
-          adapterRegistryLayer([codexInstanceId, antigravityInstanceId]),
-          Layer.mock(ProjectService.ProjectService)({}),
-          Layer.mock(SecretRequests.SecretRequests)({}),
-          Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-        );
+            providerSnapshot({
+              instanceId: antigravityInstanceId,
+              driver: ProviderDriverKind.make("antigravity"),
+              model: "ant-model",
+            }),
+          ]),
+        }),
+        adapterRegistryLayer([codexInstanceId, antigravityInstanceId]),
+        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
 
-        yield* Effect.gen(function* () {
-          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-          const result = yield* service.delegateTask(scope, {
-            task: "Summarize the diff.",
-            target: { driverKind: ProviderDriverKind.make("antigravity") },
-            mode: "async",
-            clientRequestId: "delegate-antigravity-driver-1",
-          });
-          assert.equal(result.status, "running");
-          const commands = yield* Ref.get(dispatched);
-          assert.equal(commands.length, 1);
-          const request = commands[0] as {
-            modelSelection: { instanceId: string; model: string };
-          };
-          assert.equal(
-            request.modelSelection.instanceId,
-            withExperiment ? codexInstanceId : antigravityInstanceId,
-          );
-          assert.equal(request.modelSelection.model, withExperiment ? "gpt-5.4" : "ant-model");
-        }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
-      }).pipe(Effect.provide(Layer.mergeAll(Layer.mock(RemoteDelegation.RemoteDelegation)({})))),
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const result = yield* service.delegateTask(scope, {
+          task: "Summarize the diff.",
+          target: { driverKind: ProviderDriverKind.make("antigravity") },
+          mode: "async",
+          clientRequestId: "delegate-antigravity-driver-1",
+        });
+        assert.equal(result.status, "running");
+        const commands = yield* Ref.get(dispatched);
+        assert.equal(commands.length, 1);
+        const request = commands[0] as {
+          modelSelection: { instanceId: string; model: string };
+        };
+        assert.equal(request.modelSelection.instanceId, antigravityInstanceId);
+        assert.equal(request.modelSelection.model, "ant-model");
+      }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(layerDependencies))));
+    }).pipe(Effect.provide(Layer.mergeAll(Layer.mock(RemoteDelegation.RemoteDelegation)({})))),
   );
 
   describe("retrying delegate_task on a fresh MCP credential", () => {
@@ -1311,13 +1234,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         completedAt: null,
       });
       const dependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           hasReceipt: (commandId) =>
             Ref.get(created).pipe(
@@ -1562,10 +1479,6 @@ describe("OrchestratorMcpService provider resolution", () => {
               Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
               settingsLayer,
               layerRegistry,
-              Layer.mock(Experiments.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
               providerRegistryLayer(
                 [codexInstanceId, alternate].map((instanceId) =>
                   providerSnapshot({ instanceId, driver, model: "gpt-5.4" }),
@@ -1740,13 +1653,7 @@ describe("OrchestratorMcpService provider resolution", () => {
             layerOrchestratorService.pipe(
               Layer.provide(
                 Layer.mergeAll(
-                  Layer.merge(
-                    Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-                    Layer.mock(Experiments.ExperimentService)({
-                      assignForTask: () => Effect.succeed([]),
-                      assignments: () => Effect.succeed([]),
-                    }),
-                  ),
+                  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
                   NodeCrypto.layer,
                   Layer.mock(ThreadManagementService.ThreadManagementService)({
                     getThreadShell: () => Effect.succeed(null),
@@ -1885,10 +1792,6 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(WorkspaceProvider.WorkspaceProvider)({}),
@@ -2073,10 +1976,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         }).pipe(
           Effect.provide(
             Layer.mergeAll(
-              Layer.mock(Experiments.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
               Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
               Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
               Layer.mock(WorkspaceProvider.WorkspaceProvider)({}),

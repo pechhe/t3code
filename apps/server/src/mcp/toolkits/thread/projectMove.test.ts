@@ -1,4 +1,3 @@
-import * as Experiments from "../../../experiments/ExperimentService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
@@ -131,15 +130,7 @@ const layerFor = (
       }),
     ),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(
-      Layer.merge(
-        NodeCrypto.layer,
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
-      ),
-    ),
+    Layer.provide(NodeCrypto.layer),
     Layer.provide(
       Layer.mock(ThreadManagement.ThreadManagementService)({
         getThreadShell: (id) => Effect.succeed(atDepth(id)),

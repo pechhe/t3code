@@ -1,7 +1,6 @@
 import * as FixtureWorkspaceProvider from "../project/WorkspaceProvider.ts";
 import * as FixtureReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as FixtureForgeWorkItems from "../weave/ForgeWorkItems.ts";
-import * as FixtureExperimentService from "../experiments/ExperimentService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -732,10 +731,6 @@ it.effect("task_cancel ends a delegated child's background native subagent", () 
   cancelBackgroundOnlyTask("subagent", { refuseCompletion: true }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
@@ -748,10 +743,6 @@ it.effect("task_cancel ends a delegated child's background shell command", () =>
   cancelBackgroundOnlyTask("command").pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
@@ -764,10 +755,6 @@ it.effect("task_cancel ends background work while the child's run captures its c
   cancelBackgroundOnlyTask("command", { cancelAt: "checkpoint" }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
@@ -780,10 +767,6 @@ it.effect("cancellation and Stop commit together and recover before the outbox r
   cancelBackgroundOnlyTask("subagent", { cancelAt: "recorded" }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
@@ -796,10 +779,6 @@ it.effect("task_cancel stops a remote descendant without reacquiring its parent 
   cancelBackgroundOnlyTask("command", { remote: true }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),
@@ -812,10 +791,6 @@ it.effect("a native background subagent delegates after its parent's run complet
   cancelBackgroundOnlyTask("subagent", { cancelAt: "delegate" }).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(FixtureExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(FixtureForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(FixtureWorkspaceProvider.WorkspaceProvider)({}),

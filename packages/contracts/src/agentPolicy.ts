@@ -953,7 +953,6 @@ const agentTaskRequestFields = {
   stance: Schema.optional(StoredDelegationStance),
   browser: Schema.optional(AgentTaskBrowser),
   executionRequirement: Schema.optional(AgentExecutionRequirement),
-  workUnitId: Schema.optional(TrimmedNonEmptyString),
   role: AgentRole,
   taskClass: AgentTaskClass,
   workId: TrimmedNonEmptyString,

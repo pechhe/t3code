@@ -119,8 +119,6 @@ import * as AccountAvailability from "../src/provider/AccountAvailability.ts";
 import * as AgentPolicySettings from "../src/agents/AgentPolicySettingsService.ts";
 import * as Champions from "../src/champions/ChampionService.ts";
 import * as DecisionRouter from "../src/decisionRouting/DecisionRouter.ts";
-import * as ExperimentResults from "../src/experiments/ExperimentResults.ts";
-import * as ExperimentService from "../src/experiments/ExperimentService.ts";
 import * as ForgeArcRuns from "../src/weave/ForgeArcRuns.ts";
 import * as ForgeHome from "../src/weave/ForgeHome.ts";
 import * as ForgeWorkItems from "../src/weave/ForgeWorkItems.ts";
@@ -1372,8 +1370,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(AgentPolicySettings.AgentPolicySettingsService)({}),
         Layer.mock(Champions.ChampionService)({}),
         Layer.mock(DecisionRouter.DecisionRouter)({}),
-        Layer.mock(ExperimentResults.ExperimentResults)({}),
-        Layer.mock(ExperimentService.ExperimentService)({}),
         Layer.mock(ForgeArcRuns.ForgeArcRuns)({}),
         Layer.mock(ForgeHome.ForgeHome)({}),
         Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),

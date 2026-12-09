@@ -39,8 +39,6 @@ export interface ShadowObservation {
   /** The models the role offered at the moment of the choice; read lazily, off the request path. */
   readonly eligible: Effect.Effect<ReadonlyArray<EligibleModel>, ManagedAgent.ManagedAgentError>;
   readonly chosenModel: string;
-  /** An experiment, not the agent, decided the model that ran. */
-  readonly reassigned: boolean;
   /** Sent to the decision provider and never stored. */
   readonly taskText: string;
 }
@@ -161,7 +159,7 @@ const make = Effect.gen(function* () {
           ${DateTime.formatIso(now)}, ${observation.threadId}, ${observation.projectId},
           ${observation.role}, ${observation.taskClass},
           ${encodeJson(eligible.map((entry) => entry.model))}, ${observation.chosenModel},
-          ${observation.reassigned ? 1 : 0}, ${status}, ${fields.pick ?? null},
+          0, ${status}, ${fields.pick ?? null},
           ${fields.probability ?? null}, ${fields.confidence ?? null}, ${SHADOW_PROBABILITY_FLOOR},
           ${fields.provider ?? null}, ${fields.errorCode ?? null}, ${fields.latencyMs ?? null},
           ${observation.taskText.length}

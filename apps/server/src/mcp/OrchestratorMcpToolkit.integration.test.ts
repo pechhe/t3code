@@ -1,5 +1,4 @@
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -133,16 +132,7 @@ const readDelegatedTaskStatusTranscript = Effect.fn("readDelegatedTaskStatusTran
       entries: transcript.entries.filter((entry) => entry.type !== "runtime_exit"),
     };
   },
-  Effect.provide(
-    Layer.mergeAll(
-      NodeServices.layer,
-      NodeCrypto.layer,
-      Layer.mock(Experiments.ExperimentService)({
-        assignForTask: () => Effect.succeed([]),
-        assignments: () => Effect.succeed([]),
-      }),
-    ),
-  ),
+  Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 function makeProviderSnapshot(input: {
@@ -315,16 +305,7 @@ describe("orchestrator MCP toolkit", () => {
           ),
         ),
         Layer.provide(Layer.mock(ReleaseApprovals.ReleaseApprovals)({})),
-        Layer.provide(
-          Layer.mergeAll(
-            NodeServices.layer,
-            NodeCrypto.layer,
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-          ),
-        ),
+        Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         Layer.provide(
           Layer.merge(
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
@@ -878,15 +859,6 @@ describe("orchestrator MCP toolkit", () => {
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
       }).pipe(Effect.provide(layerTest));
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
-      ),
-    ),
+    }),
   );
 });

@@ -7,21 +7,8 @@ import * as Digest from "effect/crypto/Digest";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ExternalWork from "../agents/ExternalAgentWorkService.ts";
 import { assertExternalWorkOwner, canReadExternalWork } from "./threadAccess.ts";
-import * as ManagedAgent from "../agents/ManagedAgentService.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import {
-  type ExperimentWorkOwner,
-  type ExperimentWorkEnrollInput,
-  type ExperimentWorkUnit,
-  type ExperimentWorkAllocationInput,
-  type ExperimentWorkAllocation,
-  type ExperimentWorkEvidenceInput,
-  type ExperimentWorkEvidence,
-  type ExperimentWorkReport,
   type AgentRole,
-  type AgentTaskOutcomeInput,
-  type ExperimentOutcome,
-  type ExperimentOutcomeInput,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -255,30 +242,6 @@ type TerminalTaskStatus = Extract<
 >;
 
 export interface OrchestratorMcpServiceShape {
-  readonly recordWorkOutcome: (
-    scope: McpInvocationScope,
-    input: ExperimentOutcomeInput,
-  ) => Effect.Effect<ExperimentOutcome, OrchestratorMcpFailure>;
-  readonly enrollWork: (
-    scope: McpInvocationScope,
-    input: ExperimentWorkEnrollInput,
-  ) => Effect.Effect<ExperimentWorkUnit, OrchestratorMcpFailure>;
-  readonly allocateWork: (
-    scope: McpInvocationScope,
-    input: ExperimentWorkAllocationInput,
-  ) => Effect.Effect<ExperimentWorkAllocation, OrchestratorMcpFailure>;
-  readonly recordWorkEvidence: (
-    scope: McpInvocationScope,
-    input: ExperimentWorkEvidenceInput,
-  ) => Effect.Effect<ExperimentWorkEvidence, OrchestratorMcpFailure>;
-  readonly readWork: (
-    scope: McpInvocationScope,
-    input: { readonly workUnitId: string },
-  ) => Effect.Effect<ExperimentWorkReport, OrchestratorMcpFailure>;
-  readonly recordAgentOutcome: (
-    scope: McpInvocationScope,
-    input: AgentTaskOutcomeInput,
-  ) => Effect.Effect<ExperimentOutcome, OrchestratorMcpFailure>;
   readonly attachAgentSession: (
     scope: McpInvocationScope,
     input: AgentSessionAttachInput,
@@ -1571,7 +1534,6 @@ function timelineItemsWithinBudget(
 const make = Effect.gen(function* () {
   const advice = yield* Effect.serviceOption(AdviceService.AdviceService);
   const forgeWorkItems = yield* ForgeWorkItems.ForgeWorkItems;
-  const experiments = yield* Experiments.ExperimentService;
   const random = yield* SecureRandom.SecureRandom;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -1758,54 +1720,6 @@ const make = Effect.gen(function* () {
     const threadScope = yield* requireThreadScope(scope, operation);
     const parent = yield* loadCallerRecords(threadScope.thread.threadId, ["runs"]);
     return { scope: threadScope, parent } as const;
-  });
-
-  const workReader = (scope: McpInvocationScope) => ({
-    environmentId: scope.environmentId,
-    clientSessionId: scope.client?.sessionId,
-    threadId: scope.thread?.threadId,
-  });
-  const workError = () =>
-    failure("invalid_request", "Unable to access or record owned experimental work.");
-  const requireWorkParent = Effect.fn(function* (scope: McpInvocationScope) {
-    if (scope.client?.access === "read-only")
-      return yield* failure(
-        "capability_denied",
-        "Read-only callers cannot enroll, allocate or record work.",
-      );
-    const caller = yield* loadCaller(scope, ["runs"]);
-    if (caller.parent !== undefined) {
-      if (caller.parent.thread.agentTask?.externalOwner !== undefined)
-        return yield* failure(
-          "capability_denied",
-          "Work an outside client owns cannot allocate parent work.",
-        );
-      const run = ThreadManagementService.latestActiveRun(caller.parent);
-      if (
-        run === undefined ||
-        run.rootNodeId === null ||
-        run.providerInstanceId !== scope.thread?.providerInstanceId
-      )
-        return yield* failure(
-          "parent_not_active",
-          "Work allocation requires the calling provider's active parent run.",
-        );
-    }
-    return caller;
-  });
-  const internalWorkOwner = Effect.fn(function* (
-    scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread">,
-  ) {
-    const project = yield* requireProject(parent.thread.projectId);
-    return {
-      environmentId: scope.environmentId,
-      projectId: parent.thread.projectId,
-      workspacePath: parent.thread.worktreePath ?? project.workspaceRoot,
-      parentThreadId: parent.thread.id,
-      externalSessionKey: null,
-      clientSessionId: null,
-    } satisfies ExperimentWorkOwner;
   });
 
   /** A target project: the one passed, else the calling thread's. */
@@ -2934,7 +2848,6 @@ const make = Effect.gen(function* () {
     parentWorkspaceCwd,
     external,
     externalFailure,
-    internalWorkOwner,
     listProjects,
     loadProjection,
     loadProviders,
@@ -2953,7 +2866,6 @@ const make = Effect.gen(function* () {
     requireProject,
     resolveTargetRechecking,
     waitForTask,
-    workError,
   });
 
   const service: OrchestratorMcpService["Service"] = OrchestratorMcpService.of({
@@ -3621,105 +3533,10 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    enrollWork: Effect.fn("OrchestratorMcpService.enrollWork")(function* (scope, input) {
-      yield* requireCapability(scope);
-      const { parent } = yield* requireWorkParent(scope);
-      const managed = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
-      if (Option.isNone(managed))
-        return yield* failure("capability_denied", "Managed role policy is unavailable.");
-      const policy = yield* managed.value.snapshot().pipe(Effect.mapError(workError));
-      let owner: ExperimentWorkOwner;
-      let selection: ModelSelection;
-      if (parent !== undefined) {
-        if (
-          input.externalSessionKey !== undefined ||
-          input.reportedOrchestratorSelection !== undefined
-        )
-          return yield* failure(
-            "invalid_request",
-            "T3 parent identity and selection are derived from the active run.",
-          );
-        owner = yield* internalWorkOwner(scope, parent);
-        selection = ThreadManagementService.latestActiveRun(parent)!.modelSelection;
-      } else {
-        if (
-          input.externalSessionKey === undefined ||
-          input.reportedOrchestratorSelection === undefined
-        )
-          return yield* failure(
-            "invalid_request",
-            "External enrollment requires an attached session and reported parent selection.",
-          );
-        const session = yield* external.pipe(
-          Effect.flatMap((service) =>
-            service
-              .session(scope, input.externalSessionKey!)
-              .pipe(Effect.mapError(externalFailure)),
-          ),
-        );
-        owner = {
-          environmentId: scope.environmentId,
-          projectId: session.projectId,
-          workspacePath: session.workspacePath,
-          parentThreadId: null,
-          externalSessionKey: session.key,
-          clientSessionId: session.clientSessionId,
-        };
-        selection = input.reportedOrchestratorSelection;
-      }
-      return yield* experiments
-        .enrollWork({
-          request: input,
-          owner,
-          orchestratorSelection: selection,
-          modelSource: parent === undefined ? "self-report" : "run-selection",
-          policyHash: policy.hash,
-          policyRevision: policy.sourceRevision,
-          alreadyStarted: input.alreadyStarted ?? false,
-        })
-        .pipe(Effect.mapError(workError));
-    }),
-    allocateWork: Effect.fn("OrchestratorMcpService.allocateWork")(function* (scope, input) {
-      yield* requireCapability(scope);
-      yield* requireWorkParent(scope);
-      return yield* experiments
-        .allocateWork(input, workReader(scope))
-        .pipe(Effect.mapError(workError));
-    }),
-    recordWorkEvidence: Effect.fn("OrchestratorMcpService.recordWorkEvidence")(
-      function* (scope, input) {
-        yield* requireCapability(scope);
-        yield* requireWorkParent(scope);
-        return yield* experiments
-          .recordWorkEvidence(input, workReader(scope))
-          .pipe(Effect.mapError(workError));
-      },
-    ),
-    recordWorkOutcome: Effect.fn("OrchestratorMcpService.recordWorkOutcome")(
-      function* (scope, input) {
-        yield* requireCapability(scope);
-        yield* requireWorkParent(scope);
-        return yield* experiments
-          .recordWorkOutcome(input, workReader(scope))
-          .pipe(Effect.mapError(workError));
-      },
-    ),
-    readWork: Effect.fn("OrchestratorMcpService.readWork")(function* (scope, input) {
-      yield* requireCapability(scope);
-      yield* loadCaller(scope, []);
-      return yield* experiments.readWork(input, workReader(scope)).pipe(Effect.mapError(workError));
-    }),
     attachAgentSession: Effect.fn("OrchestratorMcpService.attachAgentSession")((scope, input) =>
       external.pipe(
         Effect.flatMap((service) =>
           service.attach(scope, input).pipe(Effect.mapError(externalFailure)),
-        ),
-      ),
-    ),
-    recordAgentOutcome: Effect.fn("OrchestratorMcpService.recordAgentOutcome")((scope, input) =>
-      external.pipe(
-        Effect.flatMap((service) =>
-          service.recordOutcome(scope, input).pipe(Effect.mapError(externalFailure)),
         ),
       ),
     ),
@@ -4772,7 +4589,6 @@ export const layer: Layer.Layer<
   | Digest.Digest
   | SecureRandom.SecureRandom
   | ForgeWorkItems.ForgeWorkItems
-  | Experiments.ExperimentService
   | ThreadManagementService.ThreadManagementService
   | ThreadLaunchService.ThreadLaunchService
   | GitVcsDriver.GitVcsDriver

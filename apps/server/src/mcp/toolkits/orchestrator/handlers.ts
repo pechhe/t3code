@@ -41,13 +41,6 @@ const refuseCheckBack = new OrchestratorMcpFailure({
 const decodeAgentTask = Schema.decodeUnknownEffect(AgentTaskCallerRequest);
 
 export const handlers = {
-  agent_task_outcome: McpToolAccess.writes((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.recordAgentOutcome(scope, input);
-    }),
-  ),
   agent_session_attach: McpToolAccess.writes((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;

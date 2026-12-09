@@ -15,7 +15,6 @@ import * as Layer from "effect/Layer";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as OrchestrationCommandReceipts from "../persistence/OrchestrationCommandReceipts.ts";
 import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore.ts";
-import * as InstructionOverlay from "../experiments/InstructionOverlay.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as McpAppRequests from "../mcpApps/McpAppRequests.ts";
@@ -500,8 +499,6 @@ const layerMcpAppRequestsProvided = McpAppRequests.layer.pipe(
   ),
 );
 
-// Runs read their instruction experiment overlay; production supplies the experiment-backed
-// overlay and every other composition runs without instruction experiments.
 const layerMcpSignInProvided = McpSignIn.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
@@ -515,7 +512,7 @@ const layerMcpSignInProvided = McpSignIn.layer.pipe(
   ),
 );
 
-const layerWithoutInstructionOverlay = Layer.mergeAll(
+const layerServices = Layer.mergeAll(
   layerCommandOutputHubProvided,
   layerOrchestratorProvided,
   layerMcpAppRequestsProvided,
@@ -530,10 +527,7 @@ const layerWithoutInstructionOverlay = Layer.mergeAll(
 );
 
 export const layerWithCustody = (custody: typeof layerRunCustodyProvided) =>
-  layerWithoutInstructionOverlay.pipe(
-    Layer.provide(custody),
-    Layer.provide(InstructionOverlay.layerEmpty),
-  );
+  layerServices.pipe(Layer.provide(custody));
 
 export const layer = layerWithCustody(layerRunCustodyProvided);
 
@@ -541,7 +535,7 @@ export const layerProduction = Layer.mergeAll(
   WorktreeBranchSync.layer.pipe(
     Layer.provide(Layer.merge(layerThreadManagementProvided, ProjectionStore.layer)),
   ),
-  layerWithoutInstructionOverlay.pipe(
+  layerServices.pipe(
     Layer.provide(layerProjectService),
     // A turn names its linked Forge item from the cache the clients' reads fill.
     Layer.provide(layerForgeWorkItems),
@@ -613,7 +607,5 @@ export const layerProduction = Layer.mergeAll(
   Layer.provideMerge(layerProjectService),
   Layer.provide(Scheduler.layer),
   Layer.provide(layerRunCustodyProvided),
-  // Exported so the run setup recorder reads the same per-run decisions runs delivered.
-  Layer.provideMerge(InstructionOverlay.layer),
   Layer.provideMerge(layerEventInfrastructure),
 );

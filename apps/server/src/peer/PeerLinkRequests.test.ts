@@ -1,5 +1,4 @@
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
-import * as ContextExperimentService from "../experiments/ExperimentService.ts";
 import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import { NodeHttpServer } from "@effect/platform-node";
@@ -51,7 +50,6 @@ import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderRepl
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
@@ -189,12 +187,6 @@ const makeLaptopWith = (
         Layer.provide(Layer.mock(ThreadLaunch.ThreadLaunchService)({})),
         Layer.provide(Layer.mock(GitVcsDriver.GitVcsDriver)({})),
         Layer.provide(Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({})),
-        Layer.provide(
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
         Layer.provide(Layer.mock(WorkspaceProvider.WorkspaceProvider)({})),
         Layer.provide(
           ServerConfig.layerTest(process.cwd(), { prefix: "t3-peer-link-requests-" }).pipe(
@@ -706,10 +698,6 @@ it.live("the agent asks without waiting, and the user links the box after its tu
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -736,10 +724,6 @@ it.live("a declined request links nothing and tells the agent", () =>
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -796,10 +780,6 @@ it.live("stopping the thread closes its open card, which then takes no answer", 
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -831,10 +811,6 @@ it.live("a steer that restarts the turn leaves its open card answerable", () =>
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -871,10 +847,6 @@ it.live("a code the box refuses fails the request with its reason, and links not
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -893,10 +865,6 @@ it.live("an agent below full access may not ask, and no card is shown", () =>
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -916,10 +884,6 @@ it.live("work another environment's link started may not ask, and no card is sho
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -967,10 +931,6 @@ it.live(
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.mock(ContextExperimentService.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
           Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
         ),
@@ -1000,10 +960,6 @@ it.live("naming a machine that is already linked returns the link at once, with 
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -1034,10 +990,6 @@ it.live("a link that expired goes through the card, so the user can link it agai
   ).pipe(
     Effect.provide(
       Layer.mergeAll(
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
       ),
@@ -1071,10 +1023,6 @@ it.live(
     ).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.mock(ContextExperimentService.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
           Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
         ),

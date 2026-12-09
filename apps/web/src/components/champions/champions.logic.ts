@@ -8,6 +8,7 @@ import {
   pendingChampionDecision,
 } from "@t3tools/client-runtime/champions";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
+import { readSelectedEffortValue } from "@t3tools/client-runtime/state/thread-execution";
 import {
   DEFAULT_GOAL_SCORE_TARGET,
   EnvironmentId,
@@ -23,8 +24,10 @@ import {
   type ChampionSample,
   type ChampionSummary,
   type ModelSelection,
+  type ServerProvider,
   type ThreadId,
 } from "@t3tools/contracts";
+import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
@@ -656,6 +659,24 @@ export function modelSelectionProblem(
     return resolve(msg("This provider no longer lists the chosen model."));
   }
   return entryIsUsable(entry) ? null : resolve(msg("This provider isn't available right now."));
+}
+
+/** The effort a selection states, by its model's reasoning control when the provider lists it. */
+export function championModelEffort(
+  selection: ModelSelection,
+  providers: ReadonlyArray<ServerProvider>,
+): string | null {
+  const descriptors =
+    providers
+      .find((provider) => provider.instanceId === selection.instanceId)
+      ?.models?.find((model) => model.slug === selection.model)?.capabilities?.optionDescriptors ??
+    [];
+  // Pi states its effort as `thinking`, which only its catalog marks as a reasoning control.
+  return (
+    readSelectedEffortValue(selection, descriptors) ??
+    getModelSelectionStringOptionValue(selection, "thinking") ??
+    null
+  );
 }
 
 const WORDS_IN_DERIVED_NAME = 5;

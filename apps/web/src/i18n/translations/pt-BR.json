@@ -20888,6 +20888,23 @@
     }
   ],
   "a8c2b705bbb43a80": "Nenhum resultado encontrado.",
+  "822715dd6e08d18a": "Abrir página",
+  "de4c2aad3fefb51e": [
+    "Nenhuma configuração corresponde a “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” para o destino selecionado."
+  ],
+  "8793e79a443395bd": [
+    "Nenhuma configuração corresponde a “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”."
+  ],
   "9918143fb25b59c9": "Seções de configurações",
   "37f93cf8a394f529": "Pesquisar",
   "776b57ff6b80a04d": "Buscar configurações",
@@ -22487,7 +22504,6 @@
   "057b5e3a90013be0": "Diffs e pull requests",
   "6cc80e231e32f6d3": "Atalhos de teclado",
   "99dc2bc33b72657d": "Accounts",
-  "440e5c3d6c128d59": "Experiments",
   "76761b7ac7ebd970": "Decisions",
   "6d094f19f872ffda": "Ferramentas",
   "d539069ef50b4453": "Controle de versão e issues",

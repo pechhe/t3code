@@ -6,7 +6,6 @@ import * as Custody from "../workspace/WorkspaceCustody.ts";
 import * as RunCustody from "./RunWorkspaceCustody.ts";
 import { fixture as custodyFixture } from "../workspace/workspaceCustody.testkit.ts";
 import { layerNonSlipJay } from "./testkit/runWorkspaceCustody.ts";
-import * as FixtureInstructionOverlay from "../experiments/InstructionOverlay.ts";
 import { assert, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
@@ -66,7 +65,6 @@ import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter"
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
-import * as InstructionOverlay from "../experiments/InstructionOverlay.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
@@ -102,7 +100,6 @@ const layerRunExecutionTest = RunExecutionService.layer.pipe(
   Layer.provide(
     Layer.mergeAll(
       McpAppModelContext.layerEmpty,
-      InstructionOverlay.layerEmpty,
       PreviewAgentActivity.layer,
       Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
       layerTurnItemPositionsTest,
@@ -881,7 +878,6 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
                   },
                 ]),
             }),
-            InstructionOverlay.layerEmpty,
             Layer.mock(CheckpointService.CheckpointServiceV2)({
               captureBaseline: () => Effect.void,
             }),
@@ -938,7 +934,6 @@ it.effect("fails the run when its ownership check cannot be read before calling 
           Layer.mergeAll(
             Layer.succeed(RunCustody.RunWorkspaceCustody, custody),
             McpAppModelContext.layerEmpty,
-            InstructionOverlay.layerEmpty,
             PreviewAgentActivity.layer,
             Layer.mock(CheckpointService.CheckpointServiceV2)({
               captureBaseline: () => Effect.void,
@@ -1180,7 +1175,6 @@ it.effect("starts the provider when checkpoint baseline capture fails", () =>
         Layer.mergeAll(
           layerNonSlipJay,
           McpAppModelContext.layerEmpty,
-          InstructionOverlay.layerEmpty,
           PreviewAgentActivity.layer,
           Layer.mock(CheckpointService.CheckpointServiceV2)({
             captureBaseline: () =>
@@ -1313,7 +1307,6 @@ it.effect("prompts the provider only after a forked baseline capture finishes", 
         Layer.mergeAll(
           layerNonSlipJay,
           McpAppModelContext.layerEmpty,
-          InstructionOverlay.layerEmpty,
           PreviewAgentActivity.layer,
           Layer.mock(CheckpointService.CheckpointServiceV2)({
             captureBaseline: () =>
@@ -1416,7 +1409,6 @@ it.effect.each(["failure", "interruption", "stale-attempt", "start-guard"] as co
         Layer.provide(
           Layer.mergeAll(
             McpAppModelContext.layerEmpty,
-            InstructionOverlay.layerEmpty,
             PreviewAgentActivity.layer,
             Layer.mock(CheckpointService.CheckpointServiceV2)({
               captureBaseline: () =>
@@ -1604,7 +1596,6 @@ it.effect("ingests new member threads of an owned child after the root turn term
               ]),
           }),
           McpAppModelContext.layerEmpty,
-          InstructionOverlay.layerEmpty,
           PreviewAgentActivity.layer,
           Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
           layerTurnItemPositionsTest,
@@ -1867,7 +1858,6 @@ it.effect("ends a nested native subagent and its thread when the root run is int
       Layer.provide(
         Layer.mergeAll(
           McpAppModelContext.layerEmpty,
-          InstructionOverlay.layerEmpty,
           PreviewAgentActivity.layer,
           Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
           layerTurnItemPositionsTest,
@@ -2299,7 +2289,6 @@ it.effect(
         Layer.provide(
           Layer.mergeAll(
             McpAppModelContext.layerEmpty,
-            InstructionOverlay.layerEmpty,
             PreviewAgentActivity.layer,
             Layer.mock(CheckpointService.CheckpointServiceV2)({
               captureBaseline: () => Effect.void,
@@ -2864,7 +2853,7 @@ it.effect("settles native subagents when a workspace handoff completes the root 
           event.type === "turn-item.updated" && event.payload.type === "run_interrupt_result",
       ),
     );
-  }).pipe(Effect.provide(Layer.mergeAll(FixtureInstructionOverlay.layerEmpty))),
+  }),
 );
 
 it.effect("omits interrupt results and subagent cascade for a superseded attempt", () =>
@@ -3660,28 +3649,6 @@ it.effect("does not start a turn whose run settled during the app context read",
   }),
 );
 
-it.effect("delivers the thread's assigned instruction overlay to the provider turn", () =>
-  Effect.gen(function* () {
-    const delivered =
-      yield* Ref.make<ProviderAdapter.ProviderAdapterV2TurnInput["instructionOverlay"]>(undefined);
-    yield* captureRootRunTermination({
-      key: "instruction-overlay",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      events: (ids) => Stream.make(rootTerminalEvent(ids, "completed")),
-      instructionOverlay: {
-        experimentId: "experiment-instructions",
-        variantId: "terse",
-        sourcePath: "skills/lead/SKILL.md",
-        revision: "abc123",
-        sha256: "a".repeat(64),
-        text: "Be terse.",
-      },
-      startTurn: (input) => Ref.set(delivered, input.instructionOverlay),
-    });
-    assert.deepEqual(yield* Ref.get(delivered), { text: "Be terse.", sha256: "a".repeat(64) });
-  }),
-);
-
 it.effect.each(["completed", "failed"] as const)(
   "persists a background-task roster clear that arrives after a %s turn",
   (status) =>
@@ -3761,7 +3728,6 @@ function captureRootRunTermination(input: {
   readonly onSubscriptionClose?: Effect.Effect<void>;
   readonly shouldStartProviderTurn?: RunExecutionService.RunExecutionServiceV2StartRootRunInput["shouldStartProviderTurn"];
   readonly appContext?: ReturnType<McpAppModelContext.McpAppModelContext["Service"]["forThread"]>;
-  readonly instructionOverlay?: InstructionOverlay.AssignedInstructionOverlay;
   readonly ingestNormalized?: ProviderEventIngestor.ProviderEventIngestorV2["Service"]["ingestNormalized"];
   readonly beforeTerminalWrite?: (
     request: Parameters<EventSink.EventSinkV2["Service"]["writeIfRunCurrent"]>[0],
@@ -3833,9 +3799,6 @@ function captureRootRunTermination(input: {
         Layer.mergeAll(
           Layer.mock(McpAppModelContext.McpAppModelContext)({
             forThread: () => input.appContext ?? Effect.succeed([]),
-          }),
-          Layer.mock(InstructionOverlay.InstructionOverlay)({
-            forRun: () => Effect.succeed(input.instructionOverlay ?? null),
           }),
           Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
           layerTurnItemPositionsTest,
@@ -4425,7 +4388,6 @@ function runBackgroundItemScenario(
       Layer.provide(
         Layer.mergeAll(
           McpAppModelContext.layerEmpty,
-          InstructionOverlay.layerEmpty,
           Layer.succeed(PreviewAgentActivity.PreviewAgentActivity, previewActivity),
           Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
           layerTurnItemPositionsTest,

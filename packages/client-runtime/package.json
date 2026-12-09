@@ -772,10 +772,6 @@
       "types": "./src/away.ts",
       "default": "./src/away.ts"
     },
-    "./experiments": {
-      "types": "./src/experiments.ts",
-      "default": "./src/experiments.ts"
-    },
     "./slipjay-checkout": {
       "types": "./src/slipJayCheckout.ts",
       "default": "./src/slipJayCheckout.ts"

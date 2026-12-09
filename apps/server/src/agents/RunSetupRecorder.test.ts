@@ -23,8 +23,6 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as ExperimentService from "../experiments/ExperimentService.ts";
-import * as InstructionOverlay from "../experiments/InstructionOverlay.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -88,8 +86,6 @@ const capture = (root: string | null, workingDirectory: string | null) =>
         },
       ],
     } as never,
-    assignments: [{ experimentId: "trial", variantId: "a" }],
-    instructionOverlay: null,
     policy: () => Effect.succeed({ hash: "a".repeat(64), sourceRevision: "2026-10-15.4" }),
     away: true,
   }).pipe(
@@ -141,7 +137,6 @@ describe("captureRunSetup", () => {
         policyHash: "a".repeat(64),
         policyRevision: "2026-10-15.4",
       });
-      assert.deepEqual(record.experimentAssignments, [{ experimentId: "trial", variantId: "a" }]);
       assert.isTrue(record.away);
       // No effort was chosen, so the provider default is what the run used.
       assert.deepEqual(record.effectiveOptions, [{ id: "reasoningEffort", value: "medium" }]);
@@ -493,6 +488,32 @@ describe("RunSetupStore", () => {
       ),
     ),
   );
+  it.effect("still decodes stored records that carry the retired experiment fields", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const store = yield* RunSetupStoreModule.RunSetupStore;
+      const legacy = {
+        ...RunSetupStoreModule.uncapturedRunSetup(run, "2026-10-15T10:00:00.000Z"),
+        instructionOverlay: {
+          experimentId: "instructions",
+          variantId: "terse",
+          sourcePath: "skills/lead/SKILL.md",
+          revision: "agent-config:abc123",
+          sha256: "b".repeat(64),
+        },
+        experimentAssignments: [{ experimentId: "trial", variantId: "a" }],
+      };
+      yield* sql`INSERT INTO run_setup_records (run_id, thread_id, captured_at, record_json)
+        VALUES (${legacy.runId}, ${threadId}, ${legacy.capturedAt}, ${JSON.stringify(legacy)})`;
+      const [record] = yield* store.list([legacy.runId]);
+      assert.equal(record?.runId, legacy.runId);
+      assert.deepEqual(record?.modelSelection, legacy.modelSelection);
+      assert.notProperty(record, "instructionOverlay");
+      assert.notProperty(record, "experimentAssignments");
+    }).pipe(
+      Effect.provide(RunSetupStoreModule.storeLayer.pipe(Layer.provideMerge(Sqlite.layerMemory))),
+    ),
+  );
   it.effect("lists the stored records of the runs asked for", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -508,7 +529,6 @@ describe("RunSetupStore", () => {
         modelSelection: { instanceId: "codex", model: "gpt-6.1-sol" },
         effectiveOptions: null,
         workflow: null,
-        experimentAssignments: [],
       });
       for (const record of [
         recordAt("run:a", "2026-10-15T10:00:00.000Z"),
@@ -527,30 +547,18 @@ describe("RunSetupStore", () => {
   );
 });
 
-const recorderLayer = (
-  getThread: ProjectionStore.ProjectionStoreV2["Service"]["getThread"],
-  experiments: Partial<ExperimentService.ExperimentService["Service"]> = {},
-  overlay: InstructionOverlay.AssignedInstructionOverlay | null = null,
-) =>
+const recorderLayer = (getThread: ProjectionStore.ProjectionStoreV2["Service"]["getThread"]) =>
   Layer.effect(RunSetup.RunSetupRecorder, RunSetup.make).pipe(
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(Orchestrator.OrchestratorV2)({}),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThread }),
         Layer.mock(ProjectStore.ProjectStoreV2)({ get: () => Effect.succeedNone }),
-        Layer.mock(ExperimentService.ExperimentService)({
-          assignments: () => Effect.succeed([]),
-          list: () => Effect.succeed([]),
-          ...experiments,
-        }),
         Layer.mock(Policy.AgentPolicyService)({}),
         Layer.mock(ProviderRegistry.ProviderRegistry)({
           getProviders: Effect.succeed([
             { instanceId: "codex", driver: "codex", models: [] },
           ] as never),
-        }),
-        Layer.mock(InstructionOverlay.InstructionOverlay)({
-          forRun: (input) => Effect.succeed(input.driver === "codex" ? overlay : null),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({
           getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, away: true }),
@@ -599,40 +607,9 @@ describe("RunSetupRecorder.record", () => {
       assert.deepEqual((yield* store.list(["run:setup:2"]))[0]?.composedPrompt, composed);
       // The model has no provider snapshot here, so its options are unknown.
       assert.isNull(records[0]?.effectiveOptions);
-      assert.isNull(records[0]?.instructionOverlay);
     }).pipe(
       Effect.provide(
         recorderLayer(() => Effect.succeed({ ...thread, projectId: "project:setup" } as never)),
-      ),
-    ),
-  );
-
-  it.effect("names the instruction variant the run was delivered by its hash", () =>
-    Effect.gen(function* () {
-      const recorder = yield* RunSetup.RunSetupRecorder;
-      yield* recorder.record(runAt(4));
-      const [record] = yield* storedSetups(threadId, 10);
-      assert.deepEqual(record?.instructionOverlay, {
-        experimentId: "instructions",
-        variantId: "terse",
-        sourcePath: "skills/lead/SKILL.md",
-        revision: "agent-config:abc123",
-        sha256: "b".repeat(64),
-      });
-    }).pipe(
-      Effect.provide(
-        recorderLayer(
-          () => Effect.succeed({ ...thread, projectId: "project:setup" } as never),
-          {},
-          {
-            experimentId: "instructions",
-            variantId: "terse",
-            sourcePath: "skills/lead/SKILL.md",
-            revision: "agent-config:abc123",
-            sha256: "b".repeat(64),
-            text: "Keep each reply under five lines.",
-          },
-        ),
       ),
     ),
   );
@@ -650,162 +627,7 @@ describe("RunSetupRecorder.record", () => {
   );
 });
 
-describe("setup cut points", () => {
-  const record = (runId: string, revision: string | null, hash: string | null) =>
-    ({
-      ...RunSetupStoreModule.uncapturedRunSetup(
-        {
-          id: RunId.make(runId),
-          threadId,
-          modelSelection: { instanceId: "codex", model: "gpt-6.1-sol" },
-        } as never,
-        "2026-10-16T00:00:00.000Z",
-      ),
-      agentConfig:
-        revision === null
-          ? null
-          : { root: "/agents", revision, workingCopyRevision: null, hasLocalChanges: false },
-      instructions: [{ path: "/repo/AGENTS.md", sha256: hash }],
-    }) as never;
-
-  it("names the old and new revision and instruction hashes, and ignores unknowns", () => {
-    assert.deepEqual(RunSetup.setupChanges(record("a", "r1", "h1"), record("b", "r2", "h2")), [
-      { subject: "agent-config", from: "r1", to: "r2" },
-      { subject: "/repo/AGENTS.md", from: "h1", to: "h2" },
-    ]);
-    assert.deepEqual(RunSetup.setupChanges(record("a", "r1", "h1"), record("b", "r1", "h1")), []);
-    assert.deepEqual(RunSetup.setupChanges(record("a", null, null), record("b", "r2", "h2")), []);
-  });
-
-  it("counts a changed skill file even when the revision is unchanged", () => {
-    const withSkill = (hash: string) =>
-      ({
-        ...(record("a", "r1", "h1") as unknown as RunSetupRecord),
-        skills: [
-          {
-            name: "lead",
-            source: "agent-config",
-            path: "/agents/skills/lead/SKILL.md",
-            sha256: hash,
-          },
-        ],
-      }) as never;
-    assert.deepEqual(RunSetup.setupChanges(withSkill("s1"), withSkill("s2")), [
-      { subject: "/agents/skills/lead/SKILL.md", from: "s1", to: "s2" },
-    ]);
-    assert.deepEqual(RunSetup.setupChanges(withSkill("s1"), withSkill("s1")), []);
-  });
-
-  it.effect("marks one observation when a skill file changes and the revision does not", () => {
-    let repoPath = "";
-    const observations: Array<{ id: string; setupChanges?: unknown }> = [];
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const recorder = yield* RunSetup.RunSetupRecorder;
-      const repo = yield* fs.makeTempDirectoryScoped({ prefix: "run-setup-skill-" });
-      repoPath = repo;
-      const skill = path.join(repo, ".claude/skills/lead/SKILL.md");
-      yield* fs.makeDirectory(path.dirname(skill), { recursive: true });
-      const runAt = (ordinal: number) =>
-        ({
-          id: RunId.make(`run:skill:${ordinal}`),
-          threadId,
-          ordinal,
-          modelSelection: { instanceId: "codex", model: "gpt-6.1-sol" },
-        }) as never;
-      yield* fs.writeFileString(skill, "lead v1");
-      yield* recorder.record(runAt(1));
-      yield* fs.writeFileString(skill, "lead v2");
-      yield* recorder.record(runAt(2));
-      yield* recorder.record(runAt(3));
-      assert.deepEqual(
-        observations.map((observation) => observation.id),
-        ["setup-change:assignment:trial:run:skill:2"],
-      );
-      assert.deepEqual(observations[0]?.setupChanges, [
-        { subject: skill, from: yield* sha256("lead v1"), to: yield* sha256("lead v2") },
-      ]);
-    }).pipe(
-      Effect.provide(
-        recorderLayer(
-          () =>
-            Effect.sync(
-              () => ({ ...thread, projectId: "project:setup", worktreePath: repoPath }) as never,
-            ),
-          {
-            list: () => Effect.succeed([{ id: "trial", status: "running" }] as never),
-            assignments: () =>
-              Effect.succeed([
-                { id: "assignment:trial", experimentId: "trial", variant: { id: "a" } },
-              ] as never),
-            recordObservation: (input) =>
-              Effect.sync(() => {
-                observations.push(input);
-                return input as never;
-              }),
-          },
-        ),
-      ),
-      Effect.scoped,
-      Effect.provide(layer),
-    );
-  });
-
-  it.effect("marks the cut across a run whose setup was unobserved", () => {
-    let repoPath = "";
-    const observations: Array<{ id: string }> = [];
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const recorder = yield* RunSetup.RunSetupRecorder;
-      const repo = yield* fs.makeTempDirectoryScoped({ prefix: "run-setup-gap-" });
-      repoPath = repo;
-      const agents = path.join(repo, "AGENTS.md");
-      const runAt = (ordinal: number, startedAt?: DateTime.Utc) =>
-        ({
-          id: RunId.make(`run:gap:${ordinal}`),
-          threadId,
-          ordinal,
-          ...(startedAt === undefined ? {} : { startedAt }),
-          modelSelection: { instanceId: "codex", model: "gpt-6.1-sol" },
-        }) as never;
-      yield* fs.writeFileString(agents, "v1");
-      yield* recorder.record(runAt(1));
-      yield* fs.writeFileString(agents, "v2");
-      // Run 2 started before the recorder did, so it is stored as unobserved.
-      yield* recorder.record(runAt(2, DateTime.makeUnsafe(-60 * 1000)));
-      yield* recorder.record(runAt(3));
-      assert.deepEqual(
-        observations.map((observation) => observation.id),
-        ["setup-change:assignment:trial:run:gap:3"],
-      );
-    }).pipe(
-      Effect.provide(
-        recorderLayer(
-          () =>
-            Effect.sync(
-              () => ({ ...thread, projectId: "project:setup", worktreePath: repoPath }) as never,
-            ),
-          {
-            list: () => Effect.succeed([{ id: "trial", status: "running" }] as never),
-            assignments: () =>
-              Effect.succeed([
-                { id: "assignment:trial", experimentId: "trial", variant: { id: "a" } },
-              ] as never),
-            recordObservation: (input) =>
-              Effect.sync(() => {
-                observations.push(input);
-                return input as never;
-              }),
-          },
-        ),
-      ),
-      Effect.scoped,
-      Effect.provide(layer),
-    );
-  });
-
+describe("RunSetupRecorder capture order", () => {
   it.effect("captures runs one at a time in the order they start", () => {
     const captured: Array<string> = [];
     let gate: Deferred.Deferred<void> | null = null;
@@ -967,9 +789,8 @@ describe("setup cut points", () => {
     );
   });
 
-  it.effect("marks no cut for a run whose record was stored before a restart", () => {
+  it.effect("keeps the record a run stored before a restart", () => {
     let repoPath = "";
-    const observations: Array<{ id: string }> = [];
     return Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -996,91 +817,15 @@ describe("setup cut points", () => {
         VALUES (${stored.runId}, ${threadId}, ${stored.capturedAt}, ${json})`;
       yield* fs.writeFileString(agents, "v2");
       yield* recorder.record(runAt(2));
-      assert.deepEqual(observations, []);
+      const store = yield* RunSetupStoreModule.RunSetupStore;
+      const [kept] = yield* store.list(["run:restart:2"]);
+      assert.deepEqual(kept?.instructions, [{ path: agents, sha256: yield* sha256("v1") }]);
     }).pipe(
       Effect.provide(
-        recorderLayer(
-          () =>
-            Effect.sync(
-              () => ({ ...thread, projectId: "project:setup", worktreePath: repoPath }) as never,
-            ),
-          {
-            list: () => Effect.succeed([{ id: "trial", status: "running" }] as never),
-            assignments: () =>
-              Effect.succeed([
-                { id: "assignment:trial", experimentId: "trial", variant: { id: "a" } },
-              ] as never),
-            recordObservation: (input) =>
-              Effect.sync(() => {
-                observations.push(input);
-                return input as never;
-              }),
-          },
-        ),
-      ),
-      Effect.scoped,
-      Effect.provide(layer),
-    );
-  });
-
-  it.effect("marks one observation when a thread's instructions change mid-trial", () => {
-    let repoPath = "";
-    const observations: Array<{ id: string; runId: string; setupChanges?: unknown }> = [];
-    return Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const recorder = yield* RunSetup.RunSetupRecorder;
-      const repo = yield* fs.makeTempDirectoryScoped({ prefix: "run-setup-cut-" });
-      const agents = path.join(repo, "AGENTS.md");
-      const runAt = (ordinal: number) =>
-        ({
-          id: RunId.make(`run:cut:${ordinal}`),
-          threadId,
-          ordinal,
-          modelSelection: { instanceId: "codex", model: "gpt-6.1-sol" },
-        }) as never;
-      repoPath = repo;
-      yield* fs.writeFileString(agents, "v1");
-      yield* recorder.record(runAt(1));
-      yield* fs.writeFileString(agents, "v2");
-      yield* recorder.record(runAt(2));
-      yield* recorder.record(runAt(3));
-      // Run 5 sees v3 and its capture lands before run 4's, which still saw v2.
-      yield* fs.writeFileString(agents, "v3");
-      yield* recorder.record(runAt(5));
-      yield* fs.writeFileString(agents, "v2");
-      yield* recorder.record(runAt(4));
-      assert.deepEqual(
-        observations.map((observation) => observation.id),
-        ["setup-change:assignment:trial:run:cut:2", "setup-change:assignment:trial:run:cut:5"],
-      );
-      assert.deepEqual(observations[0]?.setupChanges, [
-        { subject: agents, from: yield* sha256("v1"), to: yield* sha256("v2") },
-      ]);
-      assert.deepEqual(observations[1]?.setupChanges, [
-        { subject: agents, from: yield* sha256("v2"), to: yield* sha256("v3") },
-      ]);
-    }).pipe(
-      Effect.provide(
-        recorderLayer(
-          () =>
-            Effect.sync(
-              () => ({ ...thread, projectId: "project:setup", worktreePath: repoPath }) as never,
-            ),
-          {
-            list: () => Effect.succeed([{ id: "trial", status: "running" }] as never),
-            assignments: () =>
-              Effect.succeed([
-                { id: "assignment:trial", experimentId: "trial", variant: { id: "a" } },
-              ] as never),
-            recordObservation: (input) =>
-              // Like the service, a repeated id with the same content is one observation.
-              Effect.sync(() => {
-                if (!observations.some((observation) => observation.id === input.id))
-                  observations.push(input);
-                return input as never;
-              }),
-          },
+        recorderLayer(() =>
+          Effect.sync(
+            () => ({ ...thread, projectId: "project:setup", worktreePath: repoPath }) as never,
+          ),
         ),
       ),
       Effect.scoped,

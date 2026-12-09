@@ -28,8 +28,6 @@ import {
   buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionDescriptors,
 } from "@t3tools/shared/model";
-import * as ExperimentService from "../experiments/ExperimentService.ts";
-import * as InstructionOverlay from "../experiments/InstructionOverlay.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -44,7 +42,6 @@ import * as RoutingDecisions from "./RoutingDecisions.ts";
 import {
   RunSetupStore,
   RunSetupStoreError,
-  decodeRecord,
   encodeRecord,
   uncapturedRunSetup,
 } from "./RunSetupStore.ts";
@@ -139,11 +136,6 @@ export const captureRunSetup = Effect.fn("RunSetupRecorder.captureRunSetup")(fun
   readonly workingDirectory: string | null;
   /** The run's model capabilities from the provider snapshot, or null when unknown. */
   readonly capabilities: ModelCapabilities | null;
-  readonly assignments: ReadonlyArray<{
-    readonly experimentId: string;
-    readonly variantId: string;
-  }>;
-  readonly instructionOverlay: InstructionOverlay.AssignedInstructionOverlay | null;
   readonly policy: (root: string) => Effect.Effect<{ hash: string; sourceRevision: string } | null>;
   /** Whether Away was on as the run started. */
   readonly away: boolean;
@@ -186,48 +178,8 @@ export const captureRunSetup = Effect.fn("RunSetupRecorder.captureRunSetup")(fun
             }),
           ) ?? []),
     away: input.away,
-    instructionOverlay:
-      input.instructionOverlay === null
-        ? null
-        : {
-            experimentId: input.instructionOverlay.experimentId,
-            variantId: input.instructionOverlay.variantId,
-            sourcePath: input.instructionOverlay.sourcePath,
-            revision: input.instructionOverlay.revision,
-            sha256: input.instructionOverlay.sha256,
-          },
-    experimentAssignments: input.assignments,
   } satisfies RunSetupRecord;
 });
-
-/**
- * What a run's setup changed from the thread's previous run: the agent-config revision
- * and each instruction and skill file's hash. A value either record could not observe is
- * not a change.
- */
-export function setupChanges(previous: RunSetupRecord, next: RunSetupRecord) {
-  const changes: Array<{ subject: string; from: string | null; to: string | null }> = [];
-  const from = previous.agentConfig?.revision ?? null;
-  const to = next.agentConfig?.revision ?? null;
-  if (from !== null && to !== null && from !== to)
-    changes.push({ subject: "agent-config", from, to });
-  // An unlanded edit leaves the revision alone, so the files themselves are compared.
-  for (const key of ["instructions", "skills"] as const) {
-    const previousFiles = previous[key];
-    const nextFiles = next[key];
-    if (previousFiles === null || nextFiles === null) continue;
-    const before = new Map(previousFiles.map((file) => [file.path, file.sha256]));
-    const after = new Map(nextFiles.map((file) => [file.path, file.sha256]));
-    for (const path of new Set([...before.keys(), ...after.keys()])) {
-      const fromHash = before.get(path) ?? null;
-      const toHash = after.get(path) ?? null;
-      // An unreadable file (a null hash) on either side is unknown, not a change.
-      if (before.has(path) && after.has(path) && (fromHash === null || toHash === null)) continue;
-      if (fromHash !== toHash) changes.push({ subject: path, from: fromHash, to: toHash });
-    }
-  }
-  return changes;
-}
 
 /** Skills a run invoked, from the provider tool calls it reported. */
 export function invokedSkills(items: ReadonlyArray<OrchestrationV2TurnItem>, runId: string) {
@@ -372,10 +324,8 @@ export const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const projects = yield* ProjectStore.ProjectStoreV2;
-  const experiments = yield* ExperimentService.ExperimentService;
   const policyService = yield* Policy.AgentPolicyService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
-  const instructionOverlay = yield* InstructionOverlay.InstructionOverlay;
   const settings = yield* ServerSettingsService;
   const routingDecisions = yield* Effect.serviceOption(RoutingDecisions.RoutingDecisions);
   const sql = yield* SqlClient.SqlClient;
@@ -385,7 +335,7 @@ export const make = Effect.gen(function* () {
   const recorded = new Set<string>();
   const recorderStartedAt = yield* DateTime.now;
   // A thread's captures run one at a time, in the order its runs start, so a later run
-  // never reads the files before an earlier one and cut points follow run order.
+  // never reads the files before an earlier one.
   const captureOrders = new Map<string, Semaphore.Semaphore>();
   const captureOrder = (threadId: string) => {
     const existing = captureOrders.get(threadId);
@@ -395,14 +345,12 @@ export const make = Effect.gen(function* () {
     return created;
   };
 
-  /** True when the record was stored; false when the run already had one. */
   const insert = (record: RunSetupRecord) =>
     sql`INSERT OR IGNORE INTO run_setup_records (run_id, thread_id, captured_at, record_json)
       VALUES (${record.runId}, ${record.threadId}, ${record.capturedAt}, ${encodeRecord(record)})
       ON CONFLICT(run_id) DO UPDATE SET record_json = json_set(excluded.record_json, '$.composedPrompt', json_extract(run_setup_records.record_json, '$.composedPrompt'))
         WHERE json_extract(run_setup_records.record_json, '$.instructions') IS NULL
-          AND json_extract(run_setup_records.record_json, '$.composedPrompt') IS NOT NULL
-      RETURNING run_id`.pipe(Effect.map((rows) => rows.length > 0));
+          AND json_extract(run_setup_records.record_json, '$.composedPrompt') IS NOT NULL`;
 
   const capture = Effect.fn("RunSetupRecorder.capture")(
     function* (run: OrchestrationV2Run) {
@@ -411,17 +359,6 @@ export const make = Effect.gen(function* () {
       const provider = (yield* providers.getProviders).find(
         (candidate) => candidate.instanceId === run.modelSelection.instanceId,
       );
-      // The same per-run decision the provider turn reads, so the record names what was sent.
-      const overlay =
-        provider === undefined
-          ? null
-          : yield* instructionOverlay.forRun({
-              runId: run.id,
-              thread,
-              modelSelection: run.modelSelection,
-              driver: provider.driver,
-            });
-      const assignments = yield* experiments.assignments({ threadId: run.threadId });
       const away = yield* settings.getSettings.pipe(
         Effect.map((current) => current.away),
         Effect.orElseSucceed(() => false),
@@ -435,11 +372,6 @@ export const make = Effect.gen(function* () {
         capabilities:
           provider?.models.find((model) => model.slug === run.modelSelection.model)?.capabilities ??
           null,
-        instructionOverlay: overlay,
-        assignments: assignments.map((assignment) => ({
-          experimentId: assignment.experimentId,
-          variantId: assignment.variant.id,
-        })),
         policy: (root) =>
           policyService.snapshot(root).pipe(
             Effect.map((snapshot) => ({
@@ -454,70 +386,6 @@ export const make = Effect.gen(function* () {
     Effect.provide(context),
     Effect.timeout("30 seconds"),
   );
-
-  /** The nearest run before or after `ordinal` whose setup was observed; unobserved runs say nothing. */
-  const recordAt = Effect.fn("RunSetupRecorder.recordAt")(function* (
-    threadId: string,
-    ordinal: number,
-    direction: "before" | "after",
-  ) {
-    const rows =
-      direction === "before"
-        ? yield* sql<{ record_json: string }>`SELECT record_json FROM run_setup_records
-            WHERE thread_id = ${threadId} AND json_extract(record_json, '$.runOrdinal') < ${ordinal}
-              AND json_extract(record_json, '$.instructions') IS NOT NULL
-            ORDER BY json_extract(record_json, '$.runOrdinal') DESC LIMIT 1`
-        : yield* sql<{ record_json: string }>`SELECT record_json FROM run_setup_records
-            WHERE thread_id = ${threadId} AND json_extract(record_json, '$.runOrdinal') > ${ordinal}
-              AND json_extract(record_json, '$.instructions') IS NOT NULL
-            ORDER BY json_extract(record_json, '$.runOrdinal') ASC LIMIT 1`;
-    return rows[0] === undefined ? null : yield* decodeRecord(rows[0].record_json);
-  });
-
-  /** Records a `setup-change` observation on `next` for each running experiment its thread is in. */
-  const markCut = Effect.fn("RunSetupRecorder.markCut")(function* (
-    previous: RunSetupRecord,
-    next: RunSetupRecord,
-  ) {
-    const changes = setupChanges(previous, next);
-    if (changes.length === 0) return;
-    const running = new Set(
-      (yield* experiments.list())
-        .filter((experiment) => experiment.status === "running")
-        .map((experiment) => experiment.id),
-    );
-    const assignments = (yield* experiments.assignments({ threadId: next.threadId })).filter(
-      (assignment) => running.has(assignment.experimentId),
-    );
-    yield* Effect.forEach(assignments, (assignment) =>
-      experiments.recordObservation({
-        id: `setup-change:${assignment.id}:${next.runId}`,
-        assignmentId: assignment.id,
-        runId: next.runId,
-        kind: "setup-change",
-        usedTokens: null,
-        maxTokens: null,
-        setupChanges: changes,
-        evidence: [`run-setup:${previous.runId}`, `run-setup:${next.runId}`],
-      }),
-    );
-  });
-
-  /**
-   * Compares a new record with its neighbours in run order. Captures finish out of order,
-   * so a record stored after a later run's still marks the cut that later run starts.
-   * A record holds the files as they were when it was captured, shortly after its run
-   * started, so a change landing in that window can be attributed to the earlier run.
-   */
-  const markCutPoints = Effect.fn("RunSetupRecorder.markCutPoints")(function* (
-    record: RunSetupRecord,
-  ) {
-    if (record.runOrdinal === undefined) return;
-    const previous = yield* recordAt(record.threadId, record.runOrdinal, "before");
-    if (previous !== null) yield* markCut(previous, record);
-    const following = yield* recordAt(record.threadId, record.runOrdinal, "after");
-    if (following !== null) yield* markCut(record, following);
-  });
 
   const record = (run: OrchestrationV2Run) =>
     captureOrder(run.threadId)
@@ -560,9 +428,8 @@ export const make = Effect.gen(function* () {
                 ),
               );
           // After a restart a running run is captured again from today's files; its stored
-          // record stands, and the new one must not mark a cut.
-          const withRouting = routing === undefined ? captured : { ...captured, routing };
-          if (yield* insert(withRouting)) yield* markCutPoints(withRouting);
+          // record stands.
+          yield* insert(routing === undefined ? captured : { ...captured, routing });
         }),
       )
       .pipe(
@@ -591,5 +458,4 @@ export const make = Effect.gen(function* () {
   });
 });
 
-/** Needs the runtime's own `InstructionOverlay`, whose per-run decisions its runs delivered. */
 export const layer = Layer.effect(RunSetupRecorder, make).pipe(Layer.provide(Policy.layer));

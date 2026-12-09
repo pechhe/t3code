@@ -1,7 +1,5 @@
 import * as EnvironmentAdvice from "../../agents/AdviceService.ts";
 
-import * as Experiments from "../../experiments/ExperimentService.ts";
-
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -98,15 +96,7 @@ it.effect(
       Effect.provide(
         layerOrchestratorToolkit.pipe(
           Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-          Layer.provide(
-            Layer.merge(
-              NodeCrypto.layer,
-              Layer.mock(Experiments.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
-            ),
-          ),
+          Layer.provide(NodeCrypto.layer),
           Layer.provide(Layer.mock(ThreadManagement.ThreadManagementService)({})),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),

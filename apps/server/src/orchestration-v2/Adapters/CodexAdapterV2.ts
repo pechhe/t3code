@@ -1004,7 +1004,6 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     readonly guardToolCalls?: boolean;
     readonly subscriptionSharing?: boolean;
     readonly appContext?: ProviderAdapter.ProviderAdapterV2TurnInput["appContext"];
-    readonly instructionOverlay?: ProviderAdapter.ProviderAdapterV2TurnInput["instructionOverlay"];
     /** Set only for a model that offers Cyber Access; custom models never do. */
     readonly cyberAccess?: { readonly defaultProgram: string | undefined } | undefined;
     /** The user's `model_reasoning_summary` from the Codex config, when set. */
@@ -1073,16 +1072,6 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
             input.delegated === true,
           )
         : undefined;
-    // Sent on every turn like T3's own context, so it survives compaction and a new session.
-    const overlay =
-      input.instructionOverlay === undefined
-        ? {}
-        : {
-            t3_instruction_experiment: {
-              kind: "application" as const,
-              value: input.instructionOverlay.text,
-            },
-          };
     // Its own entry, so the folder list reaches the model without T3 Code's MCP tools too.
     const workspaceInstructions = buildWorkspaceInstructions(input.runtimePolicy);
     const workspaceContext =
@@ -1092,10 +1081,9 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
-      Object.keys(appContext).length === 0 &&
-      input.instructionOverlay === undefined
+      Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...overlay, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,
@@ -8851,9 +8839,6 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                 turnInput.runtimePolicy.cwd !== null &&
                 (yield* guardsGovern(turnInput.runtimePolicy.cwd)),
               ...(turnInput.appContext === undefined ? {} : { appContext: turnInput.appContext }),
-              ...(turnInput.instructionOverlay === undefined
-                ? {}
-                : { instructionOverlay: turnInput.instructionOverlay }),
               ...(configuredReasoningSummary === undefined ? {} : { configuredReasoningSummary }),
             });
             const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0, startSent: false };

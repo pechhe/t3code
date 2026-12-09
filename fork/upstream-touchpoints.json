@@ -9,12 +9,12 @@
     },
     {
       "path": "apps/server/src/ws.ts",
-      "maxChangedLines": 3877,
+      "maxChangedLines": 3864,
       "reason": "Core upstream WebSocket RPC router; keep fork RPC implementations in dedicated server modules."
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
-      "maxChangedLines": 1661,
+      "maxChangedLines": 1489,
       "reason": "Core upstream MCP server surface; route fork tools to fork-owned toolkit modules."
     },
     {
@@ -49,7 +49,7 @@
     },
     {
       "path": "apps/server/src/mcp/McpHttpServer.ts",
-      "maxChangedLines": 1100,
+      "maxChangedLines": 1091,
       "reason": "Upstream MCP HTTP transport; register fork tools and routes from fork-owned modules."
     },
     {
@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/contracts/src/rpc.ts",
-      "maxChangedLines": 924,
+      "maxChangedLines": 842,
       "reason": "Shared upstream RPC contract; add fork methods in fork-owned contract modules."
     },
     {
@@ -94,7 +94,7 @@
     },
     {
       "path": "apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts",
-      "maxChangedLines": 742,
+      "maxChangedLines": 734,
       "reason": "Upstream Claude adapter; keep fork adapter behaviour in sibling adapter modules."
     },
     {
@@ -124,7 +124,7 @@
     },
     {
       "path": "apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts",
-      "maxChangedLines": 611,
+      "maxChangedLines": 592,
       "reason": "Upstream Codex adapter; keep fork adapter behaviour in sibling adapter modules."
     },
     {

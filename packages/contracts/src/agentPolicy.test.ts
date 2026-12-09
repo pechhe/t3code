@@ -507,7 +507,7 @@ describe("AgentPolicyManifest", () => {
   });
 
   it("keeps the owner's hidden tools a manifest carries, a save included", () => {
-    const hidden = ["*pull_request*", "t3_work_*", "create_threads"];
+    const hidden = ["*pull_request*", "t3_job_*", "create_threads"];
     const current = encodeManifest(decodeManifest(legacy));
     expect(current.hiddenTools).toBeUndefined();
     const manifest = encodeManifest(decodeManifest({ ...current, hiddenTools: hidden }));
@@ -523,14 +523,14 @@ describe("AgentPolicyManifest", () => {
   });
 
   it("matches hidden tool patterns by bare name and `*` run", () => {
-    const hidden = ["*pull_request*", "t3_work_*", "create_threads"];
+    const hidden = ["*pull_request*", "t3_job_*", "create_threads"];
     expect(hidesTool(hidden, "link_pull_request")).toBe(true);
     expect(hidesTool(hidden, "list_thread_pull_requests")).toBe(true);
-    expect(hidesTool(hidden, "t3_work_enroll")).toBe(true);
+    expect(hidesTool(hidden, "t3_job_enroll")).toBe(true);
     expect(hidesTool(hidden, "create_threads")).toBe(true);
     expect(hidesTool(hidden, "delegate_task")).toBe(false);
     expect(hidesTool(hidden, "create_threads_extra")).toBe(false);
-    expect(hidesTool(hidden, "t3_worktree_handoff")).toBe(false);
+    expect(hidesTool(hidden, "t3_jobs_list")).toBe(false);
     // Nothing listed hides nothing; a pattern is a bare tool name, not a regex.
     expect(hidesTool([], "link_pull_request")).toBe(false);
     expect(hidesTool(["link.pull_request"], "link_pull_request")).toBe(false);

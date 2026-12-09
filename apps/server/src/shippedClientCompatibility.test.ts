@@ -4,9 +4,7 @@ import {
   ChatAttachment,
   ChatFileAttachment,
   OrchestrationV2ThreadChampion,
-  Experiment,
   EnvironmentId,
-  ExperimentAssignment,
   NodeId,
   OrchestrationV2DelegatedCompletionTaskDeliveryState,
   OrchestrationV2Notification,
@@ -35,7 +33,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
 import { redactServerSettingsForClient } from "./serverSettings.ts";
-import { rpcSerializationForClient } from "./clientRoleSerialization.ts";
 import {
   expireSubagentRecordDetail,
   expireTurnItemDetail,
@@ -114,9 +111,6 @@ const decodeShippedOwnerWait = Schema.decodeSync(
     startedAt: OrchestrationV2OwnerWait.fields.startedAt,
   }),
 );
-const encodeExperiment = Schema.encodeSync(Experiment);
-const encodeAssignment = Schema.encodeSync(ExperimentAssignment);
-const decodeAssignment = Schema.decodeUnknownSync(ExperimentAssignment);
 
 const forkSettings = {
   ...DEFAULT_SERVER_SETTINGS,
@@ -669,208 +663,6 @@ it("shipped thread shells ignore managed roles and preceding fork clients accept
     "reviewer",
   );
 });
-
-// Upstream builds have no experiments; the fork's own clients from before T3-393 read them
-// against these schemas (fork/shipped-client/experiments.schema.json, frozen at bd0027eb).
-const loadFrozenExperimentSchemas = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const text = yield* fs.readFileString(
-    new URL("../../../fork/shipped-client/experiments.schema.json", import.meta.url).pathname,
-  );
-  const parsed = JSON.parse(text);
-  return {
-    experiment: parsed.experiment.schema as JsonSchema,
-    assignment: parsed.assignment.schema as JsonSchema,
-  };
-});
-
-const trial = {
-  id: "trial",
-  title: "Trial",
-  question: "Which is better?",
-  primaryOutcome: "Results",
-  maxAssignments: 40,
-  endsAt: "2999-01-01T00:00:00Z",
-  stopConditions: [],
-  codeRevision: null,
-  briefRevision: null,
-  revision: 1,
-  createdAt: "2026-11-05T00:00:00Z",
-  startedAt: "2026-11-05T00:00:00Z",
-  updatedAt: "2026-11-05T00:00:00Z",
-  eligibility: { projectIds: [], models: [], taskCategories: [] },
-};
-const sol = {
-  instanceId: ProviderInstanceId.make("codex"),
-  model: "gpt-6.1-sol",
-  options: [{ id: "reasoningEffort", value: "high" }],
-};
-const newTrials: ReadonlyArray<Experiment> = [
-  {
-    ...trial,
-    status: "running",
-    lever: "delegation",
-    eligibility: { ...trial.eligibility, agentRoles: ["scout"] },
-    variants: [
-      { id: "a", label: "A", modelSelection: { ...sol, options: [] } },
-      { id: "b", label: "B", modelSelection: sol },
-    ],
-  },
-  {
-    ...trial,
-    status: "paused",
-    lever: "instruction",
-    variants: [
-      { id: "today", label: "Today's instructions" },
-      {
-        id: "added",
-        label: "With checklist",
-        instructions: {
-          sourcePath: "added-text",
-          revision: "added-text",
-          sha256: "a".repeat(64),
-          text: "Add a severity checklist.",
-        },
-      },
-    ],
-  },
-  {
-    ...trial,
-    status: "stopped",
-    adoptedVariantId: "earlier",
-    lever: "orchestration-policy",
-    variants: [
-      { id: "inline", label: "Inline first", allocationPolicy: "inline-first" },
-      { id: "earlier", label: "Delegate earlier", allocationPolicy: "delegate-earlier" },
-    ],
-  },
-];
-
-it.effect("a fork client from before T3-393 reads new trials and their pause and stop", () =>
-  Effect.gen(function* () {
-    const frozen = yield* loadFrozenExperimentSchemas;
-    for (const value of newTrials)
-      assert.deepEqual(violations(encodeExperiment(value), frozen.experiment, value.lever), []);
-    const assignment: ExperimentAssignment = {
-      id: "assignment",
-      experimentId: "trial",
-      revision: 1,
-      lever: "orchestration-policy",
-      unitKind: "thread",
-      unitId: "delivery:7",
-      threadId: ThreadId.make("lead"),
-      projectId: ProjectId.make("project"),
-      taskCategory: null,
-      boundaryRunId: null,
-      variant: newTrials[2]!.variants[1]!,
-      assignedModelSelection: sol,
-      enrollment: "new",
-      assignmentMethod: "randomized",
-      assignedAt: "2026-11-05T00:00:00Z",
-      codeRevision: null,
-      briefRevision: null,
-      provenance: null,
-    };
-    assert.deepEqual(violations(encodeAssignment(assignment), frozen.assignment, "a"), []);
-    // A task saved with the retired `demanding` flag reads back without it and still decodes.
-    const saved = decodeAssignment({
-      ...encodeAssignment(assignment),
-      lever: "delegation",
-      variant: newTrials[0]!.variants[1]!,
-      agentTask: {
-        role: "scout",
-        taskClass: "non-ui",
-        workId: "work",
-        attemptId: "attempt",
-        workspacePath: "/repo",
-        demanding: true,
-        readOnly: true,
-        requestFingerprint: "c".repeat(64),
-        policyHash: "d".repeat(64),
-        policyRevision: "policy",
-        briefHash: "e".repeat(64),
-        sourceAccess: "read-only",
-        toolProfile: "source-reader",
-        requested: sol,
-        assigned: sol,
-        effective: sol,
-      },
-    });
-    assert.notProperty(saved.agentTask, "demanding");
-    assert.deepEqual(violations(encodeAssignment(saved), frozen.assignment, "a"), []);
-    // The frozen schema still catches what an older client could not read.
-    assert.notDeepEqual(
-      violations({ ...encodeExperiment(newTrials[0]!), lever: "council" }, frozen.experiment, "x"),
-      [],
-    );
-  }).pipe(Effect.provide(NodeServices.layer)),
-);
-
-it.effect(
-  "an implementer task sent to a client that has not opted in decodes as a fork client before T3-563",
-  () =>
-    Effect.gen(function* () {
-      const frozen = yield* loadFrozenExperimentSchemas;
-      const assignment = encodeAssignment(
-        decodeAssignment({
-          id: "assignment",
-          experimentId: "trial",
-          revision: 1,
-          lever: "delegation",
-          unitKind: "task",
-          unitId: "work",
-          threadId: "worker",
-          projectId: "project",
-          taskCategory: null,
-          boundaryRunId: null,
-          variant: newTrials[0]!.variants[1]!,
-          assignedModelSelection: sol,
-          enrollment: "new",
-          assignmentMethod: "randomized",
-          assignedAt: "2026-11-10T00:00:00Z",
-          codeRevision: null,
-          briefRevision: null,
-          provenance: null,
-          agentTask: {
-            role: "implementer",
-            taskClass: "ui",
-            workId: "work",
-            attemptId: "attempt",
-            workspacePath: "/repo",
-            requestFingerprint: "c".repeat(64),
-            policyHash: "d".repeat(64),
-            policyRevision: "policy",
-            briefHash: "e".repeat(64),
-            sourceAccess: "scoped-write",
-            toolProfile: "implementation",
-            requested: sol,
-            assigned: sol,
-            effective: sol,
-          },
-        }),
-      );
-      const experiment = encodeExperiment({
-        ...newTrials[0]!,
-        eligibility: { ...newTrials[0]!.eligibility, agentRoles: ["implementer"] },
-      } as Experiment);
-      const message = {
-        _tag: "Exit",
-        requestId: "1",
-        exit: { assignment, experiment, title: "implementer" },
-      };
-      const sent = (implementerRole: boolean) => {
-        const encoded = rpcSerializationForClient(implementerRole).makeUnsafe().encode(message);
-        return JSON.parse(String(encoded)).exit;
-      };
-      // The frozen schemas refuse the new role, so the downgrade is what makes them decode.
-      assert.notDeepEqual(violations(sent(true).assignment, frozen.assignment, "a"), []);
-      assert.deepEqual(violations(sent(false).assignment, frozen.assignment, "a"), []);
-      assert.deepEqual(violations(sent(false).experiment, frozen.experiment, "e"), []);
-      assert.strictEqual(sent(false).assignment.agentTask.role, "implementation-worker");
-      // Only role values change: a user's text that happens to read "implementer" is kept.
-      assert.strictEqual(sent(false).title, "implementer");
-    }).pipe(Effect.provide(NodeServices.layer)),
-);
 
 const encodeTurnItem = Schema.encodeSync(Schema.toCodecJson(OrchestrationV2TurnItem));
 

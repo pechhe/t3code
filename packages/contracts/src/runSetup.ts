@@ -93,7 +93,7 @@ export const RunSetupRouting = Schema.Struct({
   role: Schema.optional(TrimmedNonEmptyString),
   /** The caller named the instance or account: not a routing-quality signal. */
   pinned: Schema.Boolean,
-  /** The caller named the model, or an experiment's treatment fixed it. */
+  /** The caller named the model. */
   modelNamed: Schema.Boolean,
   chosen: Schema.Struct({
     model: TrimmedNonEmptyString,
@@ -156,29 +156,6 @@ export const RunSetupRecord = Schema.Struct({
         hardLimit: PositiveInt,
         held: Schema.Boolean,
         noteRecipe: TrimmedNonEmptyString,
-      }),
-    ),
-  ),
-  /**
-   * The instruction experiment variant delivered to the run, named by its hash; null when
-   * the run received none, absent when unknown (capture failed or predates the lever).
-   */
-  instructionOverlay: Schema.optional(
-    Schema.NullOr(
-      Schema.Struct({
-        experimentId: TrimmedNonEmptyString,
-        variantId: TrimmedNonEmptyString,
-        sourcePath: TrimmedNonEmptyString,
-        revision: TrimmedNonEmptyString,
-        sha256: Sha256,
-      }),
-    ),
-  ),
-  experimentAssignments: Schema.NullOr(
-    Schema.Array(
-      Schema.Struct({
-        experimentId: TrimmedNonEmptyString,
-        variantId: TrimmedNonEmptyString,
       }),
     ),
   ),

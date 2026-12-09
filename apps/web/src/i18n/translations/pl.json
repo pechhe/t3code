@@ -22301,6 +22301,23 @@
     }
   ],
   "a8c2b705bbb43a80": "Nie znaleziono dopasowań.",
+  "822715dd6e08d18a": "Otwórz stronę",
+  "de4c2aad3fefb51e": [
+    "Brak ustawień pasujących do „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” dla wybranego celu."
+  ],
+  "8793e79a443395bd": [
+    "Brak ustawień pasujących do „",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”."
+  ],
   "9918143fb25b59c9": "Sekcje ustawień",
   "37f93cf8a394f529": "Szukaj",
   "776b57ff6b80a04d": "Szukaj w ustawieniach",
@@ -23953,7 +23970,6 @@
   "057b5e3a90013be0": "Diffy i pull requesty",
   "6cc80e231e32f6d3": "Skróty klawiszowe",
   "99dc2bc33b72657d": "Accounts",
-  "440e5c3d6c128d59": "Experiments",
   "76761b7ac7ebd970": "Decisions",
   "6d094f19f872ffda": "Narzędzia",
   "d539069ef50b4453": "Kontrola wersji i zgłoszenia",

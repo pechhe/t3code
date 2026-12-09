@@ -13,7 +13,6 @@ import * as ManagedAgent from "./agents/ManagedAgentService.ts";
 import * as AgentPolicySettings from "./agents/AgentPolicySettingsService.ts";
 import * as PiAccounts from "./provider/PiAccountsService.ts";
 import * as PiVccHybrid from "./provider/PiVccHybridService.ts";
-import * as ExperimentService from "./experiments/ExperimentService.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as DatabaseMigrationProgress from "./persistence/DatabaseMigrationProgress.ts";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -158,8 +157,6 @@ import * as WeaveSignIn from "./weave/WeaveSignIn.ts";
 import * as WeaveSignInRoute from "./weave/WeaveSignInRoute.ts";
 import * as RepositoryChipSync from "./weave/RepositoryChipSync.ts";
 import * as WeaveRepositories from "./weave/WeaveRepositories.ts";
-import * as ForgeSpecOfThread from "./weave/ForgeSpecOfThread.ts";
-import * as ExperimentResults from "./experiments/ExperimentResults.ts";
 import * as McpClientOAuth from "./mcp/McpClientOAuth.ts";
 import * as McpGateway from "./mcp/McpGateway.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
@@ -674,13 +671,6 @@ const layerServerEnvironment = ServerEnvironment.layer.pipe(
 const layerManagedAgent = ManagedAgent.layer.pipe(Layer.provide(ProcessRunner.layer));
 
 const layerAuth = EnvironmentAuth.layer.pipe(
-  Layer.provideMerge(
-    // Trials are checked against the managed policy when one is configured.
-    ExperimentService.layer.pipe(
-      Layer.provide(ProjectionStoreV2.layer),
-      Layer.provide(layerManagedAgent),
-    ),
-  ),
   Layer.provideMerge(layerPersistence),
   Layer.provide(layerServerEnvironment),
   Layer.provide(ServerSecretStore.layer),
@@ -994,12 +984,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   )
   .pipe(
     Layer.provideMerge(Layer.mergeAll(Keybindings.layer, UsageLimitSources.layer)),
-    Layer.provideMerge(
-      ExperimentResults.layer.pipe(
-        Layer.provide(ForgeSpecOfThread.layer),
-        Layer.provide(ProjectionStoreV2.layer),
-      ),
-    ),
     Layer.provideMerge(
       Layer.mergeAll(AgentPolicySettings.layer, PiAccounts.layer, PiVccHybrid.layer),
     ),

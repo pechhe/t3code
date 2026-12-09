@@ -676,11 +676,6 @@ export interface ProviderAdapterV2TurnInput {
     readonly updatedAt?: string;
   }>;
   /**
-   * The instruction experiment variant assigned to this thread, delivered on top of the
-   * agent's usual instructions. Only adapters that support an overlay receive one.
-   */
-  readonly instructionOverlay?: { readonly text: string; readonly sha256: string };
-  /**
    * Set on a `/compact` turn whose summary a model other than the conversation's writes. That
    * model never travels as `modelSelection`: the run, the thread and the recorded context window
    * stay the conversation's, and only the adapter reads this when it opens the summary.

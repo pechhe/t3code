@@ -42,6 +42,7 @@ import {
   sparklineGeometry,
   validateChampionsSearch,
   championCurrentThreadId,
+  championModelEffort,
 } from "./champions.logic";
 
 const ENV = EnvironmentId.make("env-a");
@@ -562,6 +563,45 @@ describe("modelSelectionProblem", () => {
     expect(modelSelectionProblem(selection, [])).toContain("isn't on this machine");
     expect(modelSelectionProblem(selection, [entry("claude", ["gone"])])).toBeNull();
     expect(modelSelectionProblem(null, [])).toBe("Choose a model.");
+  });
+});
+
+describe("championModelEffort", () => {
+  const pi = ProviderInstanceId.make("pi");
+  const selection = {
+    instanceId: pi,
+    model: "sonnet",
+    options: [{ id: "thinking", value: "high" }],
+  };
+
+  it("reads Pi's `thinking` effort whether or not the provider still lists the model", () => {
+    const listed = provider({
+      instanceId: pi,
+      models: [
+        {
+          slug: "sonnet",
+          name: "Sonnet",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "thinking",
+                label: "Thinking",
+                type: "select",
+                role: "reasoning",
+                options: [{ id: "high", label: "High" }],
+              },
+            ],
+          },
+        },
+      ],
+    } as Partial<ServerProvider>);
+    expect(championModelEffort(selection, [listed])).toBe("high");
+    expect(championModelEffort(selection, [])).toBe("high");
+    expect(
+      championModelEffort({ ...selection, options: [{ id: "reasoningEffort", value: "low" }] }, []),
+    ).toBe("low");
+    expect(championModelEffort({ instanceId: pi, model: "sonnet" }, [])).toBeNull();
   });
 });
 

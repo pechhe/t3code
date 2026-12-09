@@ -309,8 +309,6 @@ export class ManagedAgentService extends Context.Service<
       input: Authority & {
         readonly binding: AgentTaskBinding;
         readonly selection: ModelSelection;
-        /** A running trial's assignment for this task, which replaces the role's list. */
-        readonly treatment?: ModelSelection;
       },
     ) => Effect.Effect<void, ManagedAgentError>;
     /**
@@ -1430,8 +1428,8 @@ const make = Effect.gen(function* () {
       };
     }),
     validate: Effect.fn("ManagedAgentService.validate")(function* (input) {
-      // A trial's assignment stays the task's treatment for every later round and restart.
-      const treatment = input.treatment ?? input.binding.assigned ?? undefined;
+      // A task a retired trial assigned keeps that model for every later round and restart.
+      const treatment = input.binding.assigned ?? undefined;
       yield* workspace(input.binding, input, input.binding.sourceAccess === "scoped-write");
       const owner = input.binding.externalOwner;
       if (owner !== undefined) {

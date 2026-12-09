@@ -1,5 +1,4 @@
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as WeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
@@ -137,10 +136,6 @@ const layerTools = Layer.mergeAll(
   .pipe(
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(WeaveAgentConnections.WeaveAgentConnections)({}),
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),

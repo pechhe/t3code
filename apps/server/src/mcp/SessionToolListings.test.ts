@@ -56,8 +56,6 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadProjectMoveService from "../orchestration-v2/ThreadProjectMoveService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as DeviceService from "../device/DeviceService.ts";
-import * as ExperimentService from "../experiments/ExperimentService.ts";
-import * as ExperimentResults from "../experiments/ExperimentResults.ts";
 import * as FleetSummaryService from "../fleet/FleetSummaryService.ts";
 import * as UnattendedReactor from "../orchestration-v2/UnattendedReactor.ts";
 import * as PeerEnvironments from "../peers/PeerEnvironments.ts";
@@ -150,8 +148,6 @@ const serviceMocks = Layer.mergeAll(
   // Never queried: the registry only describes tools.
   Layer.succeed(SqlClient.SqlClient, {} as never),
   Layer.mock(DeviceService.DeviceService)({}),
-  Layer.mock(ExperimentService.ExperimentService)({}),
-  Layer.mock(ExperimentResults.ExperimentResults)({}),
   Layer.mock(FleetSummaryService.FleetSummaryService)({}),
   Layer.mock(UnattendedReactor.UnattendedReactor)({}),
   Layer.mock(PeerEnvironments.PeerEnvironments)({}),
@@ -197,11 +193,11 @@ const listedTools = (
   );
 
 /** The tool groups agent-config's role policy hides from a Pi run. */
-const HIDDEN_TOOLS = ["*pull_request*", "t3_work_*", "t3_thread_launch"];
+const HIDDEN_TOOLS = ["*pull_request*", "t3_thread_launch"];
 
-/** Whether `name` is one of the tools the three patterns cover. */
+/** Whether `name` is one of the tools the patterns cover. */
 const coveredByHiddenTools = (name: string) =>
-  /pull_request/u.test(name) || name.startsWith("t3_work_") || name === "t3_thread_launch";
+  /pull_request/u.test(name) || name === "t3_thread_launch";
 
 const contextServices = Layer.mergeAll(
   ContextDocumentText.layer.pipe(Layer.provide(NodeServices.layer)),
@@ -257,12 +253,7 @@ it.effect("registers only the tool families each session endpoint declares", () 
       ).toEqual([]);
       expect(names.includes("t3_forge_read"), key).toBe(key === "editor" || key === "reader");
       expect(names.includes("web_search"), key).toBe(key === "editor" || key === "research");
-      expect(
-        names.filter((name) =>
-          /^(t3_experiments_|t3_work_|agent_session_attach$|agent_task_outcome$)/u.test(name),
-        ),
-        key,
-      ).toEqual([]);
+      expect(names.includes("agent_session_attach"), key).toBe(false);
       // Registered wherever the browser is; only a credential granted bounded tasks lists it.
       expect(names.includes("browser_task"), key).toBe(key !== "research");
     }
@@ -656,9 +647,9 @@ it.effect("refuses a hidden tool to a script that knows its name", () =>
       expect(searchedNames.filter(coveredByHiddenTools)).toEqual([]);
       const byName = yield* rpc("tools/call", {
         name: "tool_search",
-        arguments: { query: "t3_work_enroll" },
+        arguments: { query: "link_pull_requests" },
       });
-      expect(found(byName.result!.structuredContent as never)).not.toContain("t3_work_enroll");
+      expect(found(byName.result!.structuredContent as never)).not.toContain("link_pull_requests");
       // Nor can a script that already knows the name call one.
       const called = yield* rpc("tools/call", { name: "link_pull_requests", arguments: {} });
       expect(called.error!.message).toContain("not found");

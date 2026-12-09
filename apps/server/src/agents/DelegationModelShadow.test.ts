@@ -56,7 +56,6 @@ const observation = (threadId: string, models = eligible) => ({
   taskClass: "non-ui" as const,
   eligible: Effect.succeed(models),
   chosenModel: "strong-model",
-  reassigned: false,
   taskText: `${secret} do the thing`,
 });
 

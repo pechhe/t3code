@@ -17,9 +17,6 @@ export type ToolFamily =
   | "queue"
   | "worktree"
   | "project"
-  | "experiments"
-  | "lead-experiments"
-  | "work"
   | "inspection"
   | "peer"
   | "leaf"
@@ -34,13 +31,6 @@ export interface SessionToolProfile {
   /** The task's recorded source access is read-only. Its class, whatever its role. */
   readonly readOnly?: boolean | undefined;
 }
-
-const LEAD_EXPERIMENT_TOOLS = new Set([
-  "t3_experiments_list",
-  "t3_experiments_results",
-  "t3_experiments_create",
-  "t3_experiments_transition",
-]);
 
 const SCHEDULING_TOOLS = new Set([
   "schedule_task",
@@ -88,9 +78,6 @@ const LEAF_TOOLS = new Set([
   "html_render",
 ]);
 
-/** The tool a managed agent reports its outcome with. */
-const REPORT_TOOLS = new Set(["agent_task_outcome"]);
-
 /** Thread tools the orchestrator itself offers; the rest of the thread family is workspace administration. */
 const CORE_THREAD_TOOLS = new Set([
   "t3_thread_list",
@@ -131,15 +118,11 @@ export const toolFamily = (name: string): ToolFamily => {
   if (name === "t3_advice_peer") return "peer";
   if (name === "t3_decide") return "decision";
   if (name === "web_search" || name === "web_fetch") return "web";
-  if (REPORT_TOOLS.has(name)) return "report";
   if (LEAF_TOOLS.has(name)) return "leaf";
   if (SCHEDULING_TOOLS.has(name)) return "scheduling";
   // Narrow web readers search Champion learnings too, so these stay apart from Champion writes.
   if (LEARNING_READ_TOOLS.has(name)) return "learnings";
   if (name.startsWith("t3_champions_")) return "champions";
-  if (LEAD_EXPERIMENT_TOOLS.has(name)) return "lead-experiments";
-  if (name.startsWith("t3_experiments_")) return "experiments";
-  if (name.startsWith("t3_work_")) return "work";
   // Source inspection is for external OAuth clients; no session endpoint lists it.
   if (name.startsWith("workspace_")) return "inspection";
   // A linked environment's server calls these to hand a thread over or watch one; no agent session lists them.

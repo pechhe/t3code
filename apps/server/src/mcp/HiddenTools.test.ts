@@ -16,7 +16,7 @@ import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 
 const encodeManifest = Schema.encodeSync(AgentPolicyManifest);
-const hidden = ["*pull_request*", "t3_work_*", "create_threads"];
+const hidden = ["*pull_request*", "t3_job_*", "create_threads"];
 
 /** A policy root holding `manifest`, with every brief the roles name. */
 const policyRoot = (drop: (manifest: Record<string, unknown>) => Record<string, unknown>) =>
@@ -88,7 +88,7 @@ it.effect("leaves the policy's hidden tools out of the catalogue a thread reads"
         });
       const Demo = Toolkit.make(
         tool("link_pull_request"),
-        tool("t3_work_enroll"),
+        tool("t3_job_enroll"),
         tool("create_threads"),
         tool("t3_thread_list"),
       );
@@ -102,7 +102,7 @@ it.effect("leaves the policy's hidden tools out of the catalogue a thread reads"
             Demo,
             McpToolAccess.toLayer(Demo, {
               link_pull_request: reads,
-              t3_work_enroll: reads,
+              t3_job_enroll: reads,
               create_threads: reads,
               t3_thread_list: reads,
             }),

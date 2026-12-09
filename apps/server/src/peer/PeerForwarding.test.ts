@@ -1,6 +1,5 @@
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
 import * as ContextSqlClient from "../persistence/Sqlite.ts";
-import * as ContextExperimentService from "../experiments/ExperimentService.ts";
 import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextWeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
 import * as ContextReleaseApprovals from "../releases/ReleaseApprovals.ts";
@@ -520,10 +519,6 @@ it.effect("an agent here works on a linked environment's threads within its own 
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -607,10 +602,6 @@ it.effect("a policy lock stops existing links from reading threads or probing pe
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -671,10 +662,6 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -743,10 +730,6 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -816,10 +799,6 @@ it.effect("brings a repository to a linked environment, only through full access
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -885,10 +864,6 @@ it.effect("runs any tool that takes a linked environment there", () =>
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -976,10 +951,6 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),

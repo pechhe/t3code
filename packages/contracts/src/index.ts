@@ -93,7 +93,6 @@ export * from "./agentFeedback.ts";
 export * from "./secretReference.ts";
 export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
-export * from "./experiments.ts";
 export * from "./agentPolicy.ts";
 export * from "./agentPolicySettings.ts";
 export * from "./delegationSettings.ts";

@@ -1,4 +1,3 @@
-import * as ContextExperimentService from "../experiments/ExperimentService.ts";
 import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as ContextWorkspaceProvider from "../project/WorkspaceProvider.ts";
@@ -204,10 +203,6 @@ const makeLayer = (
 
 // Fork services the orchestrator MCP service needs that these runs never call.
 const layerForkContext = Layer.mergeAll(
-  Layer.mock(ContextExperimentService.ExperimentService)({
-    assignForTask: () => Effect.succeed([]),
-    assignments: () => Effect.succeed([]),
-  }),
   Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
   Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
   Layer.mock(ContextWorkspaceProvider.WorkspaceProvider)({}),

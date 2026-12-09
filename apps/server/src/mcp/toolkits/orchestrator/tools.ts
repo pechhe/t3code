@@ -1,10 +1,8 @@
 import * as CustodyPeer from "../../../workspace/custodyPeerProtocol.ts";
 import {
-  AgentTaskOutcomeInput,
   SecretsListInput,
   SecretsListResult,
   SecretIdInput,
-  ExperimentOutcome,
   AgentSessionAttachInput,
   AgentExternalSession,
   AgentRolesInput,
@@ -97,16 +95,6 @@ const threadMetadataDependencies = [
   ThreadManagementService.ThreadManagementService,
   ThreadMetadataMcpService.ThreadMetadataMcpService,
 ];
-
-const AgentTaskOutcomeTool = Tool.make("agent_task_outcome", {
-  description:
-    "Record an outcome for this client's owned external work assignment. Caller claims remain self-report; this does not attest independent acceptance or missing parent usage.",
-  parameters: AgentTaskOutcomeInput,
-  success: ExperimentOutcome,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-}).annotate(Tool.Idempotent, true);
 
 const AgentSessionAttachTool = Tool.make("agent_session_attach", {
   description:
@@ -542,7 +530,6 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 export const OrchestratorToolkit = Toolkit.make(
-  AgentTaskOutcomeTool,
   AgentSessionAttachTool,
   AgentRolesTool,
   OrchestratorCapabilitiesTool,

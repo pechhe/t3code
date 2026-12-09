@@ -122,11 +122,10 @@ own permissions.
 
 Keep the same work and attempt IDs when retrying a submission, including after a
 disconnect or server restart. Use a new attempt ID for new execution of that work,
-after the previous writer has stopped. The response includes a task ID, selections
-and any experiment assignment IDs. `status`, `wait`, `cancel` and `evidence` take
-that task ID. Waiting is bounded and does not cancel work when its timeout expires;
-disconnecting the terminal also leaves accepted work running. `outcome` records
-the owning caller's claim against a returned assignment ID as self-report.
+after the previous writer has stopped. The response includes a task ID and its
+selections. `status`, `wait`, `cancel` and `evidence` take that task ID. Waiting is
+bounded and does not cancel work when its timeout expires; disconnecting the
+terminal also leaves accepted work running.
 
 To continue a task of any role in its existing conversation, submit
 `followup` containing one of its task IDs as `taskId`, the workspace's current
@@ -140,8 +139,7 @@ with a source revision are checked against the
 follow-up's revision. Workers started without a pin stay unpinned as they write.
 Finish one task before starting the next. Cancel any of its task
 IDs when the work ends; this closes the whole conversation and prevents further
-reuse. A verified-completion or cancellation outcome for experimental work also
-prevents further follow-ups; reported failures can still be corrected.
+reuse.
 A new review round started fresh, with the prior findings in the brief, is the caller's choice when it wants an independent judgement.
 Conversation reuse reduces repeated briefing, but prompt caching and its savings
 depend on the provider and timing.
@@ -150,57 +148,6 @@ Revoking the sign-in in Connections, or allowing it to expire, stops its owned
 work and denies further access. `t3 agent logout` removes the local credential;
 it does not revoke the server grant. After expiry, log out and sign in again.
 A new sign-in has a new owner and cannot adopt the old sign-in's tasks.
-
-## Enroll work before choosing how to execute it
-
-Trials that assigned a delivery approach (`inline-first` or `delegate-earlier`) are
-retired: a thread's [delegation stance](composer.md#delegation-stance) now decides how
-much it hands off. T3 refuses to create or start one, and refuses enrollment while an
-old one is still running. Earlier trials and their results stay readable. Enrolling
-work still records how it was executed, with no assigned approach.
-
-Use `t3 agent work-enroll --endpoint <server> --request-file <json>` before choosing
-inline or delegated execution. Supply `workId`, `description`, `taskCategory`,
-the attached `externalSessionKey`, and `reportedOrchestratorSelection` (including
-its effort option). Set `alreadyStarted` for work that has begun: it is excluded
-from prospective assignment. `sourceRevision` can pin the source for child work.
-The returned unit includes its immutable policy snapshot; `assignedPolicies` is
-empty now that no approach trial can run. Repeating the same request returns that original
-assignment across reconnects or retries; changing its work description or source
-under the same identity is refused.
-
-Record the choice with `work-allocate`: `id`, `workUnitId`, `allocation` (`inline`
-or `delegated`), a practical `reason`, and nullable `deviationReason`. A changed
-allocation or exception to the assigned policy needs a reason. For delegated work,
-include the unit ID as `agentTask.workUnitId` in `submit`. T3 pins that policy and
-checks the workspace and source before the task starts. Inline implementation needs no implementation task or artificial child. Optional
-advisor and independent reviewer tasks can link to the same unit without changing
-its implementation allocation; their usage remains part of the total. Advice can
-inform allocation after enrollment, and review follows an allocation decision.
-
-`work-evidence` records parent attribution and intervals for briefing, startup,
-wait, execution, inspection, rework, verification or advice. External parent usage
-must have a stable `externalSegmentId`; it remains a self-report. In a T3 parent,
-whole-turn attribution names its own `threadId` and `providerTurnId`: the server
-uses provider counters and refuses reuse of that turn for another unit. If a turn
-interleaves Tickets, enroll a coherent wave/session or mark the attribution partial
-rather than charging the full turn to each Ticket. Child telemetry comes from the
-linked tasks automatically, including their attempts and continuations.
-
-`work-outcome` records an outcome against an enrollment's assignment ID without a
-task ID. CLI and MCP model claims remain `self-report`; they cannot establish
-independent acceptance. Evidence-linked human or independent acceptance uses the
-existing trusted experiment outcome service. Failures, cancellations, rework,
-constraint misses and later validated defects remain attached to the assigned unit.
-
-`work-read` returns parent/child coverage, observed usage and total-usage missingness,
-requested/assigned/effective child bindings, actual allocation and deviations.
-Parallel activity is unioned rather than summed as elapsed completion; observed
-overlap does not prove useful work. Missing parent counters are not zero. Partial
-coverage leaves complete total token counts null, while retaining observed subtotals.
-Experiment reports preserve the full intention-to-treat denominator and exclusions
-when detailed work is paginated. These are descriptive samples, not significance,
-subscription charges or an automatically promoted winner.
 
 ## Read a workspace
 

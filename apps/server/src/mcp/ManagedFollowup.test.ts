@@ -28,7 +28,6 @@ import * as Projects from "../project/ProjectService.ts";
 import * as Secrets from "../secrets/SecretRequests.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as Scheduled from "../scheduledTasks/ScheduledTaskService.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as Settings from "../serverSettings.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
@@ -200,7 +199,6 @@ it.effect(
         Layer.mock(Scheduled.ScheduledTaskService)({}),
         Layer.mock(Launch.ThreadLaunchService)({}),
         Layer.mock(Git.GitVcsDriver)({}),
-        Layer.mock(Experiments.ExperimentService)({ assignments: () => Effect.succeed([]) }),
       );
       yield* Effect.gen(function* () {
         const service = yield* Mcp.OrchestratorMcpService;
@@ -673,7 +671,6 @@ it.effect.each(rebindCases)("follow-up rebinds read-only helpers: $name", (scena
       Layer.mock(Scheduled.ScheduledTaskService)({}),
       Layer.mock(Launch.ThreadLaunchService)({}),
       Layer.mock(Git.GitVcsDriver)({}),
-      Layer.mock(Experiments.ExperimentService)({ assignments: () => Effect.succeed([]) }),
     );
     yield* Effect.gen(function* () {
       const service = yield* Mcp.OrchestratorMcpService;

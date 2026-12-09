@@ -13,24 +13,6 @@ import { ModelSelection } from "./modelSelection.ts";
 import { ResolvedDelegationStance } from "./delegationStance.ts";
 import { DecisionStatus, DecisionTestResult } from "./decisionRouting.ts";
 import {
-  Experiment,
-  ExperimentDefinition,
-  ExperimentTransitionInput,
-  ExperimentListInput,
-  ExperimentAssignmentsInput,
-  ExperimentAssignment,
-  ExperimentReportInput,
-  ExperimentReport,
-  ExperimentAdoptInput,
-  ExperimentAdoption,
-  ExperimentResults,
-  ExperimentResultsInput,
-  ExperimentOutcomeInput,
-  ExperimentOutcome,
-  ExperimentHistoricalInput,
-  ExperimentError,
-} from "./experiments.ts";
-import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -816,16 +798,7 @@ export const WS_METHODS = {
 
   serverReportHostPowerState: "server.reportHostPowerState",
   serverGetBackgroundPolicy: "server.getBackgroundPolicy",
-  experimentsCreate: "experiments.create",
-  experimentsTransition: "experiments.transition",
-  experimentsList: "experiments.list",
-  experimentsAssignments: "experiments.assignments",
-  experimentsReport: "experiments.report",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
-  experimentsResults: "experiments.results",
-  experimentsAdopt: "experiments.adopt",
-  experimentsRecordOutcome: "experiments.recordOutcome",
-  experimentsImportHistorical: "experiments.importHistorical",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
 
@@ -1491,52 +1464,6 @@ const WsServerTestDecisionsRpc = Rpc.make(WS_METHODS.serverTestDecisions, {
   payload: Schema.Struct({}),
   success: DecisionTestResult,
   error: Schema.Union([EnvironmentAuthorizationError, ServerSettingsError]),
-});
-
-const WsExperimentsCreateRpc = Rpc.make(WS_METHODS.experimentsCreate, {
-  payload: ExperimentDefinition,
-  success: Experiment,
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsTransitionRpc = Rpc.make(WS_METHODS.experimentsTransition, {
-  payload: ExperimentTransitionInput,
-  success: Experiment,
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsListRpc = Rpc.make(WS_METHODS.experimentsList, {
-  payload: ExperimentListInput,
-  success: Schema.Array(Experiment),
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsAssignmentsRpc = Rpc.make(WS_METHODS.experimentsAssignments, {
-  payload: ExperimentAssignmentsInput,
-  success: Schema.Array(ExperimentAssignment),
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsReportRpc = Rpc.make(WS_METHODS.experimentsReport, {
-  payload: ExperimentReportInput,
-  success: ExperimentReport,
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsResultsRpc = Rpc.make(WS_METHODS.experimentsResults, {
-  payload: ExperimentResultsInput,
-  success: ExperimentResults,
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsAdoptRpc = Rpc.make(WS_METHODS.experimentsAdopt, {
-  payload: ExperimentAdoptInput,
-  success: ExperimentAdoption,
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsRecordOutcomeRpc = Rpc.make(WS_METHODS.experimentsRecordOutcome, {
-  payload: ExperimentOutcomeInput,
-  success: ExperimentOutcome,
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
-});
-const WsExperimentsImportHistoricalRpc = Rpc.make(WS_METHODS.experimentsImportHistorical, {
-  payload: ExperimentHistoricalInput,
-  success: ExperimentAssignment,
-  error: Schema.Union([EnvironmentAuthorizationError, ExperimentError]),
 });
 
 const WsServerListTextGeneratorModelsRpc = Rpc.make(WS_METHODS.serverListTextGeneratorModels, {
@@ -3474,21 +3401,12 @@ export const WsServerOperationsRpcGroup = RpcGroup.make(
   WsServerListTextGeneratorModelsRpc,
   WsServerGetDecisionStatusRpc,
   WsServerTestDecisionsRpc,
-  WsExperimentsCreateRpc,
   WsWorkspaceListFoldersRpc,
   WsWorkspaceScanFoldersRpc,
   WsWorkspaceTaskFolderRpc,
   WsWorkspaceAddTaskFolderRepositoryRpc,
   WsWorkspaceLayoutCommandsRpc,
   WsWorkspaceApproveLayoutCommandsRpc,
-  WsExperimentsTransitionRpc,
-  WsExperimentsListRpc,
-  WsExperimentsAssignmentsRpc,
-  WsExperimentsReportRpc,
-  WsExperimentsResultsRpc,
-  WsExperimentsAdoptRpc,
-  WsExperimentsRecordOutcomeRpc,
-  WsExperimentsImportHistoricalRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerSignalProcessRpc,

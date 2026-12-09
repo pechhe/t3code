@@ -38,7 +38,6 @@ export type SettingsPath =
   | "/settings/snap-shot"
   | "/settings/providers"
   | "/settings/accounts"
-  | "/settings/experiments"
   | "/settings/delegation"
   | "/settings/decisions"
   | "/settings/tools"
@@ -124,7 +123,6 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/snap-shot": msg("SnapShots"),
   "/settings/providers": msg("Providers"),
   "/settings/accounts": msg("Accounts"),
-  "/settings/experiments": msg("Experiments"),
   "/settings/delegation": msg("Delegation"),
   "/settings/decisions": msg("Decisions"),
   "/settings/threads": msg("Threads"),
@@ -179,7 +177,6 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/accounts",
       "/settings/delegation",
       "/settings/decisions",
-      "/settings/experiments",
       "/settings/tools",
       "/settings/threads",
       "/settings/browser",
@@ -296,12 +293,6 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   ...DELEGATION_SETTINGS_SEARCH_ITEMS,
   ...PI_VCC_HYBRID_SETTINGS_SEARCH_ITEMS,
-  {
-    id: "experiments",
-    title: msg("Experiments"),
-    to: "/settings/experiments",
-    searchTerms: ["trial compare reviewer delegation orchestration policy inline outcomes"],
-  },
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -1757,7 +1748,6 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/source-control": msg("environment-defaults"),
   "/settings/worktrees": msg("project-defaults"),
   "/settings/connections": msg("connections"),
-  "/settings/experiments": null,
   "/settings/delegation": null,
   "/settings/decisions": msg("environment"),
   "/settings/access": msg("connections"),

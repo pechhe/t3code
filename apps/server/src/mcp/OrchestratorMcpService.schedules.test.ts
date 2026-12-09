@@ -1,5 +1,4 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as ExperimentService from "../experiments/ExperimentService.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
@@ -27,10 +26,6 @@ import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
 
 const dependencies = Layer.mergeAll(
-  Layer.mock(ExperimentService.ExperimentService)({
-    assignForTask: () => Effect.succeed([]),
-    assignments: () => Effect.succeed([]),
-  }),
   Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
   Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
   WorkspaceProvider.layerGitWorktree,

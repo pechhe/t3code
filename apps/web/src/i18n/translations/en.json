@@ -20644,6 +20644,23 @@
     }
   ],
   "a8c2b705bbb43a80": "No matches found.",
+  "822715dd6e08d18a": "Open page",
+  "de4c2aad3fefb51e": [
+    "No settings match “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "” for the selected target."
+  ],
+  "8793e79a443395bd": [
+    "No settings match “",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "”."
+  ],
   "9918143fb25b59c9": "Settings sections",
   "37f93cf8a394f529": "Search",
   "776b57ff6b80a04d": "Search settings",
@@ -22215,7 +22232,6 @@
   "057b5e3a90013be0": "Diffs & pull requests",
   "6cc80e231e32f6d3": "Keybindings",
   "99dc2bc33b72657d": "Accounts",
-  "440e5c3d6c128d59": "Experiments",
   "76761b7ac7ebd970": "Decisions",
   "6d094f19f872ffda": "Tools",
   "d539069ef50b4453": "Source control & issues",

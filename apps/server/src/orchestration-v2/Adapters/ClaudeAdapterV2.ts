@@ -2811,8 +2811,6 @@ export function makeClaudeQueryOptions(input: {
   readonly onElicitation?: ClaudeQueryOptions["onElicitation"];
   readonly onStop?: HookCallback;
   readonly supportedDialogKinds?: ClaudeQueryOptions["supportedDialogKinds"];
-  /** An assigned instruction experiment variant, appended after T3's own instructions. */
-  readonly instructionOverlay?: string;
   /** A delegated child gets the child text instead of the orchestration sections. */
   readonly t3Delegated?: boolean;
   /** The thread's listing carries the preview family. */
@@ -3011,8 +3009,6 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
-        // The system prompt is not compacted, so the overlay holds for the whole session.
-        ...(input.instructionOverlay === undefined ? [] : [input.instructionOverlay]),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
@@ -15195,10 +15191,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { allowedTools: queryPolicy.allowedTools }),
           });
-          // A different overlay is a different system prompt, which needs a new process. So is a
-          // different workspace: the CLI's shell starts where the process was spawned, so a
-          // thread moved to another workspace must not keep a process in the old one (T3-258).
-          const processKey = `:${turnInput.instructionOverlay?.sha256 ?? ""}:${turnInput.runtimePolicy.cwd ?? ""}`;
+          // A different workspace needs a new process: the CLI's shell starts where the process was
+          // spawned, so a thread moved to another workspace must not keep one in the old (T3-258).
+          const processKey = `:${turnInput.runtimePolicy.cwd ?? ""}`;
           const openedQueryPolicyKey = `${claudeEffectiveQueryPolicyKey(
             queryPolicy,
             mcpOverrides,
@@ -15507,9 +15502,6 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
             ...(t3McpSession?.listsHtml === false ? { t3Html: false } : {}),
             ...(t3McpSession?.pullRequestLinking === false ? { pullRequestLinking: false } : {}),
             ...(t3McpSession?.listsBackgroundWait === true ? { t3BackgroundWait: true } : {}),
-            ...(turnInput.instructionOverlay === undefined
-              ? {}
-              : { instructionOverlay: turnInput.instructionOverlay.text }),
             ...(appendSystemPromptFileText === undefined ? {} : { appendSystemPromptFileText }),
             ...(toolSearchOverride === undefined ? {} : { toolSearchOverride }),
           });

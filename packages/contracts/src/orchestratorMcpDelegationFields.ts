@@ -44,7 +44,6 @@ export const managedDelegateTaskResultFields = {
     Schema.Literals(["prepared", "accepted", "cancelled", "launch-unknown", "refused"]),
   ),
   failureReason: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
-  assignmentIds: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   agentTask: Schema.optional(AgentTaskBinding),
   /** Present once an isolated scoped-write task has finished. */
   handoff: Schema.optional(AgentTaskHandoff),

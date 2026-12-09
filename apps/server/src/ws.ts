@@ -12,9 +12,7 @@ import { layerWsPiAccountsRpc } from "./provider/PiAccountsWsRpc.ts";
 import { layerWsAccountRoutingRpc } from "./provider/AccountRoutingWsRpc.ts";
 import { layerWsThreadUsageRpc } from "./usage/ThreadUsageWsRpc.ts";
 import * as HostPowerMonitor from "./background/HostPowerMonitor.ts";
-import * as ExperimentService from "./experiments/ExperimentService.ts";
 import { rpcSerializationForClient } from "./clientRoleSerialization.ts";
-import * as ExperimentResults from "./experiments/ExperimentResults.ts";
 import * as AgentPolicySettings from "./agents/AgentPolicySettingsService.ts";
 import * as ManagedAgent from "./agents/ManagedAgentService.ts";
 import { readCompactionModel } from "./agents/compactionModel.ts";
@@ -2209,10 +2207,8 @@ export const layerWsRpc = (
           Effect.orDie,
           Effect.map((id) => CommandId.make(`server:${tag}:${id}`)),
         );
-      const experiments = yield* ExperimentService.ExperimentService;
       const agentPolicySettings = yield* AgentPolicySettings.AgentPolicySettingsService;
       const compactionManagedAgents = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
-      const experimentResults = yield* ExperimentResults.ExperimentResults;
       const usage = yield* UsageService.UsageService;
       const usageLimitSources = yield* UsageLimitSources.UsageLimitSources;
       const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
@@ -4608,7 +4604,6 @@ export const layerWsRpc = (
           processResourceMonitor.readHistory(input),
         [WS_METHODS.serverGetResourceTelemetryHistory]: (input) =>
           resourceTelemetry.readHistory(input),
-        [WS_METHODS.experimentsCreate]: (input) => experiments.create(input),
         [WS_METHODS.delegationStanceResolve]: (input) =>
           Option.match(compactionManagedAgents, {
             onNone: () => Effect.die("Delegation service unavailable"),
@@ -4618,14 +4613,6 @@ export const layerWsRpc = (
         [WS_METHODS.agentPolicyCompactionModel]: () =>
           readCompactionModel(compactionManagedAgents, providerRegistry.getProviders),
         [WS_METHODS.agentPolicySave]: (input) => agentPolicySettings.save(input),
-        [WS_METHODS.experimentsTransition]: (input) => experiments.transition(input),
-        [WS_METHODS.experimentsList]: (_input) => experiments.list(),
-        [WS_METHODS.experimentsAssignments]: (input) => experiments.assignments(input),
-        [WS_METHODS.experimentsReport]: (input) => experiments.report(input),
-        [WS_METHODS.experimentsResults]: (input) => experimentResults.results(input),
-        [WS_METHODS.experimentsAdopt]: (input) => experimentResults.adopt(input),
-        [WS_METHODS.experimentsRecordOutcome]: (input) => experiments.recordOutcome(input),
-        [WS_METHODS.experimentsImportHistorical]: (input) => experiments.importHistorical(input),
         [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
         [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
         [WS_METHODS.serverRetryResourceTelemetry]: (_input) => resourceTelemetry.retry,

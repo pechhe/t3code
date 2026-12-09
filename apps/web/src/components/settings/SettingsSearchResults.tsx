@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import { T, Var } from "gt-react";
 import { lazy, memo, Suspense, type ComponentType } from "react";
 
 import { useEnvironments } from "~/state/environments";
@@ -82,9 +83,6 @@ const SETTINGS_PAGE_PANELS: Readonly<Record<SettingsPath, ComponentType>> = {
   ),
   "/settings/delegation": lazy(() =>
     import("./DelegationSettings").then((module) => ({ default: module.DelegationSettings })),
-  ),
-  "/settings/experiments": lazy(() =>
-    import("./ExperimentsSettings").then((module) => ({ default: module.ExperimentsSettings })),
   ),
   "/settings/threads": lazy(() =>
     import("./SettingsPanels").then((module) => ({ default: module.ThreadsSettingsPanel })),
@@ -220,7 +218,7 @@ export const SettingsSearchResults = memo(function SettingsSearchResults({
                         void navigate({ to: page, hash: "" });
                       }}
                     >
-                      Open page
+                      <T>Open page</T>
                     </Button>
                   </div>
                   {/* One boundary per page: a page still loading must not hide
@@ -239,7 +237,15 @@ export const SettingsSearchResults = memo(function SettingsSearchResults({
             role="status"
             className="py-12 text-center text-sm text-muted-foreground"
           >
-            No settings match “{query.trim()}”{matchCount > 0 ? " for the selected target" : ""}.
+            {matchCount > 0 ? (
+              <T>
+                No settings match “<Var>{query.trim()}</Var>” for the selected target.
+              </T>
+            ) : (
+              <T>
+                No settings match “<Var>{query.trim()}</Var>”.
+              </T>
+            )}
           </p>
         ) : null}
       </WorkspacePageContainer>

@@ -3,7 +3,6 @@ import * as ContextPeerForwarding from "../../peer/PeerForwarding.ts";
 import * as ContextPeerLinkRequests from "../../peer/PeerLinkRequests.ts";
 import * as ContextPeerLinks from "../../peer/PeerLinks.ts";
 import * as ContextRemoteDelegation from "../../peer/RemoteDelegation.ts";
-import * as Experiments from "../../experiments/ExperimentService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -138,15 +137,7 @@ const withTool = <A, E>(
         Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         Layer.provide(SqlitePersistence.layerMemory),
         Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-        Layer.provide(
-          Layer.merge(
-            NodeCrypto.layer,
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-          ),
-        ),
+        Layer.provide(NodeCrypto.layer),
         Layer.provide(threadManagement),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.mock(ProviderRegistry.ProviderRegistry)({})),

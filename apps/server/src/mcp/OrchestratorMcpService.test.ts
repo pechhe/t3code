@@ -1,10 +1,8 @@
 import * as FixtureReleaseApprovals from "../releases/ReleaseApprovals.ts";
-import * as FixtureExperimentService from "../experiments/ExperimentService.ts";
 import * as AdviceService from "../agents/AdviceService.ts";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -206,13 +204,7 @@ describe("OrchestratorMcpService", () => {
         let settleAfterTaskRead = false;
         let parentExpired = false;
         const layerDependencies = Layer.mergeAll(
-          Layer.merge(
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-          ),
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
           NodeCrypto.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadRecords: (threadId) =>
@@ -390,13 +382,7 @@ describe("OrchestratorMcpService", () => {
       } as unknown as OrchestrationV2ThreadProjection;
       let childRuns = childProjection.runs;
       const layerDependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: (threadId) =>
@@ -566,10 +552,6 @@ describe("OrchestratorMcpService", () => {
         NodeServices.layer,
         NodeCrypto.layer,
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: (threadId) =>
             Effect.succeed(threadId === parentThreadId ? parentProjection : childProjection()),
@@ -737,10 +719,6 @@ describe("OrchestratorMcpService", () => {
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
         Layer.mock(RemoteDelegation.RemoteDelegation)({}),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
       );
       const scope: McpInvocationScope = {
         environmentId: EnvironmentId.make("environment:mcp-next"),
@@ -861,10 +839,6 @@ describe("OrchestratorMcpService", () => {
         } as unknown as OrchestrationV2ThreadProjection;
         const layerDependencies = Layer.mergeAll(
           Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignments: () => Effect.succeed([]),
-            assignForTask: () => Effect.succeed([]),
-          }),
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
           NodeCrypto.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -978,13 +952,7 @@ describe("OrchestratorMcpService", () => {
         runtimeRequests: [],
       } as unknown as OrchestrationV2ThreadProjection;
       const layerDependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: (threadId) =>
@@ -1088,13 +1056,7 @@ describe("OrchestratorMcpService", () => {
         runtimeRequests: [],
       } as unknown as OrchestrationV2ThreadProjection;
       const layerDependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: (threadId) =>
@@ -1255,13 +1217,7 @@ describe("OrchestratorMcpService", () => {
         ],
       ]) as unknown as ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection>;
       const layerDependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: (threadId, fields, filter) =>
@@ -1594,10 +1550,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         NodeCrypto.layer,
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           hasReceipt: () => Effect.succeed(false),
           assertProviderInstanceEnabled: () => Effect.void,
@@ -1696,17 +1648,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           }
         }
       }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-          Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({})))),
   );
 
   it.effect.each([
@@ -1735,10 +1677,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         NodeServices.layer,
         NodeCrypto.layer,
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           hasReceipt: () => Effect.succeed(false),
           assertProviderInstanceEnabled: () => Effect.void,
@@ -1820,10 +1758,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           NodeServices.layer,
           NodeCrypto.layer,
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadRecords: () => Effect.succeed({ ...parentProjection([]), turnItems: [] }),
             dispatch: (command) => {
@@ -1878,10 +1812,6 @@ describe("OrchestratorMcpService provider resolution", () => {
       }>();
       const dependencies = Layer.mergeAll(
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         NodeServices.layer,
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
@@ -2006,13 +1936,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           forkShadow,
         ];
         const layerDependencies = Layer.mergeAll(
-          Layer.merge(
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-          ),
+          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
           NodeCrypto.layer,
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadRecords: () => Effect.succeed(parentProjection([])),
@@ -2246,7 +2170,6 @@ describe("OrchestratorMcpService provider resolution", () => {
                 }),
                 Layer.mock(SecretRequests.SecretRequests)({}),
                 Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-                Layer.mock(Experiments.ExperimentService)({}),
                 Layer.mock(RemoteDelegation.RemoteDelegation)({}),
                 Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
               ),
@@ -2393,10 +2316,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           NodeServices.layer,
           NodeCrypto.layer,
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
             getThreadRecords: (threadId) =>
@@ -2466,15 +2385,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           );
         }).pipe(Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))));
       }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.mock(FixtureExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
-            Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
-          ),
-        ),
+        Effect.provide(Layer.mergeAll(Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}))),
       ),
   );
 
@@ -2500,10 +2411,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         NodeServices.layer,
         NodeCrypto.layer,
         Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           getThreadRecords: () => Effect.succeed(parentProjection([])),
         }),
@@ -2565,10 +2472,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           NodeServices.layer,
           NodeCrypto.layer,
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
             getThreadRecords: (threadId) =>
@@ -2691,10 +2594,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           result: null,
         };
         const dependencies = Layer.mergeAll(
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
@@ -2807,13 +2706,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       };
       let delegated = false;
       const layerDependencies = Layer.mergeAll(
-        Layer.merge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         NodeCrypto.layer,
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           hasReceipt: () => Effect.succeed(false),
@@ -2927,10 +2820,6 @@ describe("OrchestratorMcpService provider resolution", () => {
         };
         const layerDependencies = Layer.mergeAll(
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
           Layer.mock(WorkspaceProvider.WorkspaceProvider)({}),
           NodeServices.layer,
@@ -2984,10 +2873,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
@@ -3076,7 +2961,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.provide(
             Layer.mergeAll(
               Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-              Layer.mock(Experiments.ExperimentService)({}),
               Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
               NodeCrypto.layer,
               layerRegistry,
@@ -3518,10 +3402,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           Layer.mergeAll(
             NodeServices.layer,
             NodeCrypto.layer,
-            Layer.mock(FixtureExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
           ),
         ),
@@ -3631,13 +3511,7 @@ describe("OrchestratorMcpService provider resolution", () => {
           const dispatched = yield* Ref.make<ReadonlyArray<unknown>>([]);
           let delegated = false;
           const layerDependencies = Layer.mergeAll(
-            Layer.merge(
-              Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-              Layer.mock(Experiments.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
-            ),
+            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
             NodeCrypto.layer,
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               hasReceipt: () => Effect.succeed(false),
@@ -3860,13 +3734,7 @@ describe("OrchestratorMcpService provider resolution", () => {
         ),
         Layer.provide(
           Layer.mergeAll(
-            Layer.merge(
-              Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-              Layer.mock(Experiments.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
-            ),
+            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
             NodeCrypto.layer,
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               getThreadShell: (threadId) =>
@@ -4130,10 +3998,6 @@ describe("OrchestratorMcpService provider resolution", () => {
             }),
             Layer.mock(SecretRequests.SecretRequests)({}),
             Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(WorkspaceProvider.WorkspaceProvider)({}),
@@ -4330,10 +4194,6 @@ describe("OrchestratorMcpService provider resolution", () => {
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            Layer.mock(Experiments.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
             Layer.mock(WorkspaceProvider.WorkspaceProvider)({}),
@@ -4476,7 +4336,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           };
           const dependencies = Layer.mergeAll(
             Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            Layer.mock(Experiments.ExperimentService)({ assignForTask: () => Effect.succeed([]) }),
             NodeCrypto.layer,
             Layer.mock(ThreadManagementService.ThreadManagementService)({
               hasReceipt: () => Effect.succeed(false),
@@ -4624,10 +4483,6 @@ describe("OrchestratorMcpService provider resolution", () => {
           NodeServices.layer,
           NodeCrypto.layer,
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             hasReceipt: () => Effect.succeed(false),
             assertProviderInstanceEnabled: () => Effect.void,
@@ -4770,7 +4625,6 @@ describe("OrchestratorMcpService thread lookup", () => {
           }),
           Layer.mock(SecretRequests.SecretRequests)({}),
           Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Experiments.ExperimentService)({}),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
         ),
@@ -4866,10 +4720,6 @@ describe("OrchestratorMcpService thread list", () => {
       Layer.mergeAll(
         Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         NodeCrypto.layer,
-        Layer.mock(Experiments.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
           listProjectThreads: (input) =>
             Effect.succeed(
@@ -4962,15 +4812,7 @@ describe("OrchestratorMcpService thread list", () => {
     }).pipe(
       Effect.provide(
         service.pipe(
-          Layer.provideMerge(
-            Layer.mergeAll(
-              Layer.mock(Experiments.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
-              Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-            ),
-          ),
+          Layer.provideMerge(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({}))),
         ),
       ),
     ),
@@ -4991,13 +4833,7 @@ describe("OrchestratorMcpService thread list", () => {
       Effect.provide(
         service.pipe(
           Layer.provideMerge(
-            Layer.mergeAll(
-              Layer.mock(FixtureExperimentService.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
-              Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({}),
-            ),
+            Layer.mergeAll(Layer.mock(FixtureReleaseApprovals.ReleaseApprovals)({})),
           ),
         ),
       ),
@@ -5248,16 +5084,6 @@ describe("OrchestratorMcpService thread stop", () => {
         assert.deepEqual(yield* interruptMessages(threadId), [stop.message]);
         assert.deepEqual(yield* interruptMessages(childThreadId), [stop.message]);
       }).pipe(Effect.provide(layerTest));
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          Layer.mock(Experiments.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-          Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-        ),
-      ),
-    ),
+    }).pipe(Effect.provide(Layer.mergeAll(Layer.mock(ReleaseApprovals.ReleaseApprovals)({})))),
   );
 });

@@ -2,8 +2,6 @@ import {
   AgentExternalSession,
   AgentTaskBinding,
   type AgentTaskRequest,
-  type AgentTaskOutcomeInput,
-  type ExperimentOutcome,
   AuthSessionId,
   CommandId,
   MessageId,
@@ -16,8 +14,6 @@ import {
   type OrchestratorMcpDelegateTaskResult,
   type OrchestratorMcpTaskCancelInput,
   type OrchestratorMcpTaskCancelResult,
-  AGENT_ROLE_COARSE_KIND,
-  isReviewerRole,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
@@ -40,7 +36,6 @@ import * as Projects from "../project/ProjectService.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Launch from "../orchestration-v2/ThreadLaunchService.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as Managed from "./ManagedAgentService.ts";
 import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import { clientModeCeiling } from "../mcp/McpInvocationContext.ts";
@@ -107,10 +102,6 @@ export class ExternalAgentWorkService extends Context.Service<
       scope: McpInvocationScope,
       input: OrchestratorMcpTaskCancelInput,
     ) => Effect.Effect<OrchestratorMcpTaskCancelResult, ExternalAgentWorkError>;
-    readonly recordOutcome: (
-      scope: McpInvocationScope,
-      input: AgentTaskOutcomeInput,
-    ) => Effect.Effect<ExperimentOutcome, ExternalAgentWorkError>;
   }
 >()("t3/agents/ExternalAgentWorkService") {}
 
@@ -154,7 +145,6 @@ const make = Effect.gen(function* () {
   const threads = yield* Threads.ThreadManagementService;
   const launch = yield* Launch.ThreadLaunchService;
   const managed = yield* Managed.ManagedAgentService;
-  const experiments = yield* Experiments.ExperimentService;
   // Serializes submission/cancellation bookkeeping, not model execution. The existing
   // command receipts and effect outbox remain the authority for launching each turn.
   const permit = yield* Semaphore.make(1);
@@ -163,25 +153,6 @@ const make = Effect.gen(function* () {
   const storage = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
       Effect.mapError((cause) => new ExternalAgentWorkError({ reason: "storage", cause })),
-    );
-  const experimentalWork = <A, R>(
-    effect: Effect.Effect<A, import("@t3tools/contracts").ExperimentError, R>,
-  ) =>
-    effect.pipe(
-      Effect.mapError(
-        (cause) =>
-          new ExternalAgentWorkError({
-            reason:
-              cause.reason === "not-found"
-                ? "authority"
-                : cause.reason === "conflict"
-                  ? "conflict"
-                  : cause.reason === "persistence"
-                    ? "storage"
-                    : "policy",
-            cause,
-          }),
-      ),
     );
   const hash = (text: string) =>
     crypto
@@ -311,13 +282,6 @@ const make = Effect.gen(function* () {
               })),
             )
         : undefined;
-    const assignments = (yield* storage(experiments.assignments({}))).filter(
-      (assignment) =>
-        assignment.unitId === `external-work:${row.session_key}:${row.work_id}` ||
-        (work.binding.workUnitId !== undefined &&
-          assignment.unitKind === "work" &&
-          assignment.unitId === work.binding.workUnitId),
-    );
     if (
       work.binding.role === "advisor" &&
       consultationTerminal !== undefined &&
@@ -364,7 +328,6 @@ const make = Effect.gen(function* () {
       waitTimedOut: false,
       launchState: row.state,
       failureReason: row.failure_reason,
-      assignmentIds: assignments.map((a) => a.id),
     } satisfies OrchestratorMcpDelegateTaskResult;
   });
   const stop = Effect.fn(function* (row: WorkRow, reason: string) {
@@ -549,22 +512,6 @@ const make = Effect.gen(function* () {
           const ceiling = clientModeCeiling(client).runtimeMode;
           if (ceiling !== session.ceiling)
             return yield* new ExternalAgentWorkError({ reason: "authority" });
-          if (binding.workUnitId !== undefined)
-            yield* experimentalWork(
-              experiments.workDispatchPolicy({
-                workUnitId: binding.workUnitId,
-                role: binding.role,
-                followup: true,
-                owner: {
-                  environmentId: session.environmentId,
-                  projectId: session.projectId,
-                  workspacePath: session.workspacePath,
-                  parentThreadId: null,
-                  externalSessionKey: session.key,
-                  clientSessionId: client.sessionId,
-                },
-              }),
-            );
           if (
             followup.sourceRevision !== undefined &&
             isAbbreviatedRevision(followup.sourceRevision)
@@ -663,24 +610,6 @@ const make = Effect.gen(function* () {
           input.interactionMode === "plan"
         )
           return yield* new ExternalAgentWorkError({ reason: "workspace" });
-        const unitOwner = {
-          environmentId: session.environmentId,
-          projectId: session.projectId,
-          workspacePath: session.workspacePath,
-          parentThreadId: null,
-          externalSessionKey: session.key,
-          clientSessionId: client.sessionId,
-        };
-        const unit =
-          input.agentTask.workUnitId === undefined
-            ? undefined
-            : yield* experimentalWork(
-                experiments.workDispatchPolicy({
-                  workUnitId: input.agentTask.workUnitId,
-                  owner: unitOwner,
-                  role: input.agentTask.role,
-                }),
-              );
         // The registered ceiling is immutable; re-authentication never adopts another
         // client's old work. Revoked/expired credentials cannot submit or resume it.
         const ceiling = clientModeCeiling(client).runtimeMode;
@@ -790,9 +719,7 @@ const make = Effect.gen(function* () {
               ...authority,
               providers: requestedProviders,
               ceiling,
-              ...(original === undefined && unit === undefined
-                ? {}
-                : { policyHash: original?.policyHash ?? unit!.policyHash }),
+              ...(original === undefined ? {} : { policyHash: original.policyHash }),
               ...(input.target?.model === undefined &&
               input.target?.providerInstanceId === undefined
                 ? {}
@@ -853,44 +780,6 @@ const make = Effect.gen(function* () {
             instanceId: p.instanceId,
           }),
         );
-        const taskAssignments = yield* storage(
-          experiments.assignForTask({
-            threadId,
-            projectId: session.projectId,
-            modelSelection: work.binding.requested,
-            unitId: `external-work:${session.key}:${work.binding.workId}`,
-            agentTask: work.binding,
-            unitCreatedAt: DateTime.formatIso(yield* DateTime.now),
-            taskLever: isReviewerRole(work.binding.role) ? "reviewer" : "delegation",
-            taskCategory: AGENT_ROLE_COARSE_KIND[work.binding.role],
-            enrollment: "new",
-          }),
-        );
-        const assignments = [
-          ...taskAssignments,
-          ...(unit === undefined
-            ? []
-            : (yield* storage(experiments.assignments({}))).filter((a) =>
-                unit.assignmentIds.includes(a.id),
-              )),
-        ];
-        const assigned = assignments.find((a) => a.variant.modelSelection !== undefined)?.variant
-          .modelSelection;
-        const effective = assigned ?? work.binding.requested;
-        const binding = { ...work.binding, assigned: assigned ?? null, effective };
-        yield* storage(
-          sql`UPDATE external_agent_work SET payload_json = ${encodeWork({ ...work, binding })} WHERE task_id = ${taskId}`,
-        );
-        if (unit !== undefined)
-          yield* experimentalWork(
-            experiments.registerWorkTask({
-              workUnitId: unit.id,
-              owner: unitOwner,
-              binding,
-              taskId,
-              threadId,
-            }),
-          );
         // Validation and launch hold the workspace lock together, so the occupancy they
         // checked is still true when the child thread appears.
         const attempt = Effect.gen(function* () {
@@ -898,7 +787,7 @@ const make = Effect.gen(function* () {
             managed.validate({
               binding: work.binding,
               runtimeMode,
-              selection: effective,
+              selection: work.binding.effective,
               projectId: session.projectId,
               providers: eligible,
               ceiling,
@@ -913,10 +802,10 @@ const make = Effect.gen(function* () {
               threadId,
               projectId: session.projectId,
               title: work.title,
-              modelSelection: effective,
+              modelSelection: work.binding.effective,
               runtimeMode,
               interactionMode: "default",
-              agentTask: binding,
+              agentTask: work.binding,
               workspaceStrategy: {
                 type: "existing_worktree",
                 worktreePath: work.binding.workspacePath,
@@ -937,23 +826,6 @@ const make = Effect.gen(function* () {
           work.binding.sourceRevision !== undefined;
         const { validated, launched } = yield* elsewhere ? managed.exclusive(attempt) : attempt;
         if (validated._tag === "Failure") {
-          // The refused child fails its own task assignment, not the work unit's.
-          for (const assignment of taskAssignments)
-            yield* storage(
-              experiments.recordOutcome({
-                id: `${assignment.id}:dispatch-failure:${taskId}`,
-                assignmentId: assignment.id,
-                runId: null,
-                kind: "failure",
-                source: "independent-evidence",
-                evidence: [`task:${taskId}`],
-                note: validated.failure.message,
-                actualModelSelection: null,
-                fallbackReason: null,
-              }),
-            );
-          if (unit !== undefined)
-            yield* experimentalWork(experiments.recordWorkTaskLaunch({ taskId, state: "refused" }));
           yield* storage(
             sql`UPDATE external_agent_work SET state = 'refused', failure_reason = 'policy-refused-before-launch' WHERE task_id = ${taskId}`,
           );
@@ -982,36 +854,6 @@ const make = Effect.gen(function* () {
     session: readSession,
     submit,
     status,
-    recordOutcome: Effect.fn("ExternalAgentWorkService.recordOutcome")((scope, input) =>
-      permit.withPermit(
-        Effect.gen(function* () {
-          yield* activeClient(scope, true);
-          const { row, work } = yield* readWork(scope, input.taskId);
-          const assignment = (yield* storage(experiments.assignments({}))).find(
-            (assignment) =>
-              assignment.id === input.outcome.assignmentId &&
-              (assignment.unitId === `external-work:${row.session_key}:${row.work_id}` ||
-                (work.binding.workUnitId !== undefined &&
-                  assignment.unitKind === "work" &&
-                  assignment.unitId === work.binding.workUnitId)),
-          );
-          if (assignment === undefined)
-            return yield* new ExternalAgentWorkError({ reason: "authority" });
-          if (input.outcome.runId !== null) {
-            const records = yield* storage(
-              threads.getThreadRecords(ThreadId.make(row.thread_id), ["runs"]),
-            );
-            if (!records.runs.some((run) => run.id === input.outcome.runId))
-              return yield* new ExternalAgentWorkError({ reason: "authority" });
-          }
-          // The external parent supplies this claim. T3 cannot attest independent
-          // acceptance or telemetry merely because an authenticated caller says so.
-          return yield* storage(
-            experiments.recordOutcome({ ...input.outcome, source: "self-report" }),
-          );
-        }),
-      ),
-    ),
     cancel: Effect.fn("ExternalAgentWorkService.cancel")((scope, input) =>
       permit.withPermit(
         Effect.gen(function* () {

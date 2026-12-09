@@ -1108,7 +1108,30 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
     }),
   );
 
-  it.effect("rejects forbidden effective experiment model and effort before execution", () =>
+  it.effect("keeps a retired trial's assigned model and effort for later rounds", () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const accepted = yield* f.prepare();
+      // Off the implementer's list: only a recorded assignment admits it.
+      const assigned = {
+        instanceId: codex.instanceId,
+        model: "gpt-astra-test",
+        options: [{ id: "reasoning", value: "high" }],
+      };
+      const binding = { ...accepted.binding, assigned, effective: assigned };
+      yield* f.validate(binding);
+      expect(
+        (yield* f.validate(binding, accepted.binding.effective).pipe(Effect.flip)).reason,
+      ).toBe("selection");
+      expect(
+        (yield* f
+          .validate(binding, { ...assigned, options: [{ id: "reasoning", value: "medium" }] })
+          .pipe(Effect.flip)).reason,
+      ).toBe("selection");
+    }),
+  );
+
+  it.effect("rejects a forbidden effective model and effort before execution", () =>
     Effect.gen(function* () {
       const f = yield* fixture;
       const accepted = yield* f.prepare();

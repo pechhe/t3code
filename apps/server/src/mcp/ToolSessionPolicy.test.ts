@@ -31,7 +31,6 @@ import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { BrowserSnapshotToolkit, BrowserToolkit } from "./toolkits/browser/tools.ts";
 import { ThreadUpdateToolkit } from "./toolkits/threadUpdate/tools.ts";
 import { DeviceToolkit } from "./toolkits/device/tools.ts";
-import { ExperimentsToolkit } from "./toolkits/experiments/tools.ts";
 import { HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
@@ -55,7 +54,6 @@ const tools = [
   ...Object.values(BrowserToolkit.tools),
   ...Object.values(BrowserSnapshotToolkit.tools),
   ...Object.values(DeviceToolkit.tools),
-  ...Object.values(ExperimentsToolkit.tools),
   ...Object.values(HtmlPreviewToolkit.tools),
   ...Object.values(HtmlRenderToolkit.tools),
   ...Object.values(AttachmentToolkit.tools),
@@ -289,7 +287,6 @@ it("keeps browser agents and web-reading scouts off threads and delegation", () 
     ])
       expect(narrow.has(name), name).toBe(false);
     expect(narrow.has("t3_champions_learning_search")).toBe(true);
-    expect(narrow.has("agent_task_outcome")).toBe(false);
   }
   expect(names(session("phi", "browser")).has("browser_act")).toBe(true);
   expect(names(session("phi", "browser")).has("device_open")).toBe(true);

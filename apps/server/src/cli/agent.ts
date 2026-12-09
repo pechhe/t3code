@@ -6,13 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import {
   AgentRolesInput,
   AgentSessionAttachInput,
-  AgentTaskOutcomeInput,
   EnvironmentId,
-  ExperimentOutcomeInput,
-  ExperimentWorkAllocationInput,
-  ExperimentWorkEvidenceInput,
-  ExperimentWorkEnrollInput,
-  ExperimentWorkReadInput,
   OrchestratorMcpDelegateTaskInput,
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskStatusInput,
@@ -99,11 +93,10 @@ export const callAgentTool = (
   tool: string,
   schema: Schema.ConstraintDecoder<unknown>,
   value: unknown,
-  normalize: (args: unknown) => unknown = (args) => args,
 ) =>
   decodeAgentRequest(schema, value).pipe(
     Effect.flatMap((args) =>
-      client.call(endpoint, tool, normalize(args) as Readonly<Record<string, unknown>>),
+      client.call(endpoint, tool, args as Readonly<Record<string, unknown>>),
     ),
   );
 
@@ -191,12 +184,7 @@ const identityCommand = Command.make("identity", {
   ),
 );
 
-const actionCommand = (
-  name: string,
-  tool: string,
-  schema: Schema.ConstraintDecoder<unknown>,
-  normalize: (args: unknown) => unknown = (args) => args,
-) =>
+const actionCommand = (name: string, tool: string, schema: Schema.ConstraintDecoder<unknown>) =>
   Command.make(name, {
     endpoint: endpointFlag,
     credentialsDir: credentialsDirFlag,
@@ -220,7 +208,7 @@ const actionCommand = (
               environmentId: identity.environmentId,
             });
           }
-          yield* callAgentTool(client, flags.endpoint, tool, schema, args, normalize).pipe(
+          yield* callAgentTool(client, flags.endpoint, tool, schema, args).pipe(
             Effect.flatMap(jsonOutput),
           );
         }),
@@ -238,30 +226,6 @@ const attachCommand = actionCommand(
 );
 const rolesCommand = actionCommand("roles", "agent_roles", AgentRolesInput);
 const submitCommand = actionCommand("submit", "delegate_task", OrchestratorMcpDelegateTaskInput);
-const outcomeCommand = actionCommand("outcome", "agent_task_outcome", AgentTaskOutcomeInput).pipe(
-  Command.withDescription(
-    "Record a self-reported outcome using an assignmentId returned by submit.",
-  ),
-);
-const workEnrollCommand = actionCommand("work-enroll", "t3_work_enroll", ExperimentWorkEnrollInput);
-const workAllocateCommand = actionCommand(
-  "work-allocate",
-  "t3_work_allocate",
-  ExperimentWorkAllocationInput,
-);
-const workEvidenceCommand = actionCommand(
-  "work-evidence",
-  "t3_work_evidence",
-  ExperimentWorkEvidenceInput,
-);
-const workReadCommand = actionCommand("work-read", "t3_work_read", ExperimentWorkReadInput);
-const workOutcomeCommand = actionCommand(
-  "work-outcome",
-  "t3_work_outcome",
-  ExperimentOutcomeInput,
-  (value) => ({ ...(value as Record<string, unknown>), source: "self-report" }),
-);
-
 const statusCommand = Command.make("status", {
   endpoint: endpointFlag,
   credentialsDir: credentialsDirFlag,
@@ -370,12 +334,6 @@ export const agentCommand = Command.make("agent").pipe(
     attachCommand,
     rolesCommand,
     submitCommand,
-    outcomeCommand,
-    workEnrollCommand,
-    workAllocateCommand,
-    workEvidenceCommand,
-    workReadCommand,
-    workOutcomeCommand,
     statusCommand,
     waitCommand,
     cancelCommand,

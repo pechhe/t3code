@@ -349,7 +349,6 @@ export const recordLinkedPick = Effect.fn("LinkedRoleAdmission.recordPick")(func
       taskClass: admitted.binding.taskClass,
       eligible: Effect.succeed(admitted.eligible),
       chosenModel: thread.modelSelection.model,
-      reassigned: false,
       taskText,
     });
 });

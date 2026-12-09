@@ -240,10 +240,6 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
     ["Attach", "Attaching", "Attached", "an external agent session"],
     "delegate",
   ),
-  agent_task_outcome: tool(
-    ["Record", "Recording", "Recorded", "a delegated task outcome"],
-    "task-status",
-  ),
   task_status: tool(["Get", "Getting", "Got", "delegated task status"], "task-status"),
   task_cancel: tool(
     ["Cancel", "Canceling", "Requested cancellation of", "a delegated task"],

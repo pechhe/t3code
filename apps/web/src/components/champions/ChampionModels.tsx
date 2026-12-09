@@ -11,7 +11,6 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { SlidersHorizontalIcon } from "lucide-react";
 import { useState } from "react";
 
-import { selectionEffort } from "@t3tools/client-runtime/experiments";
 import { pooledModelOf, pooledModels } from "@t3tools/shared/accountPools";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -27,6 +26,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Radio, RadioGroup } from "../ui/radio-group";
 import { ChampionModelPicker } from "./ChampionModelPicker";
 import { ChampionMachineNotice } from "./ChampionMachineNotice";
+import { championModelEffort } from "./champions.logic";
 import {
   useChampionAction,
   useChampionCommandAllowed,
@@ -190,7 +190,7 @@ function ChampionModelName(props: {
           withPooledModelLabels(pooledModels(providers, settings), slotLabels),
           selection,
         );
-  const effort = selectionEffort(selection);
+  const effort = championModelEffort(selection, providers);
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
       <ModelLabel

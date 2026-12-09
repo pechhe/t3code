@@ -1,6 +1,5 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import * as EnvironmentAdvice from "../../agents/AdviceService.ts";
-import * as ExperimentService from "../../experiments/ExperimentService.ts";
 import * as ForgeWorkItems from "../../weave/ForgeWorkItems.ts";
 import * as ProjectCloneTracker from "../../project/ProjectCloneTracker.ts";
 import * as ReleaseApprovals from "../../releases/ReleaseApprovals.ts";
@@ -232,7 +231,6 @@ const unusedServices = Layer.mergeAll(
   Layer.mock(PeerLinks.PeerLinks)({}),
   // The box takes moves; it never starts one.
   Layer.mock(ThreadHandoff.ThreadHandoff)({}),
-  Layer.mock(ExperimentService.ExperimentService)({}),
   Layer.mock(ForgeWorkItems.ForgeWorkItems)({}),
   Layer.mock(ProjectCloneTracker.ProjectCloneTracker)({}),
   Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),

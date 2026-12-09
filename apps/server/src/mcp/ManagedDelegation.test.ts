@@ -63,7 +63,6 @@ import {
 import { runMigrations } from "../persistence/Migrations.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as Processes from "../processRunner.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Adapters from "../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -104,9 +103,7 @@ const dependencies = Layer.mergeAll(
       }),
   }),
 ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
-const services = Layer.mergeAll(Managed.layer, Experiments.layer).pipe(
-  Layer.provideMerge(dependencies),
-);
+const services = Managed.layer.pipe(Layer.provideMerge(dependencies));
 
 const unlistedCodex = provider("codex", codex.instanceId, [
   ...codex.models.map((model) => model.slug),
@@ -120,184 +117,7 @@ const unnamed = (overrides: Parameters<typeof request>[0] = {}) => {
   return task;
 };
 
-it.layer(services)("managed delegation experiment boundary", (it) => {
-  it.effect(
-    "retains forbidden assignment and failure across retries without dispatching a child",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const temporary = yield* fs.makeTempDirectoryScoped({ prefix: "managed-mcp-test-" });
-        const root = yield* fs.realPath(temporary);
-        yield* fs.makeDirectory(`${root}/roles`);
-        yield* fs.makeDirectory(`${root}/.jj`);
-        const policy = snapshot();
-        yield* fs.writeFileString(
-          `${root}/roles/policy.json`,
-          yield* encodeManifest(policy.manifest),
-        );
-        for (const role of Object.values(policy.manifest.roles))
-          yield* fs.writeFileString(`${root}/${role.brief}`, "Independent role brief\n");
-        const threadId = ThreadId.make("managed-parent");
-        const projectId = ProjectId.make("managed-project");
-        const parent = {
-          thread: {
-            id: threadId,
-            lineage: { parentThreadId: null, relationshipToParent: null },
-            projectId,
-            title: "Parent",
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            worktreePath: root,
-            modelSelection: { instanceId: codex.instanceId, model: codex.models[0]!.slug },
-          },
-          runs: [
-            {
-              id: RunId.make("parent-run"),
-              ordinal: 1,
-              status: "running",
-              rootNodeId: NodeId.make("parent-node"),
-              providerInstanceId: codex.instanceId,
-            },
-          ],
-          contextTransfers: [],
-          subagents: [],
-        } as unknown as OrchestrationV2ThreadProjection;
-        const scope: McpInvocationScope = {
-          environmentId: EnvironmentId.make("managed-environment"),
-          requestNamespace: "managed-caller",
-          thread: {
-            threadId,
-            providerSessionId: "parent-session",
-            providerInstanceId: codex.instanceId,
-          },
-          client: undefined,
-          capabilities: new Set(["orchestration"]),
-          issuedAt: 1,
-        };
-        let dispatches = 0;
-        const transportDependencies = Layer.mergeAll(
-          Layer.mock(Threads.ThreadManagementService)({
-            findAppOwnedTaskThreadId: () => Effect.succeed(null),
-            getThreadRecords: () => Effect.succeed(parent),
-            hasReceipt: () => Effect.succeed(false),
-            isProviderInstanceEnabledForProject: () => Effect.succeed(true),
-            dispatch: () =>
-              Effect.sync(() => {
-                dispatches++;
-                throw new Error("Forbidden dispatch reached");
-              }),
-          }),
-          Layer.mock(Providers.ProviderRegistry)({
-            getProviders: Effect.succeed([unlistedCodex, claude]),
-            refreshInstance: () => Effect.succeed([unlistedCodex, claude]),
-          }),
-          Layer.mock(Adapters.ProviderAdapterRegistryV2)({
-            list: () => Effect.succeed([codex.instanceId, claude.instanceId]),
-          }),
-          Layer.mock(Projects.ProjectService)({}),
-          Layer.mock(Secrets.SecretRequests)({}),
-          Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
-          Layer.mock(Scheduled.ScheduledTaskService)({}),
-          Layer.mock(ThreadLaunch.ThreadLaunchService)({}),
-          Layer.mock(GitVcs.GitVcsDriver)({}),
-          Settings.layerTest(),
-        );
-        const experiments = yield* Experiments.ExperimentService;
-        const forbidden = {
-          instanceId: codex.instanceId,
-          // A trial may move a job to any model the policy lists, but never to one it does not.
-          model: "gpt-unlisted-test",
-          options: [{ id: "reasoning", value: "medium" }],
-        };
-        yield* experiments.create({
-          id: "forbidden-reviewer",
-          title: "Fixture only",
-          question: "Guard",
-          lever: "reviewer",
-          primaryOutcome: "Guard holds",
-          variants: [
-            { id: "a", label: "a", modelSelection: forbidden },
-            {
-              id: "b",
-              label: "b",
-              modelSelection: { ...forbidden, options: [{ id: "reasoning", value: "high" }] },
-            },
-          ],
-          eligibility: {
-            projectIds: [],
-            models: [],
-            taskCategories: ["review"],
-            reviewScopes: ["change"],
-          },
-          maxAssignments: 10,
-          endsAt: "2999-01-01T00:00:00Z",
-          stopConditions: ["Guard failure"],
-          codeRevision: "fixture",
-          briefRevision: null,
-        });
-        yield* experiments.transition({ experimentId: "forbidden-reviewer", status: "running" });
-        yield* Effect.gen(function* () {
-          const mcp = yield* Mcp.OrchestratorMcpService;
-          const input = {
-            task: "Review a pinned mixed change",
-            clientRequestId: "one-attempt",
-            target: { model: codexModel },
-            agentTask: request({
-              role: "reviewer",
-              taskClass: "mixed",
-              workspacePath: root,
-              sourceRevision: "source-pin",
-              review: changeReview,
-            }),
-          };
-          for (let retry = 0; retry < 2; retry++) {
-            const result = yield* mcp.delegateTask(scope, input).pipe(Effect.flip);
-            expect(result.code).toBe("capability_denied");
-          }
-          expect(dispatches).toBe(0);
-          const report = yield* experiments.report({ experimentId: "forbidden-reviewer" });
-          expect(report.assignments).toHaveLength(1);
-          const entry = report.assignments[0]!;
-          expect(entry.assignment.assignedModelSelection).toEqual(forbidden);
-          expect(entry.assignment.agentTask?.role).toBe("reviewer");
-          expect(entry.assignment.agentTask?.taskClass).toBe("mixed");
-          expect(entry.outcomes).toHaveLength(1);
-          expect(entry.outcomes[0]?.kind).toBe("failure");
-          expect(entry.outcomes[0]?.actualModelSelection).toBeNull();
-          expect(entry.outcomes[0]?.note).toContain("selection");
-          // The canonical role, not the legacy coarse kind, chooses the reviewer lever: a
-          // chore-worker sent as role:"review" is not enrolled in the reviewer trial.
-          yield* mcp
-            .delegateTask(scope, {
-              task: "Chore that mislabels itself as a review",
-              role: "review",
-              clientRequestId: "chore-attempt",
-              agentTask: request({
-                role: "implementer",
-                taskClass: "non-ui",
-                workId: "chore-work",
-                workspacePath: root,
-              }),
-            })
-            .pipe(Effect.exit);
-          const after = yield* experiments.report({ experimentId: "forbidden-reviewer" });
-          expect(after.assignments).toHaveLength(1);
-          yield* experiments.transition({ experimentId: "forbidden-reviewer", status: "stopped" });
-        }).pipe(
-          Effect.provide(
-            Mcp.layer.pipe(
-              Layer.provide(Layer.mock(ForgeWorkItems.ForgeWorkItems)({})),
-              Layer.provide(transportDependencies),
-              Layer.provide(WorkspaceProvider.layerGitWorktree),
-            ),
-          ),
-          Effect.provideService(HostProcess.Environment, { T3CODE_AGENT_POLICY_ROOT: root }),
-        );
-      }).pipe(
-        Effect.provide(Layer.mergeAll(Layer.mock(ContextRemoteDelegation.RemoteDelegation)({}))),
-      ),
-  );
-
+it.layer(services)("managed delegation", (it) => {
   /**
    * A codex lead in a jj workspace, with a captured dispatch and configurable occupants.
    * `register` adds registered projects in the foreign repository (`twin` a second one, in a
@@ -1226,7 +1046,6 @@ it.layer(services)("managed delegation experiment boundary", (it) => {
       expect(observed[0]!.observation).toMatchObject({
         role: "implementer",
         chosenModel: command.modelSelection.model,
-        reassigned: false,
       });
       expect(observed[0]!.offered).toContain(command.modelSelection.model);
     }).pipe(

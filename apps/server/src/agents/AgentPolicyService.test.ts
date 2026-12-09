@@ -197,7 +197,7 @@ it.layer(testLayer)("immutable policy snapshots", (it) => {
       const service = yield* AgentPolicy.AgentPolicyService;
       const fs = yield* FileSystem.FileSystem;
       const root = yield* source;
-      const hidden = ["*pull_request*", "t3_work_*", "create_threads"];
+      const hidden = ["*pull_request*", "t3_job_*", "create_threads"];
       yield* fs.writeFileString(
         `${root}/roles/policy.json`,
         JSON.stringify({ ...manifest(), hiddenTools: hidden }),
@@ -229,7 +229,7 @@ it.layer(testLayer)("immutable policy snapshots", (it) => {
         const service = yield* AgentPolicy.AgentPolicyService;
         const fs = yield* FileSystem.FileSystem;
         const root = yield* source;
-        const retired = { ...writerManifest(), hiddenTools: ["t3_work_*"] };
+        const retired = { ...writerManifest(), hiddenTools: ["t3_job_*"] };
         yield* fs.writeFileString(`${root}/roles/policy.json`, JSON.stringify(retired));
         yield* fs.remove(`${root}/roles/implementer.md`);
         for (const role of Object.values(retired.roles))
@@ -247,7 +247,7 @@ it.layer(testLayer)("immutable policy snapshots", (it) => {
         yield* service.save(root, { expectedHash: first.hash, manifest: first.manifest });
         const written = JSON.parse(yield* fs.readFileString(`${root}/roles/policy.json`));
         // Dropping the retired roles is the only rewrite: the owner's hidden tools stay.
-        expect(written.hiddenTools).toEqual(["t3_work_*"]);
+        expect(written.hiddenTools).toEqual(["t3_job_*"]);
         for (const name of ["chore-worker", "implementation-worker", "ui-worker", "ui-verifier"])
           expect(Object.keys(written.roles)).not.toContain(name);
         expect(written.roles.implementer).toMatchObject({

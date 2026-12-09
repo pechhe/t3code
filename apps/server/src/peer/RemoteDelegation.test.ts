@@ -2,7 +2,6 @@ import * as CustodyPeer from "../workspace/custodyPeerProtocol.ts";
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
 import * as AdviceService from "../agents/AdviceService.ts";
 import * as RemoteDelegationLayer from "./RemoteDelegationLayer.ts";
-import * as ContextExperimentService from "../experiments/ExperimentService.ts";
 import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextWeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
 import * as ContextReleaseApprovals from "../releases/ReleaseApprovals.ts";
@@ -727,10 +726,6 @@ const boxToolkitLayer = (thread: BoxThread) => {
         Layer.mock(PeerLinks.PeerLinks)({}),
         Layer.mock(ThreadImportService.ThreadImportService)({}),
         HandoffTestkit.layerUnused,
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -926,10 +921,6 @@ const makeLaptop = (
       Layer.provide(layerDatabase),
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(ContextExperimentService.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
           Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
           Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1356,10 +1347,6 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1483,10 +1470,6 @@ it.effect.each(["no active parent run"] as const)(
         NodeHttpServer.layerTest.pipe(
           Layer.provideMerge(
             Layer.mergeAll(
-              Layer.mock(ContextExperimentService.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
               Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
               Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
               Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1546,10 +1529,6 @@ it.effect(
         NodeHttpServer.layerTest.pipe(
           Layer.provideMerge(
             Layer.mergeAll(
-              Layer.mock(ContextExperimentService.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
               Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
               Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
               Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1609,10 +1588,6 @@ it.effect("a task named only by environment inherits the parent's model, within 
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1720,10 +1695,6 @@ it.effect("follows an open task again after the laptop restarts", () =>
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1798,10 +1769,6 @@ it.effect("fails the task when the box revokes the link, and cancel interrupts i
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1866,10 +1833,6 @@ it.effect("a task's result is its own run's whole last reply, not a later run's"
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1925,10 +1888,6 @@ it.effect("a task whose thread there waits on its own task ends with the answer 
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1977,10 +1936,6 @@ it.effect("the same key from another provider session is another task", () =>
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2033,10 +1988,6 @@ it.effect.each(["Working before the provider failed."])(
         NodeHttpServer.layerTest.pipe(
           Layer.provideMerge(
             Layer.mergeAll(
-              Layer.mock(ContextExperimentService.ExperimentService)({
-                assignForTask: () => Effect.succeed([]),
-                assignments: () => Effect.succeed([]),
-              }),
               Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
               Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
               Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2309,10 +2260,6 @@ it.effect("fails the task when its thread there is gone, or the link here is", (
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2354,10 +2301,6 @@ it.effect("cancel ends the task here even when the link is gone", () =>
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2402,10 +2345,6 @@ it.effect("stopping the parent stops its task there", () =>
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2679,10 +2618,6 @@ it.effect("a follow-up sent after the parent's own run ended is still a task", (
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2851,10 +2786,6 @@ it.effect("a follow-up ends here when its own run ends there, with another queue
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2917,10 +2848,6 @@ it.effect("a follow-up keeps its own answer when an older box names another's re
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -2972,10 +2899,6 @@ it.effect("a parent stopped while the box is unreachable still stops its task th
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -3029,10 +2952,6 @@ it.effect("a task cancelled while the box is unreachable is stopped there after 
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),

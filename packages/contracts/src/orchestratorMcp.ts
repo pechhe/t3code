@@ -6,16 +6,9 @@ import {
 import { SecretStorage } from "./secretManagement.ts";
 import { AgentTaskHandoff } from "./agentPolicy.ts";
 import * as DelegationFields from "./orchestratorMcpDelegationFields.ts";
-import { ExperimentOutcomeInput } from "./experiments.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-
-export const AgentTaskOutcomeInput = Schema.Struct({
-  taskId: NodeId,
-  outcome: ExperimentOutcomeInput,
-});
-export type AgentTaskOutcomeInput = typeof AgentTaskOutcomeInput.Type;
 
 import { AuthMcpClientAccess } from "./auth.ts";
 import {

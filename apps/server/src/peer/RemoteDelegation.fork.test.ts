@@ -2,7 +2,6 @@ import * as CustodyPeer from "../workspace/custodyPeerProtocol.ts";
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
 import * as AdviceService from "../agents/AdviceService.ts";
 import * as RemoteDelegationLayer from "./RemoteDelegationLayer.ts";
-import * as ContextExperimentService from "../experiments/ExperimentService.ts";
 import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextWeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
 import * as ContextReleaseApprovals from "../releases/ReleaseApprovals.ts";
@@ -658,10 +657,6 @@ const boxToolkitLayer = (
         Layer.mock(ThreadImportService.ThreadImportService)({}),
         Layer.mock(ThreadHandoff.ThreadHandoff)({}),
         Layer.mock(HandoffImport.HandoffImport)({}),
-        Layer.mock(ContextExperimentService.ExperimentService)({
-          assignForTask: () => Effect.succeed([]),
-          assignments: () => Effect.succeed([]),
-        }),
         Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
         Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
         Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -846,10 +841,6 @@ const makeLaptop = (
       Layer.provide(layerDatabase),
       Layer.provide(
         Layer.mergeAll(
-          Layer.mock(ContextExperimentService.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
           Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
           Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
           Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
@@ -1030,10 +1021,6 @@ const laptopLayers = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       NodeHttpServer.layerTest.pipe(
         Layer.provideMerge(
           Layer.mergeAll(
-            Layer.mock(ContextExperimentService.ExperimentService)({
-              assignForTask: () => Effect.succeed([]),
-              assignments: () => Effect.succeed([]),
-            }),
             Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
             Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
             Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),

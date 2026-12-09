@@ -197,7 +197,6 @@ it.effect("a setup record without routing still decodes", () =>
       policy: null,
       modelSelection: { instanceId: "codex", model: "gpt-5" },
       effectiveOptions: null,
-      experimentAssignments: null,
     };
     expect((yield* decodeRecord(old)).routing).toBeUndefined();
   }),
@@ -232,7 +231,6 @@ it.effect("the setup report carries a run's routing decision", () =>
       policy: null,
       modelSelection: { instanceId: "codex", model: "gpt-5" },
       effectiveOptions: null,
-      experimentAssignments: null,
       routing,
     });
     const [entry] = yield* RunSetup.setupReport({

@@ -71,7 +71,7 @@ export class AgentRoleError extends Schema.TaggedError<AgentRoleError>()("AgentR
 }
 
 /**
- * A model a caller or experiment asks for within a role. Without an instance, any eligible
+ * A model a caller asks for within a role. Without an instance, any eligible
  * account offering the model may serve it; without options, the role's own effort applies.
  */
 export type RequestedModel = {
@@ -109,9 +109,8 @@ type ResolutionInput = {
   /** Ordinary discovery and new launches require an explicit task-fit choice for multi-model roles. */
   readonly requireExplicitSelection?: boolean;
   /**
-   * A running trial's assigned model and effort for this task. It replaces the role's list, so a
-   * trial can compare what Delegation does not choose today;
-   * every account, permission and capability check still applies to it.
+   * The model and effort a retired trial assigned this task, kept for its later rounds. It
+   * replaces the role's list; every account, permission and capability check still applies.
    */
   readonly treatment?: ModelSelection;
   /**

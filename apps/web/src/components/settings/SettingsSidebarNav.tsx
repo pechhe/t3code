@@ -116,7 +116,6 @@ const SETTINGS_SECTION_ICONS: Readonly<
   "/settings/snap-shot": SnapShotIcon,
   "/settings/providers": BotIcon,
   "/settings/accounts": UsersIcon,
-  "/settings/experiments": FlaskConicalIcon,
   "/settings/delegation": BotIcon,
   "/settings/decisions": ScaleIcon,
   "/settings/tools": PlugIcon,

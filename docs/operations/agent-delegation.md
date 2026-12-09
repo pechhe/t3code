@@ -19,8 +19,7 @@ The desktop app reads the variable from your login shell, so export it there
 
 Without the variable, managed delegation is not configured: `t3 agent` commands
 that need a policy fail with `policy`, and unmanaged delegation behaves as
-before. Running trials are unaffected either way, and installing the code starts
-no trial.
+before.
 
 Every Settings → Delegation save commits and pushes `roles/policy.json`, so never point a dev
 server at the real checkout. Clone it with a local bare remote (`git clone --bare`, then clone
@@ -204,10 +203,6 @@ its revision and the role names, or the reason the policy is refused.
   one written before the scout took over web research does, reads as `web-research`.
   `scout` and `lead` are the optional roles: a policy that leaves one out does not
   offer it, so older policies and recorded snapshots stay valid.
-- While a readable policy is configured, a delegation or reviewer trial is
-  refused at creation, and again when it is started, if one of its arms uses a
-  model no list allows. Without a readable policy the check is skipped; dispatch
-  still refuses the model.
 - While a policy is configured, `delegate_task` requires a managed role through
   `agent_roles` and `agentTask` using a model from the role's policy list. To
   avoid brittleness, `offPolicyReason` acts as a high-friction fallback: paired
@@ -318,10 +313,7 @@ its revision and the role names, or the reason the policy is refused.
   and the message opens with the new revision so the agent knows to re-read.
 - `reviewer` judges either `change` or `spec`, as `review.scope` declares;
   each task declares its coverage. Stored `ticket-reviewer` and `spec-reviewer`
-  tasks read as `reviewer` and keep their recorded scope. A new reviewer trial names the
-  scopes it compares. A trial created
-  before scopes existed admits only reviews that declare none, so the two kinds
-  of review are never pooled.
+  tasks read as `reviewer` and keep their recorded scope.
 - A follow-up cannot change a reviewer's scope, so it stays attributed to Forge as
   the scope it started with (a `change` reviewer is `ticket-reviewer`, and what it
   records for a Spec is `relayed`, never counting). Start a fresh `spec` reviewer

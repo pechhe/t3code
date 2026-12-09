@@ -9,10 +9,8 @@ import * as Hex from "effect/encoding/Hex";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
 import * as RoutingDecisions from "../agents/RoutingDecisions.ts";
 import { AgentRoleError } from "../agents/AgentRoleResolver.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import { derive as deriveIds } from "@t3tools/provider-core/server/IdAllocator";
 import {
-  type ExperimentWorkOwner,
   CommandId,
   type RunId,
   MessageId,
@@ -39,10 +37,8 @@ import {
   type RuntimeMode,
   type ServerProvider,
   ThreadId,
-  AGENT_ROLE_COARSE_KIND,
   type AgentTaskCallerRequest,
   type AgentTaskRequest,
-  isReviewerRole,
   isDelegatedAppThread,
   READ_ONLY_ROLES,
   isOrchestrationV2TaskClosed,
@@ -257,10 +253,6 @@ export interface ManagedDelegationDeps {
   ) => Effect.Effect<string | undefined>;
   readonly external: Effect.Effect<ExternalWork.ExternalAgentWorkService["Service"], Failure>;
   readonly externalFailure: (error: ExternalWork.ExternalAgentWorkError) => Failure;
-  readonly internalWorkOwner: (
-    scope: McpInvocationScope,
-    parent: Pick<OrchestrationV2ThreadProjection, "thread">,
-  ) => Effect.Effect<ExperimentWorkOwner, Failure>;
   readonly listProjects: Effect.Effect<
     Effect.Success<ReturnType<ProjectService.ProjectService["Service"]["listShells"]>>,
     Failure
@@ -365,7 +357,6 @@ export interface ManagedDelegationDeps {
     taskId: NodeId,
     timeoutMs: number,
   ) => Effect.Effect<Option.Option<OrchestratorMcpDelegateTaskResult>, Failure>;
-  readonly workError: () => Failure;
 }
 
 /**
@@ -388,7 +379,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
     parentWorkspaceCwd,
     external,
     externalFailure,
-    internalWorkOwner,
     listProjects,
     loadProjection,
     loadProviders,
@@ -406,10 +396,8 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
     requireProject,
     resolveTargetRechecking,
     waitForTask,
-    workError,
   } = deps;
   const forgeWorkItems = yield* ForgeWorkItems.ForgeWorkItems;
-  const experiments = yield* Experiments.ExperimentService;
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
@@ -1013,15 +1001,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                     : failure("orchestration_error", "Unable to move the agent's workspace."),
                 ),
               );
-          if (binding.workUnitId !== undefined)
-            yield* experiments
-              .workDispatchPolicy({
-                workUnitId: binding.workUnitId,
-                owner: yield* internalWorkOwner(scope, parent),
-                role: binding.role,
-                followup: true,
-              })
-              .pipe(Effect.mapError(workError));
           yield* resolveRuntimeMode(parent.thread.runtimeMode, child.thread.runtimeMode);
           yield* resolveInteractionMode(
             parent.thread.interactionMode,
@@ -1262,43 +1241,11 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                 instanceId: provider.instanceId,
               }),
             );
-      const priorAssignments =
-        input.agentTask === undefined
-          ? []
-          : yield* experiments
-              .assignments({ threadId: deriveIds.delegatedTaskThread({ commandId }) })
-              .pipe(
-                Effect.mapError(() =>
-                  failure("orchestration_error", "Unable to read managed work assignments."),
-                ),
-              );
-      let recordedBinding =
-        (Option.isSome(champions)
-          ? yield* champions.value
-              .recordedDelegationBinding(parent.thread.id, input.clientRequestId)
-              .pipe(Effect.mapError((error) => failure("capability_denied", error.message)))
-          : undefined) ??
-        priorAssignments.find((assignment) => assignment.agentTask !== undefined)?.agentTask;
-      const workOwner =
-        input.agentTask?.workUnitId === undefined
-          ? undefined
-          : yield* internalWorkOwner(scope, parent);
-      const workUnit =
-        input.agentTask?.workUnitId === undefined
-          ? undefined
-          : yield* experiments
-              .workDispatchPolicy({
-                workUnitId: input.agentTask.workUnitId,
-                owner: workOwner!,
-                role: input.agentTask.role,
-              })
-              .pipe(Effect.mapError(workError));
-      if (workUnit !== undefined && recordedBinding === undefined)
-        recordedBinding = (yield* experiments
-          .readWork({ workUnitId: workUnit.id })
-          .pipe(Effect.mapError(workError))).tasks.find(
-          (t) => t.taskId === deriveIds.delegatedTaskNode({ commandId }),
-        )?.binding;
+      const recordedBinding = Option.isSome(champions)
+        ? yield* champions.value
+            .recordedDelegationBinding(parent.thread.id, input.clientRequestId)
+            .pipe(Effect.mapError((error) => failure("capability_denied", error.message)))
+        : undefined;
       // A task saved before `demanding` was retired keeps the fingerprint it was bound with.
       const boundFingerprint =
         recordedBinding !== undefined && fingerprints.includes(recordedBinding.requestFingerprint)
@@ -1383,7 +1330,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                   projectId: taskProjectId,
                   request: agentTask,
                   requestFingerprint: boundFingerprint,
-                  ...(workUnit === undefined ? {} : { policyHash: workUnit.policyHash }),
                   ...(recordedBinding === undefined ? {} : { recordedBinding }),
                   providers: candidates,
                   ceiling: parent.thread.runtimeMode,
@@ -1416,16 +1362,23 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                   Effect.mapError((error) => failure("capability_denied", error.message)),
                 );
             });
+      // A binding a retired trial assigned keeps the model that trial chose.
+      const boundSelection =
+        prepared === undefined
+          ? undefined
+          : prepared.binding.assigned != null
+            ? prepared.binding.effective
+            : prepared.binding.requested;
       let target = yield* resolveTargetRechecking({
         parent,
         cwd: yield* parentWorkspaceCwd(parent),
         target:
-          prepared === undefined
+          boundSelection === undefined
             ? input.target
             : {
-                providerInstanceId: prepared.binding.requested.instanceId,
-                model: prepared.binding.requested.model,
-                options: prepared.binding.requested.options,
+                providerInstanceId: boundSelection.instanceId,
+                model: boundSelection.model,
+                options: boundSelection.options,
               },
         providers,
         skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
@@ -1433,95 +1386,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         roleSelection: prepared !== undefined,
         ...(prepared === undefined ? {} : { pinned: prepared.binding.requested.pinned === true }),
       });
-      const experimentUnitId =
-        prepared === undefined
-          ? deriveIds.delegatedTaskNode({ commandId })
-          : Experiments.experimentTaskUnitId({
-              binding: prepared.binding,
-              parentThreadId: parent.thread.id,
-              workItemNumber: parent.thread.workItem?.number ?? parent.thread.workspaceIssue,
-            });
-      const taskAssignments = yield* (
-        isRetryOfAcceptedDelegation
-          ? experiments.assignments({ unitId: experimentUnitId })
-          : experiments.assignForTask({
-              ...(prepared === undefined ? {} : { agentTask: prepared.binding }),
-              threadId: deriveIds.delegatedTaskThread({ commandId }),
-              projectId: taskProjectId,
-              modelSelection: target.modelSelection,
-              unitId: experimentUnitId,
-              unitCreatedAt: DateTime.formatIso(yield* DateTime.now),
-              taskLever: (
-                input.agentTask === undefined
-                  ? input.role === "review"
-                  : isReviewerRole(input.agentTask.role)
-              )
-                ? "reviewer"
-                : "delegation",
-              taskCategory:
-                input.role ??
-                (input.agentTask === undefined
-                  ? "general"
-                  : AGENT_ROLE_COARSE_KIND[input.agentTask.role]),
-              enrollment: "new",
-            })
-      ).pipe(
-        Effect.mapError(() =>
-          failure("orchestration_error", "Unable to assign the delegated experiment."),
-        ),
-      );
-      const assignments = [
-        ...taskAssignments,
-        ...(workUnit === undefined
-          ? []
-          : (yield* experiments.assignments({}).pipe(Effect.mapError(workError))).filter((a) =>
-              workUnit.assignmentIds.includes(a.id),
-            )),
-      ];
-      // A refused child fails its own task assignment; the work unit's policy assignment
-      // measures the whole unit, which an optional refused child does not fail.
-      const recordExperimentFailure = (
-        note = "The delegated request failed before a child run was accepted.",
-      ) =>
-        Effect.forEach(
-          taskAssignments,
-          (assignment) =>
-            experiments.recordOutcome({
-              id: `${assignment.id}:dispatch-failure:${commandId}`,
-              assignmentId: assignment.id,
-              runId: null,
-              kind: "failure",
-              source: "independent-evidence",
-              evidence: [`command:${commandId}`],
-              note,
-              actualModelSelection: null,
-              fallbackReason: null,
-            }),
-          { discard: true },
-        ).pipe(
-          Effect.mapError(() =>
-            failure("orchestration_error", "Unable to record the experiment dispatch failure."),
-          ),
-        );
-      const experimentSelection = assignments.find(
-        (assignment) => assignment.variant.modelSelection !== undefined,
-      )?.variant.modelSelection;
-      if (experimentSelection !== undefined) {
-        // Resolve again through the ordinary provider capability and permission checks.
-        target = yield* resolveTargetRechecking({
-          parent,
-          cwd: yield* parentWorkspaceCwd(parent),
-          providers,
-          target: {
-            providerInstanceId: experimentSelection.instanceId,
-            model: experimentSelection.model,
-            options: experimentSelection.options,
-          },
-          skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-          skipAgentModeRefusal: isRetryOfAcceptedDelegation,
-          roleSelection: prepared !== undefined,
-        }).pipe(Effect.tapError(() => recordExperimentFailure()));
-      }
       // Child modes are checked before the task is reserved, then policy after, so a refusal
       // for either reason is visible without reserving work that could never launch.
       const runtimeMode = yield* resolveRuntimeMode(
@@ -1529,20 +1393,19 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         input.runtimeMode,
         target,
         yield* childRuntimeDefault,
-      ).pipe(Effect.tapError((error) => recordExperimentFailure(error.message)));
+      );
       const interactionMode = yield* resolveInteractionMode(
         parent.thread.interactionMode,
         input.interactionMode,
-      ).pipe(Effect.tapError((error) => recordExperimentFailure(error.message)));
+      );
       let workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy | undefined;
       if (input.forgeItem !== undefined && !isRetryOfAcceptedDelegation) {
         // SlipJay's attach-issue always receives the canonical number, so a ref is resolved first.
         const forgeItem =
           typeof input.forgeItem === "string"
-            ? (yield* forgeWorkItems.resolve(input.forgeItem).pipe(
-                Effect.mapError((error) => failure("invalid_request", error.message)),
-                Effect.tapError((error) => recordExperimentFailure(error.message)),
-              )).number
+            ? (yield* forgeWorkItems
+                .resolve(input.forgeItem)
+                .pipe(Effect.mapError((error) => failure("invalid_request", error.message)))).number
             : input.forgeItem;
         workspaceStrategy = { type: "worktree", baseRef: "HEAD", forgeItem };
       }
@@ -1563,7 +1426,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                 `${error.detail} Use isolation "shared" to work in the parent's folder.`,
               ),
             ),
-            Effect.tapError((error) => recordExperimentFailure(error.message)),
           );
         // A plain project folder has no commit of its own: each repository starts from the
         // parent's branch where it has it, and `HEAD` leaves it on its default branch.
@@ -1573,9 +1435,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
           ...(repositories === undefined ? {} : { repositories }),
         };
       } else if (input.isolation === "worktree" && !isRetryOfAcceptedDelegation) {
-        const project = yield* requireProject(parent.thread.projectId).pipe(
-          Effect.tapError((error) => recordExperimentFailure(error.message)),
-        );
+        const project = yield* requireProject(parent.thread.projectId);
         // A SlipJay workspace starts from the integration branch, so the
         // parent's commit (which a jj workspace may not expose to git) is unused.
         let baseRef = "HEAD";
@@ -1589,7 +1449,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
               Effect.mapError(() =>
                 failure("invalid_request", "Unable to resolve the parent checkout commit."),
               ),
-              Effect.tapError((error) => recordExperimentFailure(error.message)),
             );
           // Launch preparation creates the worktree from the project root, so a
           // parent checkout in another repository (such as a Git folder inside
@@ -1604,7 +1463,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                     `Isolation "worktree" creates the child checkout in project "${project.title}" (${project.workspaceRoot}), which does not contain the parent checkout's commit. Use isolation "shared" to work in the parent's checkout.`,
                   ),
                 ),
-                Effect.tapError((error) => recordExperimentFailure(error.message)),
               );
           }
           // Other repositories in the project can only match a branch name, so name the
@@ -1622,20 +1480,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         }
         workspaceStrategy = { type: "worktree", baseRef, startFromOrigin: false };
       }
-      if (workUnit !== undefined && prepared !== undefined)
-        yield* experiments
-          .registerWorkTask({
-            workUnitId: workUnit.id,
-            owner: workOwner!,
-            binding: {
-              ...prepared.binding,
-              assigned: experimentSelection ?? null,
-              effective: target.modelSelection,
-            },
-            taskId: deriveIds.delegatedTaskNode({ commandId }),
-            threadId: deriveIds.delegatedTaskThread({ commandId }),
-          })
-          .pipe(Effect.mapError(workError));
       const parentNodeId = parentRun.rootNodeId;
       const launch = Effect.fn("ManagedDelegation.launch")(function* (
         restore: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>,
@@ -1648,7 +1492,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                 binding: prepared.binding,
                 runtimeMode,
                 selection: target.modelSelection,
-                ...(experimentSelection === undefined ? {} : { treatment: experimentSelection }),
                 projectId: taskProjectId,
                 providers: eligibleProviders,
                 ceiling: parent.thread.runtimeMode,
@@ -1656,21 +1499,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                 ...(yield* readWorkspaceAuthority),
                 ...(specLead ? { allocatesWorkspace: true } : {}),
               })
-              .pipe(
-                Effect.tapError((error) =>
-                  Effect.gen(function* () {
-                    if (workUnit !== undefined)
-                      yield* experiments
-                        .recordWorkTaskLaunch({
-                          taskId: deriveIds.delegatedTaskNode({ commandId }),
-                          state: "refused",
-                        })
-                        .pipe(Effect.mapError(workError));
-                    yield* recordExperimentFailure(error.message);
-                  }),
-                ),
-                Effect.mapError((error) => failure("capability_denied", error.message)),
-              ),
+              .pipe(Effect.mapError((error) => failure("capability_denied", error.message))),
           );
         }
         if (prepared !== undefined && Option.isSome(champions))
@@ -1728,7 +1557,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
               : {
                   agentTask: {
                     ...prepared.binding,
-                    assigned: experimentSelection ?? null,
+                    assigned: prepared.binding.assigned ?? null,
                     effective: target.modelSelection,
                   },
                 }),
@@ -1764,25 +1593,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                     .pipe(Effect.mapError((e) => failure("orchestration_error", e.message)))
                 : Effect.void,
             ),
-            Effect.tapError(() =>
-              Effect.gen(function* () {
-                if (workUnit !== undefined) {
-                  const receipt = yield* threadManagement.hasReceipt(commandId).pipe(
-                    Effect.map((accepted) =>
-                      accepted ? ("accepted" as const) : ("refused" as const),
-                    ),
-                    Effect.catchCause(() => Effect.succeed("launch-unknown" as const)),
-                  );
-                  yield* experiments
-                    .recordWorkTaskLaunch({
-                      taskId: deriveIds.delegatedTaskNode({ commandId }),
-                      state: receipt,
-                    })
-                    .pipe(Effect.mapError(workError));
-                }
-                yield* recordExperimentFailure();
-              }),
-            ),
             Effect.mapError((error) =>
               error._tag === "ThreadManagementProviderInstanceDisabledError"
                 ? threadManagementFailure(error)
@@ -1800,13 +1610,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
       const commit = Effect.uninterruptibleMask((restore) =>
         Effect.gen(function* () {
           const result = yield* launch(restore);
-          if (workUnit !== undefined)
-            yield* experiments
-              .recordWorkTaskLaunch({
-                taskId: deriveIds.delegatedTaskNode({ commandId }),
-                state: "accepted",
-              })
-              .pipe(Effect.mapError(workError));
           if (
             Option.isSome(modelShadow) &&
             managedService !== undefined &&
@@ -1843,7 +1646,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
                 },
               ),
               chosenModel: target.modelSelection.model,
-              reassigned: experimentSelection !== undefined,
               taskText: taskPrompt(input),
             });
           }

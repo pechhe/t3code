@@ -151,10 +151,6 @@ export const RPC_REQUIRED_SCOPES = {
   // Key sources and last four characters belong to whoever may change the keys.
   [WS_METHODS.serverGetDecisionStatus]: AuthSettingsWriteScope,
   [WS_METHODS.serverTestDecisions]: AuthSettingsWriteScope,
-  [WS_METHODS.experimentsList]: AuthOrchestrationReadScope,
-  [WS_METHODS.experimentsAssignments]: AuthOrchestrationReadScope,
-  [WS_METHODS.experimentsReport]: AuthOrchestrationReadScope,
-  [WS_METHODS.experimentsResults]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetUsageSummary]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,

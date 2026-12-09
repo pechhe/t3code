@@ -37,7 +37,6 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import * as EnvironmentAdvice from "../agents/AdviceService.ts";
-import * as ExperimentService from "../experiments/ExperimentService.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
@@ -2008,12 +2007,6 @@ it.effect.each([
         Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         Layer.provide(EnvironmentAdvice.layer),
-        Layer.provide(
-          Layer.mock(ExperimentService.ExperimentService)({
-            assignForTask: () => Effect.succeed([]),
-            assignments: () => Effect.succeed([]),
-          }),
-        ),
         Layer.provide(Layer.mock(ForgeWorkItems.ForgeWorkItems)({})),
         Layer.provide(Layer.mock(ReleaseApprovals.ReleaseApprovals)({})),
         Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),

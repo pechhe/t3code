@@ -26,8 +26,6 @@ import * as ForgeHandlers from "./toolkits/forge/handlers.ts";
 import * as ForgeReadService from "../weave/ForgeReadService.ts";
 import * as WebHandlers from "./toolkits/web/handlers.ts";
 import * as WebResearch from "./WebResearch.ts";
-import { ExperimentsToolkit } from "./toolkits/experiments/tools.ts";
-import * as ExperimentsHandlers from "./toolkits/experiments/handlers.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
 import * as Cache from "effect/Cache";
 import * as Cause from "effect/Cause";
@@ -1747,9 +1745,6 @@ const listsInScope = (name: string, scope: McpInvocationContext.McpInvocationSco
   switch (toolFamily(name)) {
     case "champions":
       return scope.champion === true;
-    case "experiments":
-    case "lead-experiments":
-    case "work":
     case "report":
       return false;
   }
@@ -2075,7 +2070,6 @@ export const layerSessionToolkits = (families: ReadonlySet<ToolFamily>) =>
         )
       : Layer.empty,
     sessionToolkitRegistration(ChampionsToolkit, ChampionsHandlers.handlers, families),
-    sessionToolkitRegistration(ExperimentsToolkit, ExperimentsHandlers.handlers, families),
   );
 
 const enabledWhenFallbackClient = {
@@ -2394,9 +2388,6 @@ export const layerTools = Layer.mergeAll(
   layerPreviewControlsRegistration,
   layerWorktreeToolkitRegistration,
   toolkitRegistration(ChampionsToolkit, ChampionsHandlers.layer),
-  toolkitRegistration(ExperimentsToolkit, ExperimentsHandlers.layer).pipe(
-    Layer.provide(layerOrchestratorMcpService),
-  ),
   toolkitRegistration(TerminalToolkit, TerminalHandlers.layer),
   layerPullRequestsToolkit,
   layerIssuesToolkit,

@@ -5,12 +5,9 @@ import {
   AuthSessionId,
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   type AgentExternalSession,
-  type AgentTaskOutcomeInput,
-  type ExperimentDefinition,
   type OrchestrationV2ThreadShellSnapshot,
   OrchestratorMcpDelegateTaskInput,
   type OrchestratorMcpResolvedDelegateTaskInput,
@@ -40,7 +37,6 @@ import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as Launch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import * as Experiments from "../experiments/ExperimentService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as External from "./ExternalAgentWorkService.ts";
 import * as Managed from "./ManagedAgentService.ts";
@@ -80,7 +76,6 @@ type FixtureEnvironment =
   | ServerSettings.ServerSettingsService
   | AuthSessions.AuthSessionRepository
   | External.ExternalAgentWorkService
-  | Experiments.ExperimentService
   | Managed.ManagedAgentService
   | SqlClient.SqlClient
   | Digest.Digest;
@@ -304,9 +299,7 @@ const makeTestLayer = (
     threads,
     launch,
   ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
-  const managedServices = Layer.mergeAll(Managed.layer, Experiments.layer).pipe(
-    Layer.provideMerge(dependencies),
-  );
+  const managedServices = Managed.layer.pipe(Layer.provideMerge(dependencies));
   return External.layer.pipe(Layer.provideMerge(managedServices));
 };
 
@@ -493,49 +486,6 @@ function buildFixture(input: {
       clientRequestId: "request-one",
       ...overrides,
     }) satisfies OrchestratorMcpResolvedDelegateTaskInput;
-  const startModelExperiment = (id: string) =>
-    Effect.gen(function* () {
-      const experiments = yield* Experiments.ExperimentService;
-      const definition: ExperimentDefinition = {
-        id,
-        title: "External task model selection",
-        question: "Does the alternate eligible model improve task completion?",
-        lever: "delegation",
-        primaryOutcome: "Verified completion",
-        variants: [
-          {
-            id: "codex",
-            label: "Codex",
-            modelSelection: {
-              instanceId: ProviderInstanceId.make("codex-test"),
-              model: "gpt-sol-test",
-              options: [],
-            },
-          },
-          {
-            id: "claude",
-            label: "Claude",
-            modelSelection: {
-              instanceId: ProviderInstanceId.make("claude-test"),
-              model: "claude-sonnet-test",
-              options: [],
-            },
-          },
-        ],
-        eligibility: {
-          projectIds: [projectId],
-          models: [],
-          taskCategories: ["implementation"],
-        },
-        maxAssignments: 100,
-        endsAt: "2999-01-01T00:00:00Z",
-        stopConditions: [],
-        codeRevision: null,
-        briefRevision: null,
-      };
-      yield* experiments.create(definition);
-      return yield* experiments.transition({ experimentId: id, status: "running" });
-    });
   return {
     fs,
     root,
@@ -559,7 +509,6 @@ function buildFixture(input: {
     status,
     cancel,
     submitInput,
-    startModelExperiment,
   };
 }
 
@@ -974,265 +923,48 @@ it.effect("restores persisted ownership and the invalidation watcher after servi
   ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-it.effect(
-  "limits recorded outcomes to owned task assignments and marks external reports as self-reported",
-  () =>
-    withFixture((f) =>
-      Effect.gen(function* () {
-        yield* f.startModelExperiment("external-outcome-models");
-        const owner = yield* f.issueSession("client-outcome-owner");
-        const foreign = yield* f.issueSession("client-outcome-foreign");
-        const session = yield* f.attach(owner);
-        const task = yield* f.submit(owner, f.submitInput(session));
-        const foreignSession = yield* f.attach(foreign);
-        const foreignTask = yield* f.submit(
-          foreign,
-          f.submitInput(foreignSession, {
-            clientRequestId: "foreign-client-request",
-            agentTask: request({ workspacePath: f.workspacePath, workId: "foreign-client-work" }),
-          }),
-        );
-        const assignmentId = task.assignmentIds?.[0];
-        const foreignAssignment = foreignTask.assignmentIds?.[0];
-        expect(assignmentId).toBeDefined();
-        expect(foreignAssignment).toBeDefined();
-        const outcomeInput = (assignment: string, runId: RunId | null): AgentTaskOutcomeInput => ({
-          taskId: task.taskId,
-          outcome: {
-            id: `outcome:${assignment}`,
-            assignmentId: assignment,
-            runId,
-            kind: "verified-completion",
-            source: "independent-evidence",
-            evidence: ["external-review:passed"],
-            note: "The external parent reports completion.",
-            actualModelSelection: null,
-            fallbackReason: null,
-          },
-        });
-        const service = yield* External.ExternalAgentWorkService;
-        expect(
-          (yield* service
-            .recordOutcome(f.scope(owner), outcomeInput(foreignAssignment!, null))
-            .pipe(Effect.flip)).reason,
-        ).toBe("authority");
-        expect(
-          (yield* service
-            .recordOutcome(
-              f.scope(owner),
-              outcomeInput(assignmentId!, RunId.make("run:foreign-attempt")),
-            )
-            .pipe(Effect.flip)).reason,
-        ).toBe("authority");
-        expect(
-          (yield* service
-            .recordOutcome(f.scope(foreign), outcomeInput(assignmentId!, null))
-            .pipe(Effect.flip)).reason,
-        ).toBe("session");
-        const recorded = yield* service.recordOutcome(
-          f.scope(owner),
-          outcomeInput(assignmentId!, null),
-        );
-        expect(recorded.source).toBe("self-report");
-        expect(recorded.assignmentId).toBe(assignmentId);
-      }),
-    ),
-);
+it.effect("allows a new attempt after cancellation while retaining its pinned policy", () =>
+  withFixture((f) =>
+    Effect.gen(function* () {
+      const owner = yield* f.issueSession("client-retry-after-cancel");
+      const session = yield* f.attach(owner);
+      const first = yield* f.submit(owner, f.submitInput(session));
+      const pinned = first.agentTask!;
+      expect(pinned.policyHash).toBeDefined();
+      expect(pinned.briefHash).toBeDefined();
+      expect((yield* f.cancel(owner, first.taskId)).status).toBe("cancelled");
 
-it.effect(
-  "allows a new attempt after cancellation while retaining its pinned policy and assignment",
-  () =>
-    withFixture((f) =>
-      Effect.gen(function* () {
-        yield* f.startModelExperiment("external-retry-models");
-        const owner = yield* f.issueSession("client-retry-after-cancel");
-        const session = yield* f.attach(owner);
-        const first = yield* f.submit(owner, f.submitInput(session));
-        expect(first.assignmentIds).toHaveLength(1);
-        const pinned = first.agentTask!;
-        expect(pinned.policyHash).toBeDefined();
-        expect(pinned.briefHash).toBeDefined();
-        expect((yield* f.cancel(owner, first.taskId)).status).toBe("cancelled");
-
-        yield* f.fs.writeFileString(
-          `${f.policyRoot}/roles/implementation-worker.md`,
-          "Changed brief after the first attempt was assigned.\n",
-        );
-        const retryInput = f.submitInput(session, {
-          clientRequestId: "request-attempt-after-cancel",
-          agentTask: request({ workspacePath: f.workspacePath, attemptId: "attempt-after-cancel" }),
-        });
-        const retry = yield* f.submit(owner, retryInput);
-        expect(retry.taskId).not.toBe(first.taskId);
-        expect(retry.agentTask!.policyHash).toBe(pinned.policyHash);
-        expect(retry.agentTask!.briefHash).toBe(pinned.briefHash);
-        expect(retry.agentTask!.executionRequirement).toBe(pinned.executionRequirement);
-        expect(retry.agentTask!.executionBoundary).toBe(pinned.executionBoundary);
-        yield* f.cancel(owner, retry.taskId);
-        const changed = yield* f
-          .submit(
-            owner,
-            f.submitInput(session, {
-              clientRequestId: "attempt-changed-requirement",
-              agentTask: request({
-                workspacePath: f.workspacePath,
-                attemptId: "attempt-changed-requirement",
-                executionRequirement: "sandbox-required",
-              }),
+      yield* f.fs.writeFileString(
+        `${f.policyRoot}/roles/implementation-worker.md`,
+        "Changed brief after the first attempt was assigned.\n",
+      );
+      const retryInput = f.submitInput(session, {
+        clientRequestId: "request-attempt-after-cancel",
+        agentTask: request({ workspacePath: f.workspacePath, attemptId: "attempt-after-cancel" }),
+      });
+      const retry = yield* f.submit(owner, retryInput);
+      expect(retry.taskId).not.toBe(first.taskId);
+      expect(retry.agentTask!.policyHash).toBe(pinned.policyHash);
+      expect(retry.agentTask!.briefHash).toBe(pinned.briefHash);
+      expect(retry.agentTask!.executionRequirement).toBe(pinned.executionRequirement);
+      expect(retry.agentTask!.executionBoundary).toBe(pinned.executionBoundary);
+      yield* f.cancel(owner, retry.taskId);
+      const changed = yield* f
+        .submit(
+          owner,
+          f.submitInput(session, {
+            clientRequestId: "attempt-changed-requirement",
+            agentTask: request({
+              workspacePath: f.workspacePath,
+              attemptId: "attempt-changed-requirement",
+              executionRequirement: "sandbox-required",
             }),
-          )
-          .pipe(Effect.flip);
-        expect(changed.reason).toBe("conflict");
-        expect(retry.assignmentIds).toEqual(first.assignmentIds);
-      }),
-    ),
-);
-
-it.effect(
-  "pins enrolled external work before launch without a delegated model treatment or fake parent",
-  () =>
-    withFixture((f) =>
-      Effect.gen(function* () {
-        const client = yield* f.issueSession("mcp-client:work-policy");
-        const session = yield* f.attach(client);
-        const managed = yield* Managed.ManagedAgentService;
-        const pinned = yield* managed.snapshot();
-        const experiments = yield* Experiments.ExperimentService;
-        const selection = {
-          instanceId: ProviderInstanceId.make("codex-test"),
-          model: "gpt-sol-test",
-        };
-        const owner = {
-          environmentId,
-          projectId,
-          workspacePath: session.workspacePath,
-          parentThreadId: null,
-          externalSessionKey: session.key,
-          clientSessionId: client,
-        };
-        const unit = yield* experiments.enrollWork({
-          request: {
-            workId: "external-ticket",
-            description: "A coherent implementation",
-            taskCategory: "implementation",
-          },
-          owner,
-          orchestratorSelection: selection,
-          modelSource: "self-report",
-          policyHash: pinned.hash,
-          policyRevision: pinned.sourceRevision,
-          alreadyStarted: false,
-        });
-        expect(unit.assignedPolicies).toHaveLength(0);
-        expect(unit.owner.parentThreadId).toBeNull();
-        const task = { ...request({ workspacePath: session.workspacePath }), workUnitId: unit.id };
-        const before = yield* f
-          .submit(client, f.submitInput(session, { agentTask: task }))
-          .pipe(Effect.flip);
-        expect(before.reason).toBe("policy");
-        yield* experiments.allocateWork(
-          {
-            id: "external-allocation",
-            workUnitId: unit.id,
-            allocation: "delegated",
-            reason: "An independent bounded responsibility",
-            deviationReason: "An explicit specialist handoff",
-          },
-          { environmentId, clientSessionId: client },
-        );
-        yield* f.fs.writeFileString(
-          `${f.policyRoot}/roles/policy.json`,
-          JSON.stringify({ ...policy.manifest, revision: "new-current-policy" }),
-        );
-        const input = f.submitInput(session, { agentTask: task });
-        const launched = yield* f.submit(client, input);
-        expect(launched.agentTask?.policyHash).toBe(pinned.hash);
-        expect(launched.assignmentIds).toEqual(unit.assignmentIds);
-        expect((yield* f.submit(client, input)).taskId).toBe(launched.taskId);
-        expect((yield* Ref.get(f.state)).calls).toHaveLength(1);
-        const report = yield* experiments.readWork(
-          { workUnitId: unit.id },
-          { environmentId, clientSessionId: client },
-        );
-        expect(report.tasks[0]?.binding.workUnitId).toBe(unit.id);
-        expect(report.childCoverage).toBe("unavailable");
-        expect(report.parentCoverage).toBe("unavailable");
-        expect(report.usage.inputTokens).toBeNull();
-        const foreignClient = yield* f.issueSession("mcp-client:work-policy-foreign");
-        const foreignSession = yield* f.attach(foreignClient);
-        const foreign = yield* f
-          .submit(foreignClient, f.submitInput(foreignSession, { agentTask: task }))
-          .pipe(Effect.flip);
-        expect(foreign.reason).toBe("authority");
-      }),
-    ),
-);
-
-it.effect(
-  "records a refused external child on its own task, never as a failure of the whole work unit",
-  () =>
-    withFixture((f) =>
-      Effect.gen(function* () {
-        const client = yield* f.issueSession("mcp-client:work-refusal");
-        const session = yield* f.attach(client);
-        const managed = yield* Managed.ManagedAgentService;
-        const pinned = yield* managed.snapshot();
-        const experiments = yield* Experiments.ExperimentService;
-        const selection = {
-          instanceId: ProviderInstanceId.make("codex-test"),
-          model: "gpt-sol-test",
-        };
-        const owner = {
-          environmentId,
-          projectId,
-          workspacePath: session.workspacePath,
-          parentThreadId: null,
-          externalSessionKey: session.key,
-          clientSessionId: client,
-        };
-        const unit = yield* experiments.enrollWork({
-          request: {
-            workId: "external-refused-ticket",
-            description: "A coherent implementation",
-            taskCategory: "implementation",
-          },
-          owner,
-          orchestratorSelection: selection,
-          modelSource: "self-report",
-          policyHash: pinned.hash,
-          policyRevision: pinned.sourceRevision,
-          alreadyStarted: false,
-        });
-        expect(unit.assignedPolicies).toHaveLength(0);
-        expect(unit.owner.parentThreadId).toBeNull();
-        const task = { ...request({ workspacePath: session.workspacePath }), workUnitId: unit.id };
-        const before = yield* f
-          .submit(client, f.submitInput(session, { agentTask: task }))
-          .pipe(Effect.flip);
-        expect(before.reason).toBe("policy");
-        yield* experiments.allocateWork(
-          {
-            id: "external-refused-allocation",
-            workUnitId: unit.id,
-            allocation: "delegated",
-            reason: "An independent bounded responsibility",
-            deviationReason: "An explicit specialist handoff",
-          },
-          { environmentId, clientSessionId: client },
-        );
-        // The policy becomes unreadable between acceptance of the unit and dispatch.
-        yield* f.fs.writeFileString(`${f.policyRoot}/roles/policy.json`, "not json");
-        const refused = yield* f.submit(client, f.submitInput(session, { agentTask: task }));
-        expect(refused.launchState).toBe("refused");
-        expect((yield* Ref.get(f.state)).calls).toHaveLength(0);
-        const report = yield* experiments.readWork(
-          { workUnitId: unit.id },
-          { environmentId, clientSessionId: client },
-        );
-        expect(report.tasks.map((task) => task.launchState)).toEqual(["refused"]);
-        expect(report.outcomes.filter((outcome) => outcome.kind === "failure")).toHaveLength(0);
-      }),
-    ),
+          }),
+        )
+        .pipe(Effect.flip);
+      expect(changed.reason).toBe("conflict");
+    }),
+  ),
 );
 
 it.effect("runs an isolated helper under the same lead session and hands back its source", () =>

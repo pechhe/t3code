@@ -42,7 +42,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
-import * as InstructionOverlay from "../experiments/InstructionOverlay.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -731,7 +730,6 @@ export const layer: Layer.Layer<
   | ProviderEventIngestor.ProviderEventIngestorV2
   | ServerSettings.ServerSettingsService
   | McpAppModelContext.McpAppModelContext
-  | InstructionOverlay.InstructionOverlay
   | PreviewAgentActivity.PreviewAgentActivity
   | TurnItemPositionStore.TurnItemPositionStoreV2
   | ThreadCommandExecutor.ThreadCommandExecutor
@@ -747,7 +745,6 @@ export const layer: Layer.Layer<
     const providerEventIngestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
     const serverSettings = yield* ServerSettings.ServerSettingsService;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
-    const instructionOverlay = yield* InstructionOverlay.InstructionOverlay;
     const previewAgentActivity = yield* PreviewAgentActivity.PreviewAgentActivity;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
     const finalizationObserver = yield* RunFinalizationService.RunFinalizationObserver;
@@ -2531,13 +2528,6 @@ export const layer: Layer.Layer<
           mcpAppModelContext,
           input.run.threadId,
         );
-        const overlay = yield* instructionOverlay.forRun({
-          runId: input.run.id,
-          runOrdinal: input.run.ordinal,
-          thread: input.appThread,
-          modelSelection: input.modelSelection,
-          driver: input.providerThread.driver,
-        });
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,
@@ -2560,9 +2550,6 @@ export const layer: Layer.Layer<
           ...(input.compaction === undefined ? {} : { compaction: input.compaction }),
           runtimePolicy: input.runtimePolicy,
           ...(appContext.length === 0 ? {} : { appContext }),
-          ...(overlay === null
-            ? {}
-            : { instructionOverlay: { text: overlay.text, sha256: overlay.sha256 } }),
         };
         // Check after the context read: ingestion can settle the run while
         // it awaits. A failed ownership read fails the start below.
