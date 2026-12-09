@@ -396,7 +396,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       const releaseDownload = yield* Deferred.make<void>();
       const sawDownloading = yield* Deferred.make<void>();
       const accepted = yield* Deferred.make<void>();
-      const { selfUpdate, order } = yield* makeHarness({
+      const { selfUpdate, order, baseDir } = yield* makeHarness({
         beforeDownload: Deferred.await(releaseDownload),
         requestUpdate: () =>
           Effect.sync(() => {
@@ -418,6 +418,16 @@ it.layer(NodeServices.layer)("server self update", (it) => {
 
       yield* Deferred.await(sawDownloading);
       yield* Fiber.interrupt(consumed);
+
+      // The detached update publishes its marker after the launcher accepts; leaving before it
+      // does races the harness's temp directory cleanup.
+      const fs = yield* FileSystem.FileSystem;
+      const markerWritten = yield* fs.watch(baseDir, { recursive: true }).pipe(
+        Stream.filter((event) => event.path.endsWith("desktop-update-in-progress")),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+      yield* Effect.yieldNow;
       expect((yield* selfUpdate.update({ targetVersion: "1.2.0" }).pipe(Effect.flip)).reason).toBe(
         "A server update is already in progress.",
       );
@@ -428,6 +438,7 @@ it.layer(NodeServices.layer)("server self update", (it) => {
       expect((yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip)).reason).toBe(
         "A server update is already in progress.",
       );
+      yield* Fiber.join(markerWritten);
     }),
   );
 });
