@@ -26,6 +26,8 @@ import * as Schema from "effect/Schema";
 
 import { routingSnapshot, type RoutedCandidate } from "./RoutingDecisions.ts";
 import {
+  isReasoningDescriptor,
+  isReasoningOptionId,
   pooledKeyIn,
   pooledModelOfBinding,
   pooledModels,
@@ -578,23 +580,31 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
         continue;
       }
       const descriptors = model.capabilities?.optionDescriptors ?? [];
-      const supportedOptions = statedOptions.filter((option) => {
-        const descriptor = descriptors.find((candidate) => candidate.id === option.id);
-        if (descriptor === undefined) {
-          // Drop options merely echoed from the caller's own thread if this model lacks them.
-          return false;
+      const normalizedOptions = new Map<
+        (typeof statedOptions)[number],
+        { readonly id: string; readonly value: string | boolean }
+      >();
+      for (const option of statedOptions) {
+        const descriptor =
+          descriptors.find((candidate) => candidate.id === option.id) ??
+          (isReasoningOptionId(option.id)
+            ? descriptors.find((candidate) => isReasoningDescriptor(candidate))
+            : undefined);
+        if (descriptor === undefined) continue;
+        if (
+          descriptor.type === "select" &&
+          typeof option.value === "string" &&
+          descriptor.options.some((choice) => choice.id === option.value)
+        ) {
+          normalizedOptions.set(option, { id: descriptor.id, value: option.value });
+        } else if (descriptor.type === "boolean" && typeof option.value === "boolean") {
+          normalizedOptions.set(option, { id: descriptor.id, value: option.value });
         }
-        if (descriptor.type === "select") {
-          return descriptor.options.some((choice) => choice.id === option.value);
-        }
-        if (descriptor.type === "boolean") {
-          return typeof option.value === "boolean";
-        }
-        return true;
-      });
+      }
+      const supportedOptions = [...normalizedOptions.values()];
       const rejectedOption = statedOptions.find(
         (option) =>
-          !supportedOptions.includes(option) &&
+          !normalizedOptions.has(option) &&
           !(
             input.caller?.instanceId === provider.instanceId &&
             input.caller.model === model.slug &&
@@ -723,7 +733,10 @@ const inspect = Effect.fn("AgentRoleResolver.inspect")(function* (input: Resolut
       (selection.options ?? []).filter(
         (option) =>
           !value.options?.some(
-            (expected) => expected.id === option.id && expected.value === option.value,
+            (expected) =>
+              expected.value === option.value &&
+              (expected.id === option.id ||
+                (isReasoningOptionId(option.id) && isReasoningOptionId(expected.id))),
           ) &&
           !(
             input.caller?.instanceId === value.instanceId &&

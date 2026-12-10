@@ -1156,7 +1156,9 @@ export const AgentRolesInput = Schema.Struct({
   browser: Schema.optional(AgentTaskBrowser),
   executionRequirement: Schema.optional(AgentExecutionRequirement),
   runtimeMode: Schema.optional(RuntimeMode),
-  taskClass: AgentTaskClass,
+  taskClass: Schema.optional(AgentTaskClass).annotate({
+    description: "Task class ('non-ui' default, 'ui', or 'mixed').",
+  }),
   readOnly: Schema.optional(Schema.Boolean),
   sourceRevision: Schema.optional(TrimmedNonEmptyString),
   /** Check a model within each role, as a delegation's target would choose it. */

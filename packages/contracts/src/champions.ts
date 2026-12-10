@@ -479,7 +479,7 @@ export const ChampionFindingActionInput = Schema.Struct({
   /** `verify` closes a finding confirmed fixed; `resolve_decision` answers a decision requested before cases. */
   action: Schema.Literals(["dismiss", "reopen", "verify", "resolve_decision"]),
   decisionId: Schema.optional(ChampionLabel),
-  reason: ChampionLabel,
+  reason: ChampionText,
 });
 export const ChampionAgentFindingActionInput = Schema.Struct({
   ...ChampionFindingActionInput.fields,

@@ -1204,6 +1204,8 @@ const REASONING_OPTION_IDS = new Set([
   "thinking_level",
 ]);
 
+export const isReasoningOptionId = (id: string): boolean => REASONING_OPTION_IDS.has(id);
+
 export const isReasoningDescriptor = (descriptor: ProviderOptionDescriptor): boolean =>
   (descriptor.type === "select" && descriptor.role === "reasoning") ||
   REASONING_OPTION_IDS.has(descriptor.id);

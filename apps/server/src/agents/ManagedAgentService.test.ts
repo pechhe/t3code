@@ -1274,6 +1274,14 @@ it.layer(testLayer)("ManagedAgentService", (it) => {
           "Managed agent dispatch refused (source: sourceRevision is abbreviated; state the full commit id).",
         );
         expect(unrelated.message).not.toContain(short);
+        // resolveSourceRevision expands unambiguous >=7-char prefixes against the working copy.
+        workingCopy.output = full;
+        expect(yield* f.service.resolveSourceRevision(f.workspacePath, short)).toBe(full);
+        workingCopy.output = `${"cd".repeat(20)} ${full}`;
+        expect(yield* f.service.resolveSourceRevision(f.workspacePath, short)).toBe(full);
+        expect(yield* f.service.resolveSourceRevision(f.workspacePath, full.slice(0, 5))).toBe(
+          full.slice(0, 5),
+        );
       } finally {
         workingCopy.output = sourceRevision;
         delete diffs[`jj:${short}..@`];

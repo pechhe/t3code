@@ -733,17 +733,20 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         );
       }
       if (input.followup !== undefined) {
-        const followup = input.followup;
-        if (followup.sourceRevision !== undefined && isAbbreviatedRevision(followup.sourceRevision))
-          return yield* failure(
-            "invalid_request",
-            "sourceRevision must be the full commit id, not an abbreviation: `jj log -r @ --no-graph -T commit_id` or `git rev-parse HEAD`.",
-          );
+        let followup = input.followup;
         const current = yield* readTask(scope, followup.taskId);
         const remoteTask = parent.subagents.find(
           (task) => task.id === followup.taskId && task.remoteChild !== undefined,
         );
         if (remoteTask !== undefined) {
+          if (
+            followup.sourceRevision !== undefined &&
+            isAbbreviatedRevision(followup.sourceRevision)
+          )
+            return yield* failure(
+              "invalid_request",
+              "sourceRevision must be the full commit id, not an abbreviation: `jj log -r @ --no-graph -T commit_id` or `git rev-parse HEAD`.",
+            );
           const { taskId } = yield* remoteDelegation.followup(scope, remoteTask, {
             text: followupPrompt(followup, input.task),
             clientRequestId: key,
@@ -769,6 +772,31 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
             "invalid_request",
             "Only a managed task can continue its conversation.",
           );
+        if (
+          followup.sourceRevision !== undefined &&
+          isAbbreviatedRevision(followup.sourceRevision)
+        ) {
+          let expanded = followup.sourceRevision;
+          const managedForRev = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
+          if (Option.isSome(managedForRev)) {
+            const candidateDirs = [
+              binding.workspacePath,
+              callerCheckoutIn(parent.thread, binding.projectId ?? parent.thread.projectId),
+            ].filter((dir): dir is string => typeof dir === "string" && dir.length > 0);
+            for (const dir of new Set(candidateDirs)) {
+              expanded = yield* managedForRev.value.resolveSourceRevision(dir, expanded);
+              if (!isAbbreviatedRevision(expanded)) break;
+            }
+          }
+          if (isAbbreviatedRevision(expanded))
+            return yield* failure(
+              "invalid_request",
+              "sourceRevision must be the full commit id, not an abbreviation: `jj log -r @ --no-graph -T commit_id` or `git rev-parse HEAD`.",
+            );
+          if (expanded !== followup.sourceRevision) {
+            followup = { ...followup, sourceRevision: expanded };
+          }
+        }
         const followupTarget = followupBinding(
           binding,
           followup,
@@ -1231,11 +1259,25 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         return { owner: threadOwner(parent.thread), projectRoot, occupants: yield* occupants() };
       });
       const workspaceAuthority = yield* readWorkspaceAuthority;
+      const resolvedSourceRevision =
+        managedService !== undefined &&
+        input.agentTask?.sourceRevision !== undefined &&
+        isAbbreviatedRevision(input.agentTask.sourceRevision)
+          ? yield* (() => {
+              const revDir = input.agentTask.workspacePath ?? leadCheckout;
+              return typeof revDir === "string" && revDir.length > 0
+                ? managedService.resolveSourceRevision(revDir, input.agentTask.sourceRevision)
+                : Effect.succeed(input.agentTask.sourceRevision);
+            })()
+          : input.agentTask?.sourceRevision;
       const agentTask =
         input.agentTask === undefined
           ? undefined
           : {
               ...input.agentTask,
+              ...(resolvedSourceRevision === undefined
+                ? {}
+                : { sourceRevision: resolvedSourceRevision }),
               ...(taskProjectId === parent.thread.projectId ? {} : { projectId: taskProjectId }),
               ...(input.offPolicyReason === undefined
                 ? {}
@@ -1740,7 +1782,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
           threadId: parent.thread.id,
           context: {
             projectId,
-            taskClass: input.taskClass,
+            taskClass: input.taskClass ?? "non-ui",
             ceiling: limits.runtimeMode,
             ...(input.runtimeMode === undefined ? {} : { runtimeMode: input.runtimeMode }),
             ...(input.readOnly === undefined ? {} : { readOnly: input.readOnly }),

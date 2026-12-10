@@ -208,7 +208,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   isolation: Schema.optional(
     Schema.Literals(["shared", "worktree"]).annotate({
       description:
-        "'shared' (default): parent checkout. 'worktree': new prepared checkout from the parent commit, or a SlipJay workspace from the integration branch, for a separate checkout or PR per child. Uncommitted edits stay out.",
+        "'shared' (default) or 'worktree' (unmanaged tasks only; managed agentTask uses agentTask.workspaceAssignment).",
     }),
   ),
   mode: Schema.optional(

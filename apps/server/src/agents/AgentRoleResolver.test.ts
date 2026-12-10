@@ -693,6 +693,32 @@ it.layer(Resolver.layer)("AgentRoleResolver", (it) => {
         pinned: true,
         options: [{ id: "reasoning", value: "medium" }],
       });
+      // Reasoning effort aliases ("effort", "thinking") match the role's configured effort value.
+      expect(
+        yield* resolve({
+          ...base,
+          selection: {
+            instanceId: codex.instanceId,
+            model: codexModel,
+            options: [{ id: "effort", value: "medium" }],
+          },
+        }),
+      ).toEqual({
+        instanceId: codex.instanceId,
+        model: codexModel,
+        pinned: true,
+        options: [{ id: "reasoning", value: "medium" }],
+      });
+      expect(
+        (yield* refusal({
+          ...base,
+          selection: {
+            instanceId: codex.instanceId,
+            model: codexModel,
+            options: [{ id: "effort", value: "high" }],
+          },
+        })).reason,
+      ).toBe("unsupported-options");
     }),
   );
 

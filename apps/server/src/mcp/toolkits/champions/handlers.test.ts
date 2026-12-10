@@ -1022,3 +1022,19 @@ it.effect("starts a measurement only as the calling thread, never for a linked e
     }).pipe(Effect.provide(h.layer));
   }),
 );
+
+it.effect("finding_action accepts verification reasons longer than 500 characters", () =>
+  Effect.gen(function* () {
+    const h = yield* harness;
+    const longReason = "Verified fix across all affected paths: " + "a".repeat(760);
+    yield* Effect.gen(function* () {
+      const result = yield* call("t3_champions_finding_action", threadScope(leadThread), {
+        id: "champion:gate",
+        findingId: "finding:1",
+        action: "verify",
+        reason: longReason,
+      });
+      expect(result.isError).toBe(false);
+    }).pipe(Effect.provide(h.layer));
+  }),
+);

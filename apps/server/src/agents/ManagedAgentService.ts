@@ -354,6 +354,10 @@ export class ManagedAgentService extends Context.Service<
      * The commit a pinned task's workspace now shows, when it no longer shows the pin:
      * none while the pin still holds or the checkout has no clean commit to pin.
      */
+    readonly resolveSourceRevision: (
+      workspacePath: string,
+      revision: string,
+    ) => Effect.Effect<string>;
     readonly movedRevision: (
       binding: AgentTaskBinding & { readonly sourceRevision: string },
     ) => Effect.Effect<string | undefined, ManagedAgentError>;
@@ -839,6 +843,7 @@ const make = Effect.gen(function* () {
       },
       {
         ...input.request,
+        taskClass: input.request.taskClass ?? "non-ui",
         role,
         workId: "capability-discovery",
         attemptId: "capability-discovery",
@@ -1095,6 +1100,50 @@ const make = Effect.gen(function* () {
         };
       },
       Effect.mapError((cause) => new ManagedAgentError({ reason: "source", cause })),
+    ),
+    resolveSourceRevision: Effect.fn("ManagedAgentService.resolveSourceRevision")(
+      function* (workspacePath, revision) {
+        if (!isAbbreviatedRevision(revision) || revision.length < 7) return revision;
+        const actual = yield* fs.realPath(workspacePath).pipe(Effect.option);
+        if (Option.isNone(actual)) return revision;
+        const state = yield* pinnableRevisions(actual.value).pipe(Effect.option);
+        if (Option.isNone(state)) return revision;
+        const prefix = revision.toLowerCase();
+        const localMatches = [
+          ...new Set(
+            [state.value.current, state.value.emptyParent].filter(
+              (candidate): candidate is string =>
+                candidate !== undefined &&
+                !isAbbreviatedRevision(candidate) &&
+                candidate.toLowerCase().startsWith(prefix),
+            ),
+          ),
+        ];
+        if (localMatches.length === 1) return localMatches[0]!;
+        const lookup = yield* processes
+          .run({
+            command: state.value.vcs,
+            args:
+              state.value.vcs === "jj"
+                ? ["log", "-r", revision, "--no-graph", "-T", 'commit_id ++ "\\n"']
+                : ["rev-parse", "--verify", "--quiet", `${revision}^{commit}`],
+            cwd: actual.value,
+            timeout: "5 seconds",
+            maxOutputBytes: 4096,
+          })
+          .pipe(Effect.option);
+        if (Option.isNone(lookup) || lookup.value.code !== 0) return revision;
+        const resolved = lookup.value.stdout
+          .trim()
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0);
+        return resolved.length === 1 &&
+          /^[0-9a-f]+$/i.test(resolved[0]!) &&
+          !isAbbreviatedRevision(resolved[0]!)
+          ? resolved[0]!
+          : revision;
+      },
     ),
     movedRevision: Effect.fn("ManagedAgentService.movedRevision")(function* (binding) {
       const state = yield* pinnableRevisions(binding.workspacePath);

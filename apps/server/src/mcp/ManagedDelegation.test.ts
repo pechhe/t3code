@@ -633,11 +633,15 @@ it.layer(services)("managed delegation", (it) => {
             T3CODE_AGENT_POLICY_ROOT: policyRoot,
           }),
         );
-      const roles = (model?: string, providerInstanceId?: ProviderInstanceId) =>
+      const roles = (
+        model?: string,
+        providerInstanceId?: ProviderInstanceId,
+        omitTaskClass = false,
+      ) =>
         Effect.gen(function* () {
           const mcp = yield* Mcp.OrchestratorMcpService;
           return yield* mcp.agentRoles(scope, {
-            taskClass: "non-ui",
+            ...(omitTaskClass ? {} : { taskClass: "non-ui" as const }),
             readOnly: true,
             sourceRevision: "source-pin",
             authorModel: codexModel,
@@ -2772,6 +2776,9 @@ it.layer(services)("managed delegation", (it) => {
         expect(yield* Effect.flip(start({ measurementId: "ui-after" }))).toMatchObject({
           reason: "unauthorized",
         });
+        // agent_roles defaults taskClass to "non-ui" when omitted.
+        const discoveredWithoutTaskClass = yield* h.roles(undefined, undefined, true);
+        expect(discoveredWithoutTaskClass.roles.length).toBeGreaterThan(0);
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
