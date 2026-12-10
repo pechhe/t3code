@@ -11,7 +11,6 @@ import type {
   ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
 import {
-  type AgentTaskBinding,
   type ChatAttachment,
   CommandId,
   isDelegatedAppThread,
@@ -71,10 +70,7 @@ import * as Stream from "effect/Stream";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { refuseChampionWorkspaceLoss } from "../champions/championThreadGuard.ts";
-import {
-  ensureExternalWorkOwner,
-  resumePausedDelegatedTasks,
-} from "./ThreadManagementDelegation.ts";
+import { resumePausedDelegatedTasks } from "./ThreadManagementDelegation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { projectedRowEncodedBytes } from "./threadHistoryPaging.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
@@ -181,8 +177,6 @@ export interface ThreadManagementSendInput {
   readonly messageId: MessageId;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly followupSourceRevision?: string;
-  /** Authenticated by ExternalAgentWorkService; never accepted by raw message transports. */
-  readonly externalWorkOwner?: NonNullable<AgentTaskBinding["externalOwner"]>;
   readonly senderThreadId?: ThreadId;
   readonly linkedSender?: OrchestrationV2LinkedSender;
   readonly text: string;
@@ -920,29 +914,16 @@ const make = Effect.gen(function* () {
     getThreadShell: orchestrator.getThreadShell,
   });
 
-  const dispatchOwned = Effect.fn("orchestrationV2.threadManagement.dispatchOwned")(function* (
+  const dispatch = Effect.fn("orchestrationV2.threadManagement.dispatch")(function* (
     input: OrchestrationV2ServerCommand,
-    externalWorkOwner?: NonNullable<AgentTaskBinding["externalOwner"]>,
     options?: DispatchOptions,
   ) {
     const command = yield* accountRouting.routeCommand(input, { placed: options?.placedByRole });
     yield* refuseChampionWorkspaceLoss(orchestrator, command);
-    yield* ensureExternalWorkOwner({
-      command,
-      externalWorkOwner,
-      getOwner: (threadId) =>
-        orchestrator
-          .getThreadShell(threadId)
-          .pipe(Effect.map((shell) => shell?.agentTask?.externalOwner)),
-      reject: (fields) => Effect.fail(new Orchestrator.OrchestratorCommandRejectedError(fields)),
-    });
     yield* ensureCommandTranscripts(command);
     yield* assertDispatchTargetEnabled(command);
     return yield* orchestrator.dispatch(command);
   });
-
-  const dispatch: ThreadManagementServiceShape["dispatch"] = (input, options) =>
-    dispatchOwned(input, undefined, options);
 
   const getProjectThreadRecords: ThreadManagementServiceShape["getProjectThreadRecords"] = (
     input,
@@ -1067,31 +1048,28 @@ const make = Effect.gen(function* () {
         );
     }
 
-    const dispatched = yield* dispatchOwned(
-      {
-        type: "message.dispatch",
-        commandId: input.commandId,
-        threadId: input.threadId,
-        messageId: input.messageId,
-        ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
-        ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
-        ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
-        text: input.text,
-        ...(input.followupSourceRevision === undefined
-          ? {}
-          : { followupSourceRevision: input.followupSourceRevision }),
-        attachments: input.attachments,
-        ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
-        ...(input.freshContext ? { freshContext: true } : {}),
-        ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
-        dispatchMode,
-        ...(mode === "auto" ? { deliveryIntent: "auto" as const } : {}),
-        ...(mode === "queue" ? { explicitQueue: true as const } : {}),
-        createdBy: input.createdBy,
-        creationSource: input.creationSource,
-      },
-      input.externalWorkOwner,
-    );
+    const dispatched = yield* dispatch({
+      type: "message.dispatch",
+      commandId: input.commandId,
+      threadId: input.threadId,
+      messageId: input.messageId,
+      ...(input.scheduledTaskId === undefined ? {} : { scheduledTaskId: input.scheduledTaskId }),
+      ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
+      ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
+      text: input.text,
+      ...(input.followupSourceRevision === undefined
+        ? {}
+        : { followupSourceRevision: input.followupSourceRevision }),
+      attachments: input.attachments,
+      ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
+      ...(input.freshContext ? { freshContext: true } : {}),
+      ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
+      dispatchMode,
+      ...(mode === "auto" ? { deliveryIntent: "auto" } : {}),
+      ...(mode === "queue" ? { explicitQueue: true as const } : {}),
+      createdBy: input.createdBy,
+      creationSource: input.creationSource,
+    });
     const projection = yield* getProjectThreadRecords(input, ["runs", "messages", "turnItems"], {
       messageIds: [input.messageId],
       runForMessageId: input.messageId,

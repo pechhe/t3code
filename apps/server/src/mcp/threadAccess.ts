@@ -8,7 +8,6 @@ import {
   isRuntimeModeAbove,
   OrchestratorMcpFailure,
   type ProjectId,
-  type AgentTaskBinding,
   type ProviderInstanceId,
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -319,7 +318,6 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
       "The thread was not found.",
     );
   }
-  yield* assertExternalWorkOwner(context.scope, shell);
   const projection = yield* context.threads
     .getProjectThreadRecords({ projectId: shell.projectId, threadId: targetId }, fields, {
       turnItemTypes: ["user_input_request"],
@@ -342,35 +340,3 @@ export const newCommandId = Effect.fn("mcp.newCommandId")(function* () {
   const random = yield* SecureRandom.SecureRandom;
   return CommandId.make(`mcp:${yield* random.uuidV4()}`);
 });
-
-/** External work remains private to the approved OAuth session, including raw thread tools. */
-export const canReadExternalWork = (
-  scope: McpInvocationContext.McpInvocationScope,
-  target: {
-    readonly id: ThreadId;
-    readonly agentTask?: AgentTaskBinding | undefined;
-  },
-): boolean => {
-  const owner = target.agentTask?.externalOwner;
-  return (
-    owner === undefined ||
-    scope.thread?.threadId === target.id ||
-    (scope.client?.sessionId === owner.clientSessionId &&
-      scope.environmentId === owner.environmentId)
-  );
-};
-export const assertExternalWorkOwner = (
-  scope: McpInvocationContext.McpInvocationScope,
-  target: {
-    readonly id: ThreadId;
-    readonly agentTask?: AgentTaskBinding | undefined;
-  },
-) =>
-  canReadExternalWork(scope, target)
-    ? Effect.void
-    : Effect.fail(
-        new OrchestratorMcpFailure({
-          code: "task_not_found",
-          message: "The requested work is not owned by this caller.",
-        }),
-      );

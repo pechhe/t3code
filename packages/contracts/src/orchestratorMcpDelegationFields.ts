@@ -15,7 +15,6 @@ import { ModelSelection } from "./modelSelection.ts";
 // spreads them in place, so this module must not import it.
 
 export const managedDelegateTaskInputFields = {
-  externalSessionKey: Schema.optional(TrimmedNonEmptyString),
   agentTask: Schema.optional(AgentTaskCallerRequest),
   followup: Schema.optional(
     Schema.Struct({

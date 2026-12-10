@@ -22,7 +22,7 @@ describe("what a change selects", () => {
       importerTests(
         [
           {
-            file: "apps/server/src/agents/ExternalAgentWorkService.test.ts",
+            file: "apps/server/src/agents/ManagedAgentService.test.ts",
             source: 'import * as Experiments from "../experiments/ExperimentService.ts";',
           },
           {
@@ -37,7 +37,7 @@ describe("what a change selects", () => {
         ["apps/server/src/experiments/ExperimentService.ts"],
       ),
       [
-        "apps/server/src/agents/ExternalAgentWorkService.test.ts",
+        "apps/server/src/agents/ManagedAgentService.test.ts",
         "apps/server/src/mcp/ExperimentWorkMcp.test.ts",
       ],
     );

@@ -1,13 +1,12 @@
 /**
  * The fork's delegation behaviour for `ThreadManagementService`, kept out of upstream's file:
- * resuming tasks a Stop paused and external work ownership.
+ * resuming tasks a Stop paused.
  */
 import * as Effect from "effect/Effect";
 
 import {
   CommandId,
   MessageId,
-  type AgentTaskBinding,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2Subagent,
   type ThreadId,
@@ -61,43 +60,3 @@ export const resumePausedDelegatedTasks = Effect.fn("ThreadManagementService.res
     }
   },
 );
-
-type ExternalOwner = NonNullable<AgentTaskBinding["externalOwner"]>;
-
-/**
- * Raw agent messages cannot bypass external work ownership. The owning
- * service may continue a validated task with its authenticated principal.
- */
-export const ensureExternalWorkOwner = Effect.fnUntraced(function* <E, E2>(input: {
-  readonly command: OrchestrationV2ServerCommand;
-  readonly externalWorkOwner: ExternalOwner | undefined;
-  readonly getOwner: (threadId: ThreadId) => Effect.Effect<ExternalOwner | undefined, E>;
-  readonly reject: (fields: {
-    readonly commandId: CommandId;
-    readonly commandType: OrchestrationV2ServerCommand["type"];
-    readonly cause: string;
-  }) => Effect.Effect<never, E2>;
-}) {
-  const { command, externalWorkOwner } = input;
-  if (
-    command.type !== "message.dispatch" ||
-    command.createdBy !== "agent" ||
-    command.dispatchMode.type === "defer_start"
-  )
-    return;
-  const owner = yield* input.getOwner(command.threadId);
-  if (
-    owner !== undefined &&
-    (externalWorkOwner === undefined ||
-      owner.environmentId !== externalWorkOwner.environmentId ||
-      owner.clientSessionId !== externalWorkOwner.clientSessionId ||
-      owner.externalSessionKey !== externalWorkOwner.externalSessionKey ||
-      owner.projectId !== externalWorkOwner.projectId ||
-      owner.ceiling !== externalWorkOwner.ceiling)
-  )
-    return yield* input.reject({
-      commandId: command.commandId,
-      commandType: command.type,
-      cause: "Submit a new external work attempt instead of messaging its backing thread.",
-    });
-});

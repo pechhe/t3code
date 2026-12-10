@@ -366,8 +366,7 @@ export const make = Effect.gen(function* () {
       proof.workspacePath !== proof.binding.workspacePath ||
       proof.binding.sourceAccess !== "read-only" ||
       proof.binding.executionBoundary !== "read-only" ||
-      proof.binding.readOnly !== true ||
-      proof.binding.externalOwner !== undefined
+      proof.binding.readOnly !== true
     )
       return yield* refused();
     const owner = yield* threads.getThreadShell(proof.ownerThreadId).pipe(Effect.mapError(failure));

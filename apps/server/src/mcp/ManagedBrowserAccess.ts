@@ -91,9 +91,8 @@ export const boundedBrowserEligible = (
 ): boolean => {
   const task = thread.agentTask;
   if (thread.linkOrigin !== undefined || thread.delegatedFrom != null)
-    return task !== undefined && task.externalOwner === undefined && roleGrantsBoundedBrowser(task);
+    return task !== undefined && roleGrantsBoundedBrowser(task);
   if (task === undefined) return thread.lineage.relationshipToParent !== "subagent";
-  if (task.externalOwner !== undefined) return false;
   if (!isReadOnlyTask(task)) return true;
   return roleGrantsBoundedBrowser(task);
 };

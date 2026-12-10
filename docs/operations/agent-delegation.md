@@ -1,6 +1,6 @@
 # Managed agent delegation
 
-`t3 agent` and the delegation tools resolve roles and models from a central
+The delegation tools resolve roles and models from a central
 agent policy kept outside T3 Code, in the agent-config repository
 (`roles/policy.json` and the role briefs in `roles/`). Nothing is enabled until
 the server is told where that checkout is.
@@ -17,9 +17,8 @@ T3CODE_AGENT_POLICY_ROOT=/path/to/agent-config t3 serve
 The desktop app reads the variable from your login shell, so export it there
 (for example in `~/.zprofile`) and quit and reopen the app.
 
-Without the variable, managed delegation is not configured: `t3 agent` commands
-that need a policy fail with `policy`, and unmanaged delegation behaves as
-before.
+Without the variable, managed delegation is not configured: calls that need a
+policy fail with `policy`, and unmanaged delegation behaves as before.
 
 Every Settings → Delegation save commits and pushes `roles/policy.json`, so never point a dev
 server at the real checkout. Clone it with a local bare remote (`git clone --bare`, then clone
@@ -218,8 +217,8 @@ its revision and the role names, or the reason the policy is refused.
 - A Spec lead (internal role `lead`) is the one delegated task with a top-level thread's
   lifecycle. A top-level thread starts it as an `implementer` with the Spec as `forgeItem`;
   a `lead` request is still accepted. A delegated task cannot start one: it builds the
-  work or hands out a piece without `forgeItem`. Callers with no thread (an outside MCP
-  client) and Champion and scheduled-task threads, which are top-level, may. It runs in that item's SlipJay workspace with
+  work or hands out a piece without `forgeItem`. Champion and scheduled-task threads,
+  which are top-level, may. It runs in that item's SlipJay workspace with
   exactly a top-level thread's runtime mode and instructions. The item's own repository decides the project the
   child belongs to; when that is another registered project, where the caller
   holds no checkout, the child still belongs to it and runs in the item's own
@@ -276,8 +275,7 @@ its revision and the role names, or the reason the policy is refused.
   in the project's canonical root. A writer sharing the lead's checkout
   requires the lead's explicit workspace binding. A task that names no
   `workspacePath` gets the only one an unpinned task could use: the caller's
-  checkout in the task's project, that project's root without one, or an
-  outside client's session workspace.
+  checkout in the task's project, or that project's root without one.
 - A task in another registered project's repository belongs to that project:
   its child thread, provider enablement and browser settings are that
   project's, while the caller's runtime ceiling still bounds it. T3 resolves the
@@ -287,8 +285,7 @@ its revision and the role names, or the reason the policy is refused.
   Without a workspace attached there, only pinned readers, isolated writers
   and a `lead` in its item's own workspace go there, since the caller
   holds no checkout of that project; its main checkout, too, is refused while a
-  writer of any project registered in the repository runs there. An external
-  session cannot name another project.
+  writer of any project registered in the repository runs there.
 - A workspace a thread attached in another project with `t3_worktree_attach`
   is the caller's checkout there while it is live: a `"lead"` writer may share
   it, a task whose `workspacePath` is the attachment belongs to its project,

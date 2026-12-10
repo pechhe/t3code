@@ -716,6 +716,31 @@ describe("AgentTaskRequest", () => {
     }
   });
 
+  it("reads a binding stored with the retired external owner, dropping it", () => {
+    const binding = decodeBinding({
+      ...recorded,
+      requestFingerprint: "a".repeat(64),
+      policyHash: "b".repeat(64),
+      policyRevision: "policy",
+      briefHash: "c".repeat(64),
+      sourceAccess: "read-only",
+      toolProfile: "source-reader",
+      requested: { instanceId: "codex", model: "model" },
+      assigned: null,
+      effective: { instanceId: "codex", model: "model" },
+      externalOwner: {
+        environmentId: "environment",
+        clientSessionId: "session",
+        externalSessionKey: "d".repeat(64),
+        projectId: "project",
+        ceiling: "full-access",
+      },
+    });
+    expect(binding.role).toBe("reviewer");
+    expect(binding).not.toHaveProperty("externalOwner");
+    expect(encodeBinding(binding)).not.toHaveProperty("externalOwner");
+  });
+
   it("drops a retired council and council seat from a stored review request", () => {
     const request = decodeRequest({
       ...recorded,

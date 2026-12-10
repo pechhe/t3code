@@ -8,12 +8,14 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Command, Flag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import { HttpRouter } from "effect/http";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -26,8 +28,8 @@ import {
   toggleFluidVoiceCommand,
 } from "../voiceBridge/MacCommandShortcut.ts";
 import { decodeSessions, EMPTY_SESSIONS, type SessionStore } from "../voiceBridge/Sessions.ts";
+import * as McpOAuthClient from "../voiceBridge/McpOAuthClient.ts";
 import { makePort } from "../voiceBridge/T3Port.ts";
-import * as AgentCliClient from "./AgentCliClient.ts";
 
 class VoiceBridgeShortcutError extends Schema.TaggedError<VoiceBridgeShortcutError>()(
   "VoiceBridgeShortcutError",
@@ -44,7 +46,7 @@ const endpointFlag = Flag.String("endpoint").pipe(
 );
 const credentialsDirFlag = Flag.String("credentials-dir").pipe(
   Flag.withDescription(
-    "Absolute directory holding this CLI's credentials. Defaults to the one `t3 agent login` uses.",
+    "Absolute directory holding the bridge's credentials. Default: ~/.t3/agent-clients.",
   ),
   Flag.optional,
 );
@@ -77,7 +79,7 @@ const waitFlag = Flag.Int("wait-seconds").pipe(
 
 const sessionFile = Schema.fromJsonString(Schema.Unknown);
 
-/** The CLI's own credentials, so one `t3 agent login` serves the bridge too. */
+/** The retired agent CLI's directory, so logins saved before the bridge owned them keep working. */
 const resolveBridgeCredentialsDirectory = (
   directory: Option.Option<string>,
   home = NodeOS.homedir(),
@@ -121,7 +123,7 @@ const runBridge = (flags: BridgeFlags) =>
       const sessionsPath = NodePath.join(stateDir, "sessions.json");
       const capturePath = NodePath.join(stateDir, "capture.png");
 
-      const client = yield* AgentCliClient.AgentCliClient;
+      const client = yield* McpOAuthClient.McpOAuthClient;
       const captures = yield* CaptureSession.CaptureSession.pipe(
         Effect.provide(
           Layer.effect(
@@ -216,6 +218,50 @@ const runBridge = (flags: BridgeFlags) =>
     }),
   );
 
+const clientLayer = (credentialsDir: Option.Option<string>) =>
+  McpOAuthClient.layer.pipe(
+    Layer.provide(
+      ServerSecretStore.layerAtDirectory(resolveBridgeCredentialsDirectory(credentialsDir)),
+    ),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+const userError = (error: McpOAuthClient.McpOAuthClientError) =>
+  new CliError.UserError({ cause: error, userMessage: error.message });
+
+const credentialFlags = { endpoint: endpointFlag, credentialsDir: credentialsDirFlag };
+
+const loginCommand = Command.make("login", credentialFlags).pipe(
+  Command.withDescription(
+    "Sign the bridge in to a T3 environment, or again once its sign-in expires.",
+  ),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const client = yield* McpOAuthClient.McpOAuthClient;
+      const signedIn = yield* client.login({
+        endpoint: flags.endpoint,
+        showAuthorization: (url) =>
+          Console.error(`Open this authorization URL in a browser:\n${url}`),
+      });
+      const expires = DateTime.formatIso(DateTime.makeUnsafe(signedIn.expiresAt));
+      yield* Console.log(`Signed in to ${signedIn.endpoint} until ${expires}.`);
+    }).pipe(Effect.mapError(userError), Effect.provide(clientLayer(flags.credentialsDir))),
+  ),
+);
+
+const logoutCommand = Command.make("logout", credentialFlags).pipe(
+  Command.withDescription("Remove the bridge's saved sign-in for a T3 environment."),
+  Command.withHandler((flags) =>
+    Effect.gen(function* () {
+      const client = yield* McpOAuthClient.McpOAuthClient;
+      yield* client.logout(flags.endpoint);
+      yield* Console.log(
+        `Signed out of ${flags.endpoint} on this machine. Revoke the connection in Settings → Connections to end its access.`,
+      );
+    }).pipe(Effect.mapError(userError), Effect.provide(clientLayer(flags.credentialsDir))),
+  ),
+);
+
 export const voiceBridgeCommand = Command.make("voice-bridge", {
   endpoint: endpointFlag,
   credentialsDir: credentialsDirFlag,
@@ -230,17 +276,7 @@ export const voiceBridgeCommand = Command.make("voice-bridge", {
     "Serve an OpenAI-compatible endpoint that turns FluidVoice's dictated asks into T3 threads.",
   ),
   Command.withHandler((flags) =>
-    runBridge(flags).pipe(
-      Effect.provide(
-        AgentCliClient.layer.pipe(
-          Layer.provide(
-            ServerSecretStore.layerAtDirectory(
-              resolveBridgeCredentialsDirectory(flags.credentialsDir),
-            ),
-          ),
-          Layer.provideMerge(NodeServices.layer),
-        ),
-      ),
-    ),
+    runBridge(flags).pipe(Effect.provide(clientLayer(flags.credentialsDir))),
   ),
+  Command.withSubcommands([loginCommand, logoutCommand]),
 );

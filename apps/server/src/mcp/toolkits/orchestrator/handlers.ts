@@ -41,13 +41,6 @@ const refuseCheckBack = new OrchestratorMcpFailure({
 const decodeAgentTask = Schema.decodeUnknownEffect(AgentTaskCallerRequest);
 
 export const handlers = {
-  agent_session_attach: McpToolAccess.writes((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.attachAgentSession(scope, input);
-    }),
-  ),
   agent_roles: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -99,7 +92,7 @@ export const handlers = {
     }),
   ),
   t3_advice_peer: McpToolAccess.reads(Advice.advicePeer),
-  delegate_task: McpToolAccess.writes((input) =>
+  delegate_task: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -118,14 +111,14 @@ export const handlers = {
       return yield* service.delegateTask(scope, { ...input, agentTask });
     }),
   ),
-  task_status: McpToolAccess.readsTask(({ taskId, timeoutMs }) =>
+  task_status: McpToolAccess.actsAsCaller(({ taskId, timeoutMs }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.taskStatus(scope, taskId, timeoutMs);
     }),
   ),
-  task_cancel: McpToolAccess.writes((input) =>
+  task_cancel: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;

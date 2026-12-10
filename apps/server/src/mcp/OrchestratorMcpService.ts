@@ -5,8 +5,6 @@ import * as ManagedTaskControl from "../agents/ManagedTaskControl.ts";
 import { invalidOptionSelections } from "../provider/modelSelectionValidation.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
-import * as ExternalWork from "../agents/ExternalAgentWorkService.ts";
-import { assertExternalWorkOwner, canReadExternalWork } from "./threadAccess.ts";
 import {
   type AgentRole,
   CommandId,
@@ -32,8 +30,6 @@ import {
   type OrchestratorMcpCreateThreadsInput,
   type OrchestratorMcpCreateThreadsResult,
   type OrchestratorMcpCreatedThread,
-  type AgentSessionAttachInput,
-  type AgentExternalSession,
   type AgentRolesInput,
   type AgentRolesResult,
   OrchestratorMcpDelegateTaskInput,
@@ -241,10 +237,6 @@ type TerminalTaskStatus = Extract<
 >;
 
 export interface OrchestratorMcpServiceShape {
-  readonly attachAgentSession: (
-    scope: McpInvocationScope,
-    input: AgentSessionAttachInput,
-  ) => Effect.Effect<AgentExternalSession, OrchestratorMcpFailure>;
   readonly agentRoles: (
     scope: McpInvocationScope,
     input: AgentRolesInput & { readonly projectId?: ProjectId | undefined },
@@ -1767,7 +1759,6 @@ const make = Effect.gen(function* () {
       caller.parent !== undefined && threadId === caller.parent.thread.id
         ? caller.parent
         : yield* loadTargetThread(scope, threadId);
-    yield* assertExternalWorkOwner(scope, target.thread);
     return { ...caller, target } as const;
   });
 
@@ -1877,7 +1868,6 @@ const make = Effect.gen(function* () {
           "contextTransfers",
         ])
         .pipe(Effect.mapError(threadManagementFailure));
-      yield* assertExternalWorkOwner(scope, target.thread);
       return { parent, target, shell, runCount: target.runs.length } as const;
     }
     // Long threads hold thousands of runs; the read shows only the recent and active ones.
@@ -1895,28 +1885,8 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError(threadManagementFailure));
     const target = { ...records, providerTurns, contextTransfers: [] };
-    yield* assertExternalWorkOwner(scope, target.thread);
     return { parent, target, shell, runCount } as const;
   });
-
-  const external = Effect.gen(function* () {
-    const service = yield* Effect.serviceOption(ExternalWork.ExternalAgentWorkService);
-    if (Option.isNone(service))
-      return yield* failure(
-        "capability_denied",
-        "External agent work is not configured in this environment.",
-      );
-    return service.value;
-  });
-  const externalFailure = (error: ExternalWork.ExternalAgentWorkError) =>
-    failure(
-      error.reason === "conflict"
-        ? "invalid_request"
-        : error.reason === "task"
-          ? "task_not_found"
-          : "capability_denied",
-      error.message,
-    );
 
   const loadProviders = providerRegistry.getProviders;
 
@@ -2849,8 +2819,6 @@ const make = Effect.gen(function* () {
     awaitTask,
     backgroundSubagentRun,
     parentWorkspaceCwd,
-    external,
-    externalFailure,
     listProjects,
     loadProjection,
     loadProviders,
@@ -3536,13 +3504,6 @@ const make = Effect.gen(function* () {
         },
       };
     }),
-    attachAgentSession: Effect.fn("OrchestratorMcpService.attachAgentSession")((scope, input) =>
-      external.pipe(
-        Effect.flatMap((service) =>
-          service.attach(scope, input).pipe(Effect.mapError(externalFailure)),
-        ),
-      ),
-    ),
     agentRoles: managedDelegation.agentRoles,
     delegateTask: managedDelegation.delegateTask,
     taskStatus: Effect.fn("OrchestratorMcpService.taskStatus")(
@@ -3551,32 +3512,6 @@ const make = Effect.gen(function* () {
           timeoutMs === undefined
             ? undefined
             : Math.min(MAX_WAIT_TIMEOUT_MS, Math.max(1, timeoutMs));
-        if (callerScope.client !== undefined && callerScope.thread === undefined) {
-          const service = yield* external;
-          const current = yield* service
-            .status(callerScope, taskId)
-            .pipe(Effect.mapError(externalFailure));
-          if (
-            budget === undefined ||
-            current.workState === "result_available" ||
-            current.launchState !== "accepted" ||
-            current.childThreadId === null
-          )
-            return current;
-          const waited = yield* threadManagement
-            .waitForThread({
-              threadId: current.childThreadId,
-              projectId:
-                current.agentTask?.externalOwner?.projectId ??
-                (yield* failure("invalid_request", "Missing owned task project.")),
-              timeoutMs: budget,
-            })
-            .pipe(Effect.mapError(threadManagementFailure));
-          const result = yield* service
-            .status(callerScope, taskId)
-            .pipe(Effect.mapError(externalFailure));
-          return { ...result, waitTimedOut: waited.timedOut };
-        }
         const scope = yield* requireThreadScope(callerScope, "task_status");
         if (budget !== undefined) {
           const waited = yield* waitForTask(scope, taskId, budget);
@@ -3872,7 +3807,6 @@ const make = Effect.gen(function* () {
             )
           : null;
       const candidates = projectThreads
-        .filter((thread) => canReadExternalWork(scope, thread))
         .filter((thread) => mayBeLiveIds === null || mayBeLiveIds.has(thread.id))
         .filter(
           (thread) =>

@@ -7,10 +7,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import { afterEach, vi } from "vite-plus/test";
 import * as Secrets from "../auth/ServerSecretStore.ts";
-import * as AgentCliClient from "./AgentCliClient.ts";
+import * as McpOAuthClient from "./McpOAuthClient.ts";
 
 const endpoint = "https://agent.test/mcp";
-const environmentId = EnvironmentId.make("environment:agent-cli-test");
+const environmentId = EnvironmentId.make("environment:mcp-oauth-client-test");
 const originalFetch = globalThis.fetch.bind(globalThis);
 const accessToken = "fake-bearer-access-token-never-print";
 const metadata = {
@@ -148,26 +148,33 @@ function stubRemote(input: {
 
 const withClient = <A, E, R>(
   use: (input: {
-    readonly client: AgentCliClient.AgentCliClient["Service"];
+    readonly client: McpOAuthClient.McpOAuthClient["Service"];
     readonly directory: string;
     readonly fs: FileSystem.FileSystem;
-  }) => Effect.Effect<A, E, AgentCliClient.AgentCliClient | FileSystem.FileSystem | R>,
+  }) => Effect.Effect<A, E, McpOAuthClient.McpOAuthClient | FileSystem.FileSystem | R>,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.realPath(
-        yield* fs.makeTempDirectoryScoped({ prefix: "agent-cli-client-test-" }),
+        yield* fs.makeTempDirectoryScoped({ prefix: "mcp-oauth-client-test-" }),
       );
-      const layer = AgentCliClient.layer.pipe(
+      const layer = McpOAuthClient.layer.pipe(
         Layer.provideMerge(Secrets.layerAtDirectory(`${directory}/secrets`)),
       );
       return yield* Effect.gen(function* () {
-        const client = yield* AgentCliClient.AgentCliClient;
+        const client = yield* McpOAuthClient.McpOAuthClient;
         return yield* use({ client, directory, fs });
       }).pipe(Effect.provide(layer));
     }),
   ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
+
+/** Reads the saved credential: every call checks it before the tool runs. */
+const readCapabilities = (client: McpOAuthClient.McpOAuthClient["Service"]) =>
+  client.call(endpoint, "orchestrator_capabilities", {});
+
+const capabilitiesFailure = (client: McpOAuthClient.McpOAuthClient["Service"]) =>
+  readCapabilities(client).pipe(Effect.asVoid, Effect.flip);
 
 const authorize =
   (native: typeof fetch = originalFetch) =>
@@ -228,8 +235,8 @@ it.effect(
         expect(stored).toContain(accessToken);
         expect(requests.some((request) => request.url.endsWith("/register"))).toBe(true);
         expect(requests.some((request) => request.url.endsWith("/token"))).toBe(true);
-        const identity = yield* client.identity(endpoint);
-        expect(JSON.stringify(identity)).not.toContain(accessToken);
+        const output = yield* readCapabilities(client);
+        expect(JSON.stringify(output)).not.toContain(accessToken);
       }),
     );
   },
@@ -253,37 +260,52 @@ it.effect("unwraps structured MCP tool results without exposing the bearer token
   );
 });
 
-it.effect("rejects missing, expired, and changed-environment credentials", () => {
-  stubRemote({});
-  return withClient(({ client, directory, fs }) =>
-    Effect.gen(function* () {
-      yield* Effect.sync(() => setProcessEnv("T3_ACP_API_KEY", accessToken));
-      yield* Effect.sync(() => setProcessEnv("T3_ACP_BASE_URL", endpoint));
-      const missing = yield* client.identity(endpoint).pipe(Effect.flip);
-      expect(missing.reason).toBe("credentials-missing");
-      yield* client.login({ endpoint, showAuthorization: authorize() });
-      const secretDir = `${directory}/secrets`;
-      const secretFiles = yield* fs.readDirectory(secretDir);
-      const secretPath = `${secretDir}/${secretFiles[0]}`;
-      const secrets = yield* Secrets.ServerSecretStore;
-      const secretName = secretFiles[0]!.replace(/\.bin$/, "");
-      const saved = JSON.parse(yield* fs.readFileString(secretPath)) as Record<string, unknown>;
-      yield* secrets.set(
-        secretName,
-        new TextEncoder().encode(JSON.stringify({ ...saved, expiresAt: 0 })),
-      );
-      const expired = yield* client.identity(endpoint).pipe(Effect.flip);
-      expect(expired.reason).toBe("credentials-expired");
-      yield* secrets.set(
-        secretName,
-        new TextEncoder().encode(JSON.stringify({ ...saved, expiresAt: Number.MAX_SAFE_INTEGER })),
-      );
-      stubRemote({ environmentId: EnvironmentId.make("environment:replaced") });
-      const changed = yield* client.identity(endpoint).pipe(Effect.flip);
-      expect(changed.reason).toBe("environment-changed");
-    }),
-  );
-});
+it.effect(
+  "rejects missing, expired, and changed-environment credentials, and signs in again once expired",
+  () => {
+    stubRemote({});
+    return withClient(({ client, directory, fs }) =>
+      Effect.gen(function* () {
+        yield* Effect.sync(() => setProcessEnv("T3_ACP_API_KEY", accessToken));
+        yield* Effect.sync(() => setProcessEnv("T3_ACP_BASE_URL", endpoint));
+        const missing = yield* capabilitiesFailure(client);
+        expect(missing.reason).toBe("credentials-missing");
+        yield* client.login({ endpoint, showAuthorization: authorize() });
+        const secretDir = `${directory}/secrets`;
+        const secretFiles = yield* fs.readDirectory(secretDir);
+        const secretPath = `${secretDir}/${secretFiles[0]}`;
+        const secrets = yield* Secrets.ServerSecretStore;
+        const secretName = secretFiles[0]!.replace(/\.bin$/, "");
+        const saved = JSON.parse(yield* fs.readFileString(secretPath)) as Record<string, unknown>;
+        yield* secrets.set(
+          secretName,
+          new TextEncoder().encode(JSON.stringify({ ...saved, expiresAt: 0 })),
+        );
+        const expired = yield* capabilitiesFailure(client);
+        expect(expired.reason).toBe("credentials-expired");
+        let reauthorized = false;
+        yield* client.login({
+          endpoint,
+          showAuthorization: (url) => {
+            reauthorized = true;
+            return authorize()(url);
+          },
+        });
+        expect(reauthorized).toBe(true);
+        yield* readCapabilities(client);
+        yield* secrets.set(
+          secretName,
+          new TextEncoder().encode(
+            JSON.stringify({ ...saved, expiresAt: Number.MAX_SAFE_INTEGER }),
+          ),
+        );
+        stubRemote({ environmentId: EnvironmentId.make("environment:replaced") });
+        const changed = yield* capabilitiesFailure(client);
+        expect(changed.reason).toBe("environment-changed");
+      }),
+    );
+  },
+);
 
 it.effect("refuses unsupported servers and keeps raw authorization out of failures", () => {
   stubRemote({ unsupported: true });
@@ -309,7 +331,7 @@ it.effect("does not persist credentials when OAuth authorization fails", () => {
       const secretDir = `${directory}/secrets`;
       const files = yield* fs.readDirectory(secretDir);
       expect(files).toEqual([]);
-      const missing = yield* client.identity(endpoint).pipe(Effect.flip);
+      const missing = yield* capabilitiesFailure(client);
       expect(missing.reason).toBe("credentials-missing");
     }),
   );

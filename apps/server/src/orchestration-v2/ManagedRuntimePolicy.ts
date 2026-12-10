@@ -10,7 +10,6 @@ import * as Option from "effect/Option";
 
 import { pinnedBinding } from "../agents/followup.ts";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import type * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -42,16 +41,6 @@ export const resolve = Effect.fn("RuntimePolicyV2.resolveManaged")(function* <E>
   const { compactAt, modelCompactAt } = input;
   const managed = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
   if (Option.isNone(managed) || instance === undefined) return yield* fail();
-  const owner = agentTask.externalOwner;
-  if (owner !== undefined) {
-    const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
-    if (
-      owner.projectId !== thread.projectId ||
-      Option.isNone(environment) ||
-      (yield* environment.value.getEnvironmentId) !== owner.environmentId
-    )
-      return yield* fail();
-  }
   const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const currentSettings = Option.isNone(settings)
     ? undefined

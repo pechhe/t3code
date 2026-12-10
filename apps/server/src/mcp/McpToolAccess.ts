@@ -50,7 +50,6 @@ import { assertBelowDelegationLimit } from "./delegationLimits.ts";
 import {
   assertBroadestAccess,
   assertFullAccess,
-  assertExternalWorkOwner,
   assertLiveCaller,
   assertTargetWithinLimits,
   type Caller,
@@ -95,7 +94,7 @@ let forwardedOf: <Handler>(
 ) => Forwarded<never, unknown, unknown, unknown> | undefined;
 
 /**
- * Declarations whose handler serves an outside client itself (owned tasks, browser runs), so
+ * Declarations whose handler serves an outside client itself (browser runs), so
  * `routed` lets their tools stay listed outside a thread.
  */
 const servesOutsideClients = new WeakSet<Declaration<unknown>>();
@@ -162,19 +161,16 @@ const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
 
 /**
  * Agents that read untrusted web pages stay outside everything that changes T3 state, so a page
- * can't steer them into it, as does work an outside client owns, which it runs through its own
- * task tools. A browser agent's browser actions check its own browser instead.
+ * can't steer them into it. A browser agent's browser actions check its own browser instead.
  */
 const refuseConfinedWrites = ({ caller }: Caller) => {
   const task = caller?.agentTask;
-  return usesPhi(task?.toolProfile) ||
-    task?.toolProfile === "web-research" ||
-    task?.externalOwner !== undefined
+  return usesPhi(task?.toolProfile) || task?.toolProfile === "web-research"
     ? Effect.fail(
         new OrchestratorMcpFailure({
           code: "capability_denied",
           message:
-            "Browser agents, web-reading scouts and work an outside client owns can't change T3 state or delegate. Say in your result what is left to do.",
+            "Browser agents and web-reading scouts can't change T3 state or delegate. Say in your result what is left to do.",
         }),
       )
     : Effect.void;
@@ -445,25 +441,6 @@ export const cleansUpInBrowserRun = <P, A, E, R>(
 export const managesBrowserRun = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
   outsideClientsToo(declare(handle, undefined));
 
-/** External clients read their owned tasks; T3 callers retain the existing live-run gate. */
-export const readsTask = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
-  outsideClientsToo(
-    declare(
-      (params: P) =>
-        McpInvocationContext.McpInvocationContext.pipe(
-          Effect.flatMap((scope) =>
-            scope.thread === undefined && scope.client !== undefined
-              ? handle(params)
-              : requireThreadCaller.pipe(
-                  Effect.andThen(writingCaller),
-                  Effect.flatMap(() => handle(params)),
-                ),
-          ),
-        ),
-      undefined,
-    ),
-  );
-
 // Each of these reads holds one of the server's four SQLite readers for seconds on a large
 // database. A burst of agents reading history took every reader, and UI reads waited behind them.
 const historyReads = Semaphore.makeUnsafe(2);
@@ -569,12 +546,6 @@ export const writesThreads = <P, A, E, R>(
             .getThreadShell(threadId)
             .pipe(Effect.mapError(unavailable));
           if (target !== null && target.deletedAt === null) {
-            yield* assertExternalWorkOwner(caller.scope, target);
-            if (target.agentTask?.externalOwner !== undefined)
-              return yield* new OrchestratorMcpFailure({
-                code: "capability_denied",
-                message: "Use the owned task lifecycle instead of modifying its backing thread.",
-              });
             yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
             yield* assertSameLink(caller, target);
           }

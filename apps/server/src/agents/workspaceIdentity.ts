@@ -145,11 +145,9 @@ export const handoffRevision = Effect.fn("workspaceIdentity.handoffRevision")(fu
 
 const SETTLED = new Set(["idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
-/** The accountable lead of a thread: an external session, else its root thread. */
-export const threadOwner = (
-  thread: Pick<OrchestrationV2ThreadShell, "id" | "lineage" | "agentTask">,
-): string =>
-  thread.agentTask?.externalOwner?.externalSessionKey ?? thread.lineage?.rootThreadId ?? thread.id;
+/** The accountable lead of a thread: its root thread. */
+export const threadOwner = (thread: Pick<OrchestrationV2ThreadShell, "id" | "lineage">): string =>
+  thread.lineage?.rootThreadId ?? thread.id;
 
 /**
  * Threads bound to a workspace, or holding one in another project as a live attachment; one

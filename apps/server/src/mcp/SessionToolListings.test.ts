@@ -249,7 +249,6 @@ it.effect("registers only the tool families each session endpoint declares", () 
       ).toEqual([]);
       expect(names.includes("t3_forge_read"), key).toBe(key === "editor" || key === "reader");
       expect(names.includes("web_search"), key).toBe(key === "editor" || key === "research");
-      expect(names.includes("agent_session_attach"), key).toBe(false);
       // Registered wherever the browser is; only a credential granted bounded tasks lists it.
       expect(names.includes("browser_task"), key).toBe(key !== "research");
     }

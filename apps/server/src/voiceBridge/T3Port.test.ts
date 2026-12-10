@@ -2,7 +2,7 @@ import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 
-import * as AgentCliClient from "../cli/AgentCliClient.ts";
+import type * as McpOAuthClient from "./McpOAuthClient.ts";
 import { makePort } from "./T3Port.ts";
 
 type Call = { readonly tool: string; readonly args: Readonly<Record<string, unknown>> };
@@ -56,7 +56,7 @@ const readResult = (input: {
 const makeClient = (
   calls: Ref.Ref<ReadonlyArray<Call>>,
   answer: (call: Call) => unknown,
-): Pick<AgentCliClient.AgentCliClient["Service"], "call"> => ({
+): Pick<McpOAuthClient.McpOAuthClient["Service"], "call"> => ({
   call: (_endpoint, tool, args) =>
     Effect.gen(function* () {
       const call = { tool, args };

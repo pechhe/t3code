@@ -3,7 +3,6 @@ import * as Champions from "../champions/ChampionService.ts";
 import * as DelegationModelShadow from "../agents/DelegationModelShadow.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
-import * as ExternalWork from "../agents/ExternalAgentWorkService.ts";
 import { assertBelowDelegationLimit } from "./delegationLimits.ts";
 import * as Hex from "effect/encoding/Hex";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
@@ -251,8 +250,6 @@ export interface ManagedDelegationDeps {
   readonly parentWorkspaceCwd: (
     parent: Pick<OrchestrationV2ThreadProjection, "thread">,
   ) => Effect.Effect<string | undefined>;
-  readonly external: Effect.Effect<ExternalWork.ExternalAgentWorkService["Service"], Failure>;
-  readonly externalFailure: (error: ExternalWork.ExternalAgentWorkError) => Failure;
   readonly listProjects: Effect.Effect<
     Effect.Success<ReturnType<ProjectService.ProjectService["Service"]["listShells"]>>,
     Failure
@@ -360,8 +357,8 @@ export interface ManagedDelegationDeps {
 }
 
 /**
- * The fork's agent_roles and delegate_task: roles, follow-ups, advice, review, Champions
- * guards and external callers, in front of the orchestrator's delegated-task command.
+ * The fork's agent_roles and delegate_task: roles, follow-ups, advice, review and Champions
+ * guards, in front of the orchestrator's delegated-task command.
  */
 export const make = Effect.fn("ManagedDelegation.make")(function* (deps: ManagedDelegationDeps) {
   const {
@@ -377,8 +374,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
     awaitTask,
     backgroundSubagentRun,
     parentWorkspaceCwd,
-    external,
-    externalFailure,
     listProjects,
     loadProjection,
     loadProviders,
@@ -429,17 +424,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         "invalid_request",
         "An isolated task names its own allocated workspace: pass it as agentTask.workspacePath.",
       );
-    if (callerScope.thread === undefined) {
-      if (callerScope.client === undefined || input.externalSessionKey === undefined)
-        return yield* failure(
-          "invalid_request",
-          "An outside client delegates within its session: pass the externalSessionKey from `t3 agent attach`.",
-        );
-      const session = yield* (yield* external)
-        .session(callerScope, input.externalSessionKey)
-        .pipe(Effect.mapError(externalFailure));
-      return resolved(session.workspacePath);
-    }
     const { parent } = yield* loadThreadCaller(callerScope, "delegate_task");
     // A linked environment's task carries no path or project across the link.
     const linked =
@@ -562,36 +546,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
           "invalid_request",
           "An implementer given a forgeItem works in that Spec's own workspace: omit workspaceAssignment.",
         );
-      if (callerScope.client !== undefined && callerScope.thread === undefined) {
-        const service = yield* external;
-        const accepted = yield* service
-          .submit(callerScope, input)
-          .pipe(Effect.mapError(externalFailure));
-        if (input.mode !== "wait" || accepted.workState === "result_available") return accepted;
-        if (accepted.childThreadId === null) return accepted;
-        const budget = Math.min(
-          MAX_WAIT_TIMEOUT_MS,
-          Math.max(1, input.timeoutMs ?? DEFAULT_WAIT_TIMEOUT_MS),
-        );
-        const waited = yield* threadManagement
-          .waitForThread({
-            threadId: accepted.childThreadId,
-            projectId:
-              accepted.agentTask?.externalOwner?.projectId ??
-              (yield* failure("invalid_request", "Missing owned task project.")),
-            timeoutMs: budget,
-          })
-          .pipe(Effect.mapError(threadManagementFailure));
-        const current = yield* service
-          .status(callerScope, accepted.taskId)
-          .pipe(Effect.mapError(externalFailure));
-        return { ...current, waitTimedOut: waited.timedOut };
-      }
-      if (input.externalSessionKey !== undefined)
-        return yield* failure(
-          "invalid_request",
-          "External session bindings require an authenticated external caller.",
-        );
       const { scope, parent: parentContext } = yield* loadThreadCaller(
         callerScope,
         "delegate_task",
@@ -689,11 +643,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         }
       }
 
-      if (parent.thread.agentTask?.externalOwner !== undefined)
-        return yield* failure(
-          "capability_denied",
-          "Work owned by an outside client can't delegate. Do the work yourself.",
-        );
       if (input.followup === undefined)
         yield* assertBelowDelegationLimit(threadManagement, parent.thread);
       // A lead re-reading its Arc after a restart cannot tell a Spec lead it started from one it
@@ -1746,24 +1695,11 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
     if (Option.isNone(managed))
       return yield* failure("capability_denied", "Managed role policy is unavailable.");
     const { parent, limits } = yield* loadCaller(scope, []);
-    const session =
-      input.externalSessionKey === undefined
-        ? undefined
-        : yield* external.pipe(
-            Effect.flatMap((service) =>
-              service
-                .session(scope, input.externalSessionKey!)
-                .pipe(Effect.mapError(externalFailure)),
-            ),
-          );
     // A linked environment names the project its task would run in here.
     const { projectId: requestedProject, ...request } = input;
-    const projectId = requestedProject ?? session?.projectId ?? parent?.thread.projectId;
+    const projectId = requestedProject ?? parent?.thread.projectId;
     if (projectId === undefined)
-      return yield* failure(
-        "invalid_request",
-        "Pass projectId, or attach an external agent session before discovering roles.",
-      );
+      return yield* failure("invalid_request", "Pass projectId to discover roles.");
     if (requestedProject !== undefined) yield* requireProject(requestedProject);
     const catalog = yield* loadProviders;
     const eligible = yield* Effect.filter(catalog, (p) =>
@@ -1918,13 +1854,6 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
     callerScope: McpInvocationScope,
     input: OrchestratorMcpTaskCancelInput,
   ): Effect.fn.Return<OrchestratorMcpTaskCancelResult, OrchestratorMcpFailure> {
-    // External work owns its permit and takes the managed lock only after it.
-    if (callerScope.client !== undefined && callerScope.thread === undefined)
-      return yield* external.pipe(
-        Effect.flatMap((service) =>
-          service.cancel(callerScope, input).pipe(Effect.mapError(externalFailure)),
-        ),
-      );
     const policy = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
     const cancel = Effect.gen(function* () {
       const scope = yield* requireThreadScope(callerScope, "task_cancel");

@@ -36,7 +36,6 @@ import { ForgeToolkit } from "./toolkits/forge/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
-import { WorkspaceToolkit } from "./toolkits/workspace/tools.ts";
 import { WebToolkit } from "./toolkits/web/tools.ts";
 import { WorktreeToolkit } from "./toolkits/worktree/tools.ts";
 import { MANAGED_BROWSER_TOOL_NAMES } from "./toolkits/browser/toolNames.ts";
@@ -226,7 +225,6 @@ it("lists every editor the same tools, whatever its role", () => {
     "web_search",
   ])
     expect(ordinary.has(name), name).toBe(true);
-  expect(ordinary.has("workspace_read_file")).toBe(false);
   expect(ordinary.has("t3_thread_import")).toBe(false);
 });
 
@@ -432,24 +430,6 @@ it("gives Pi's process the child text its own listing earns", () => {
   expect(
     launch({ delegated: false, listsPreview: true, listsHtml: true }).env.T3_PI_INSTRUCTIONS,
   ).toBeUndefined();
-});
-
-it("keeps workspace inspection off every session endpoint and its listing small", () => {
-  const inspection = Object.values(WorkspaceToolkit.tools);
-  expect(inspection.map((tool) => toolFamily(tool.name))).toEqual(
-    inspection.map(() => "inspection"),
-  );
-  for (const endpoint of Object.values(SESSION_TOOL_ENDPOINTS))
-    for (const tool of inspection) expect(endpoint.families.has(toolFamily(tool.name))).toBe(false);
-  const chars = inspection.reduce(
-    (total, tool) =>
-      total +
-      (Tool.getDescription(tool) ?? "").length +
-      JSON.stringify(Tool.getJsonSchema(tool)).length,
-    0,
-  );
-  // Measured at 5,011 characters for seven tools; external clients list them, threads never do.
-  expect(chars).toBeLessThan(6_000);
 });
 
 it("keeps the peer-only thread import off every session endpoint", () => {

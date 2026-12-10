@@ -1103,15 +1103,6 @@ const agentTaskBindingFields = {
    * caller cannot grant it. Absent on tasks bound before the capability existed.
    */
   browserTasks: Schema.optional(Schema.Literal(true)),
-  externalOwner: Schema.optional(
-    Schema.Struct({
-      environmentId: EnvironmentId,
-      clientSessionId: TrimmedNonEmptyString,
-      externalSessionKey: Sha256,
-      projectId: ProjectId,
-      ceiling: RuntimeMode,
-    }),
-  ),
 };
 const CurrentAgentTaskBinding = Schema.Struct(agentTaskBindingFields);
 /**
@@ -1157,21 +1148,6 @@ export const AgentTaskBinding = StoredAgentTaskBinding;
 
 export type AgentTaskBinding = typeof AgentTaskBinding.Type;
 
-export const AgentSessionAttachInput = Schema.Struct({
-  environmentId: EnvironmentId,
-  projectId: ProjectId,
-  workspacePath: TrimmedNonEmptyString,
-  externalSessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-});
-export type AgentSessionAttachInput = typeof AgentSessionAttachInput.Type;
-export const AgentExternalSession = Schema.Struct({
-  ...AgentSessionAttachInput.fields,
-  key: Sha256,
-  clientSessionId: TrimmedNonEmptyString,
-  ceiling: RuntimeMode,
-});
-export type AgentExternalSession = typeof AgentExternalSession.Type;
-
 export const AgentRolesInput = Schema.Struct({
   role: Schema.optional(AgentRole).annotate({
     description:
@@ -1180,7 +1156,6 @@ export const AgentRolesInput = Schema.Struct({
   browser: Schema.optional(AgentTaskBrowser),
   executionRequirement: Schema.optional(AgentExecutionRequirement),
   runtimeMode: Schema.optional(RuntimeMode),
-  externalSessionKey: Schema.optional(Sha256),
   taskClass: AgentTaskClass,
   readOnly: Schema.optional(Schema.Boolean),
   sourceRevision: Schema.optional(TrimmedNonEmptyString),

@@ -731,8 +731,6 @@ it.effect(
     ),
 );
 
-// Delegation itself is routed to external work, so the hidden probe is a tool that acts as the
-// calling thread and nothing else.
 it.effect("only a full-access client may change a thread's own agent mode", () =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
@@ -814,8 +812,8 @@ it.effect("hides act-as-caller tools from a client caller", () =>
     const server = yield* McpServer.McpServer;
     const error = yield* server
       .callTool({
-        name: "request_secret",
-        arguments: { label: "Deploy token", reason: "Sign in to the deploy console." },
+        name: "delegate_task",
+        arguments: { task: "Review", mode: "async" },
       })
       .pipe(
         Effect.flip,
@@ -825,7 +823,7 @@ it.effect("hides act-as-caller tools from a client caller", () =>
         ),
         Effect.provideService(McpSchema.McpServerClient, client),
       );
-    expect(error.message).toContain("Tool 'request_secret' not found");
+    expect(error.message).toContain("Tool 'delegate_task' not found");
   }).pipe(
     Effect.provide(
       layerOrchestratorToolkit.pipe(

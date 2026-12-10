@@ -114,9 +114,6 @@ import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
-import { WorkspaceToolkit } from "./toolkits/workspace/tools.ts";
-import * as WorkspaceHandlers from "./toolkits/workspace/handlers.ts";
-import * as WorkspaceInspection from "../workspace/WorkspaceInspection.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as BitwardenSecrets from "../secrets/BitwardenSecrets.ts";
 import * as BrowserLogins from "../secrets/BrowserLogins.ts";
@@ -1740,12 +1737,7 @@ const provideRegistrationServices = <Services>() =>
 const listsInScope = (name: string, scope: McpInvocationContext.McpInvocationScope | undefined) => {
   if (scope?.thread === undefined) return true;
   if (isPullRequestTool(name) && scope.slipJay === true) return false;
-  switch (toolFamily(name)) {
-    case "champions":
-      return scope.champion === true;
-    case "report":
-      return false;
-  }
+  if (toolFamily(name) === "champions") return scope.champion === true;
   return (
     name !== "t3_background_wait" ||
     scope.providerDriver === "claudeAgent" ||
@@ -1926,11 +1918,6 @@ export const layerProjectRegistration = toolkitRegistration(
   ProjectToolkit,
   ProjectHandlers.layer,
 ).pipe(Layer.provide(WorkspaceProvider.layer));
-
-export const layerWorkspaceInspectionToolkit = toolkitRegistration(
-  WorkspaceToolkit,
-  WorkspaceHandlers.layer,
-).pipe(Layer.provide(WorkspaceInspection.layer.pipe(Layer.provide(ProcessRunner.layer))));
 
 const layerThemeToolkit = toolkitRegistration(ThemeToolkit, ThemeHandlers.layer).pipe(
   Layer.provide(ThreadCommandExecutor.layer),
@@ -2374,7 +2361,6 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,
-  layerWorkspaceInspectionToolkit,
   layerProjectRegistration,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,

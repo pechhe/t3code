@@ -11,15 +11,17 @@ app is used exactly as installed, with one provider entry pointing at it.
 ## Before you start
 
 - FluidVoice on the same Mac, with its notch, dictation and Command window.
-- T3 Code running, and this CLI signed in to it once. The endpoint is the
+- T3 Code running, and the bridge signed in to it once. The endpoint is the
   environment's MCP address — the URL behind **Copy MCP URL** in
   **Settings → Connections**, which ends in `/mcp`:
 
   ```sh
-  t3 agent login --endpoint http://127.0.0.1:3773/mcp
+  t3 voice-bridge login --endpoint http://127.0.0.1:3773/mcp
   ```
 
-  The bridge reuses that credential, so there is nothing else to sign in to.
+  Open the printed link in a browser to approve it. When the sign-in expires,
+  run the same command again; `t3 voice-bridge logout --endpoint …` removes it
+  from this Mac.
 
 - That sign-in approved in **Settings → Connections** with **Supervised** access or
   above. Read-only access can list models but cannot start threads.

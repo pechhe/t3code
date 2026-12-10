@@ -8,10 +8,8 @@ import { resolveRoleModelEntries } from "@t3tools/shared/agentPolicyList";
 import { RUNNABLE_CANDIDATE_REASONS, roleModelAvailability } from "./roleModelAvailability.ts";
 import { defaultChildMode, exceedsCaller } from "./delegationRuntime.ts";
 import { checkWriterWorkspace } from "./writerWorkspacePreflight.ts";
-import * as AuthSessions from "../persistence/AuthSessions.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Option from "effect/Option";
-import * as DateTime from "effect/DateTime";
 import {
   AGENT_ROLE_GUIDANCE,
   type RunSetupRouting,
@@ -25,9 +23,7 @@ import {
   OrchestrationV2GetThreadProjectionError,
   type AgentRolesInput,
   type AgentRolesResult,
-  AgentExternalSession,
   type AgentPolicySnapshot,
-  AuthSessionId,
   type AgentTaskBinding,
   type AgentTaskHandoff,
   type AgentPolicyManifest,
@@ -150,7 +146,7 @@ export type WorkspaceOccupant = {
   readonly workspacePath: string;
   /** When the thread last asked for a run, in epoch milliseconds; null before its first. */
   readonly lastRunRequestedAt: number | null;
-  /** The accountable lead: its root thread, or the external session key. */
+  /** The accountable lead: its root thread. */
   readonly owner: string;
   readonly workId: string | null;
   readonly attemptId: string | null;
@@ -198,10 +194,6 @@ export type BlockedRoleObservation = {
   readonly caller?: ModelSelection;
 };
 const MAX_TRACKED_BLOCKED_THREADS = 500;
-/** Candidate reasons for a model an account can start now, whichever the resolver chose. */
-const decodeExternalSession = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(AgentExternalSession),
-);
 /** What a `ui` or `mixed` task class changes: the implementer checks its result as a user sees it. */
 export const UI_TASK_INSTRUCTION =
   "This task changes what a user sees. Check your work in a browser with browser_* before handing it back, and keep screenshots of the finished result to report with it.";
@@ -1431,41 +1423,6 @@ const make = Effect.gen(function* () {
       // A task a retired trial assigned keeps that model for every later round and restart.
       const treatment = input.binding.assigned ?? undefined;
       yield* workspace(input.binding, input, input.binding.sourceAccess === "scoped-write");
-      const owner = input.binding.externalOwner;
-      if (owner !== undefined) {
-        const auth = yield* Effect.serviceOption(AuthSessions.AuthSessionRepository);
-        if (Option.isNone(auth)) return yield* new ManagedAgentError({ reason: "revoked" });
-        const session = yield* auth.value
-          .getById({ sessionId: AuthSessionId.make(owner.clientSessionId) })
-          .pipe(Effect.mapError((cause) => new ManagedAgentError({ reason: "revoked", cause })));
-        const now = yield* DateTime.now;
-        if (
-          Option.isNone(session) ||
-          session.value.subject !== "mcp-client" ||
-          session.value.revokedAt !== null ||
-          session.value.expiresAt.epochMilliseconds <= now.epochMilliseconds ||
-          !session.value.scopes.includes("orchestration:operate")
-        )
-          return yield* new ManagedAgentError({ reason: "revoked" });
-        const rows = yield* sql<{
-          payload_json: string;
-        }>`SELECT payload_json FROM external_agent_sessions WHERE session_key = ${owner.externalSessionKey}`.pipe(
-          Effect.mapError((cause) => new ManagedAgentError({ reason: "revoked", cause })),
-        );
-        if (rows[0] === undefined) return yield* new ManagedAgentError({ reason: "revoked" });
-        const registered = yield* decodeExternalSession(rows[0].payload_json).pipe(
-          Effect.mapError((cause) => new ManagedAgentError({ reason: "revoked", cause })),
-        );
-        if (
-          registered.clientSessionId !== owner.clientSessionId ||
-          registered.environmentId !== owner.environmentId ||
-          registered.projectId !== owner.projectId ||
-          registered.ceiling !== owner.ceiling ||
-          registered.workspacePath !== input.workspacePath ||
-          exceedsCaller(input.ceiling, owner.ceiling)
-        )
-          return yield* new ManagedAgentError({ reason: "revoked" });
-      }
       const snapshot = yield* store
         .get(input.binding.policyHash)
         .pipe(Effect.mapError((cause) => new ManagedAgentError({ reason: "policy", cause })));

@@ -3,8 +3,6 @@ import {
   SecretsListInput,
   SecretsListResult,
   SecretIdInput,
-  AgentSessionAttachInput,
-  AgentExternalSession,
   AgentRolesInput,
   AgentRolesResult,
   OrchestratorMcpCapabilitiesInput,
@@ -96,17 +94,6 @@ const threadMetadataDependencies = [
   ThreadMetadataMcpService.ThreadMetadataMcpService,
 ];
 
-const AgentSessionAttachTool = Tool.make("agent_session_attach", {
-  description:
-    "Attach an authenticated external main-agent session to an exact existing workspace in this environment and project. No model is started. The returned key scopes subsequent managed delegate_task calls to this OAuth client; reconnect with the same externalSessionId to recover it.",
-  parameters: AgentSessionAttachInput,
-  success: AgentExternalSession,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Readonly, false)
-  .annotate(Tool.Idempotent, true);
 const AgentRolesTool = Tool.make("agent_roles", {
   description:
     "Discover scout, browser, reviewer, advisor and implementer presets; `implementer` also serves a whole Spec (delegate_task forgeItem). Returns guidance, authority, models, notes, effort and availability, not launch authority. Pass role for its child instructions. Choose by task fit, not order; pass delegate_task target.model. Multi-model pools have no default, even during outages; a sole model may be inferred (accounts/aliases aren't choices). Pass model to check eligibility; models are routed models, each available when any account can serve it, and usageLimited lists only models no account can serve now, with when one returns. Browser defaults integrated; browser.backend='phi' checks Phi. Every review kind (change, Spec, pre-mortem) uses the reviewer's one list.",
@@ -170,7 +157,8 @@ const DelegateTaskTool = Tool.make("delegate_task", {
 })
   .annotate(Tool.Title, "Delegate a child task")
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.OpenWorld, false);
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TaskStatusTool = Tool.make("task_status", {
   description:
@@ -184,11 +172,12 @@ const TaskStatusTool = Tool.make("task_status", {
   .annotate(Tool.Title, "Get delegated task status")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
-  .annotate(Tool.Idempotent, true);
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const TaskCancelTool = Tool.make("task_cancel", {
   description:
-    "External OAuth callers can cancel only their owned managed tasks; otherwise this needs an agent inside a T3 thread. Stop a delegated task by `taskId` and dispose its automatic parent delivery: its child thread stops like a user Stop, its running and queued turns are cancelled, its pull request watches end, and the tasks it delegated stop too. A terminal task returns its status, and its published result remains available.",
+    "Needs an agent inside a T3 thread. Stop a delegated task by `taskId` and dispose its automatic parent delivery: its child thread stops like a user Stop, its running and queued turns are cancelled, its pull request watches end, and the tasks it delegated stop too. A terminal task returns its status, and its published result remains available.",
   parameters: OrchestratorMcpTaskCancelInput,
   success: OrchestratorMcpTaskCancelResult,
   failure: OrchestratorMcpFailure,
@@ -196,7 +185,8 @@ const TaskCancelTool = Tool.make("task_cancel", {
   dependencies,
 })
   .annotate(Tool.Title, "Cancel delegated task")
-  .annotate(Tool.Destructive, true);
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
 const WorkflowStopTool = Tool.make("t3_workflow_stop", {
   description:
@@ -530,7 +520,6 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWhileLinksOff);
 
 export const OrchestratorToolkit = Toolkit.make(
-  AgentSessionAttachTool,
   AgentRolesTool,
   OrchestratorCapabilitiesTool,
   AskAdviceTool,

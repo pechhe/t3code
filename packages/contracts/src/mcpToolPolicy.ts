@@ -17,10 +17,8 @@ export type ToolFamily =
   | "queue"
   | "worktree"
   | "project"
-  | "inspection"
   | "peer"
   | "leaf"
-  | "report"
   | "learnings"
   | "web"
   | "superseded";
@@ -121,8 +119,6 @@ export const toolFamily = (name: string): ToolFamily => {
   // Narrow web readers search Champion learnings too, so these stay apart from Champion writes.
   if (LEARNING_READ_TOOLS.has(name)) return "learnings";
   if (name.startsWith("t3_champions_")) return "champions";
-  // Source inspection is for external OAuth clients; no session endpoint lists it.
-  if (name.startsWith("workspace_")) return "inspection";
   // A linked environment's server calls these to hand a thread over or watch one; no agent session lists them.
   if (name === "t3_thread_import" || name === "t3_thread_watch_status") return "peer";
   if (name.startsWith("browser_")) return "browser";
@@ -144,7 +140,6 @@ export const toolFamily = (name: string): ToolFamily => {
   if (name.startsWith("t3_environment_")) return "workspace";
   if (name === "t3_terminal_read") return "workspace";
   if (name.startsWith("t3_thread_") && !CORE_THREAD_TOOLS.has(name)) return "workspace";
-  if (name === "agent_session_attach") return "report";
   return "control";
 };
 
@@ -201,7 +196,7 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   "watch",
 ]);
 
-/** Everything an agent session can use; `inspection` and `peer` serve outside clients and links. */
+/** Everything an agent session can use; `peer` serves links. */
 const EDITOR: ReadonlySet<ToolFamily> = new Set([
   "champions",
   "decision",

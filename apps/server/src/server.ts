@@ -8,7 +8,6 @@ import * as WorkspaceProvider from "./project/WorkspaceProvider.ts";
 import * as SlipJayLandings from "./project/SlipJayLandings.ts";
 import * as SlipJayReleases from "./project/SlipJayReleases.ts";
 import * as SlipJaySettings from "./project/SlipJaySettings.ts";
-import * as ExternalWork from "./agents/ExternalAgentWorkService.ts";
 import * as ManagedAgent from "./agents/ManagedAgentService.ts";
 import * as AgentPolicySettings from "./agents/AgentPolicySettingsService.ts";
 import * as PiAccounts from "./provider/PiAccountsService.ts";
@@ -823,7 +822,6 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       yield* (yield* UnusedThreadExpiryReactor.UnusedThreadExpiryReactor).start();
     }),
   ).pipe(Layer.provide(UnusedThreadExpiryReactor.layer)),
-  ExternalWork.layer.pipe(Layer.provide(ProcessRunner.layer)),
   AgentAwarenessRelay.layer,
   ProviderHostPathWatcher.layer.pipe(Layer.provide(layerDesktopTelemetryReceiver)),
   HeldHooksWaker.layer,

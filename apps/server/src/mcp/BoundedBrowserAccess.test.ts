@@ -127,18 +127,7 @@ it("grants bounded browsing only from what the server recorded about the thread"
   }
   // A subagent missing its task record is not an ordinary thread.
   expect(boundedBrowserEligible(shell({ lineage: subagent }))).toBe(false);
-  // Work owned by an outside client or another environment is never granted it.
-  expect(
-    boundedBrowserEligible(
-      shell({
-        agentTask: task("reviewer", {
-          browserTasks: true,
-          externalOwner: {} as NonNullable<AgentTaskBinding["externalOwner"]>,
-        }),
-        lineage: subagent,
-      }),
-    ),
-  ).toBe(false);
+  // Work from another environment is never granted it.
   expect(boundedBrowserEligible(shell({ linkOrigin: { sessionId: "peer", label: "Peer" } }))).toBe(
     false,
   );

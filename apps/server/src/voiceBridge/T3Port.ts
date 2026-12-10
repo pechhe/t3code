@@ -4,8 +4,8 @@ import type { ModelSelection } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type * as AgentCliClient from "../cli/AgentCliClient.ts";
 import type { ProviderModels } from "./Catalog.ts";
+import type * as McpOAuthClient from "./McpOAuthClient.ts";
 import { encodeModelId } from "./ModelId.ts";
 
 /**
@@ -179,12 +179,11 @@ const decode = <A>(
 const originOf = (endpoint: string): string => new URL(endpoint).origin;
 
 /**
- * The MCP-backed port. It reuses the CLI's own MCP client and credential, so a
- * machine that ran `t3 agent login` once can run the bridge with no extra setup.
+ * The MCP-backed port, signed in with the credential `t3 voice-bridge login` saved.
  * `endpoint` is the environment's MCP address, ending in `/mcp`.
  */
 export const makePort = (
-  client: Pick<AgentCliClient.AgentCliClient["Service"], "call">,
+  client: Pick<McpOAuthClient.McpOAuthClient["Service"], "call">,
   endpoint: string,
 ): VoiceBridgePort => {
   const call = (tool: string, args: Readonly<Record<string, unknown>>) =>
