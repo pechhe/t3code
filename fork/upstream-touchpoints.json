@@ -109,8 +109,13 @@
     },
     {
       "path": "apps/web/src/components/chat/DraftHeroHeadline.tsx",
-      "maxChangedLines": 661,
-      "reason": "Upstream draft hero component; keep fork headline UI in sibling components."
+      "maxChangedLines": 519,
+      "reason": "Upstream draft hero component; kept as a 1-line re-export to ForkDraftHeroHeadline.tsx."
+    },
+    {
+      "path": "apps/web/src/components/chat/ModelListRow.tsx",
+      "maxChangedLines": 175,
+      "reason": "Upstream model picker row; keep inline rename and fork row UI in InlineModelRenameInput.tsx and ModelListRowFork.tsx."
     },
     {
       "path": "apps/web/index.html",

@@ -18,7 +18,7 @@ import { AccountStateBadge, accountSource } from "../accounts/AccountAvailabilit
 import { Button } from "../ui/button";
 import { ComboboxItem } from "../ui/combobox";
 import { getPooledModelLabel, savePooledModelLabel, selectModelSlotLabels } from "./modelLabels";
-import { InlineModelRenameInput } from "./ModelListRow";
+import { InlineModelRenameInput } from "./InlineModelRenameInput";
 import type { ModelPickerPooling } from "./modelPickerPooling";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 

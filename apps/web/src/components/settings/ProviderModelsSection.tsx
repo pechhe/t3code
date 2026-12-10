@@ -17,7 +17,7 @@ import { cn } from "../../lib/utils";
 import { sortModelsForProviderInstance } from "../../modelOrdering";
 import { MAX_CUSTOM_MODEL_LENGTH } from "../../modelSelection";
 import { getCustomModelLabel, saveModelLabel, selectModelSlotLabels } from "../chat/modelLabels";
-import { InlineModelRenameInput } from "../chat/ModelListRow";
+import { InlineModelRenameInput } from "../chat/InlineModelRenameInput";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getDisplayModelName } from "../chat/providerIconUtils";
 import { Button } from "../ui/button";
