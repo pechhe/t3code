@@ -6,7 +6,6 @@ import { invalidOptionSelections } from "../provider/modelSelectionValidation.ts
 import * as Digest from "effect/crypto/Digest";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import {
-  type AgentRole,
   CommandId,
   ProviderDriverKind,
   type RunId,
@@ -79,7 +78,6 @@ import {
   type ServerProvider,
   type ServerProviderModel,
   ThreadId,
-  type OrchestrationV2ParkedWaitTarget,
   latestProviderTurnForAttempt,
   resolveProjectProviderInstanceEnabled,
   SECRET_REQUEST_UNSAVED_NOTE,
@@ -102,7 +100,6 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
-import { parseForgeReference } from "@t3tools/shared/forgeLinks";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -132,12 +129,6 @@ import {
   delegatedTaskRuns,
   runOutcome,
 } from "../orchestration-v2/RestartBackgroundNote.ts";
-import {
-  decideThreadWatch,
-  queuedThreadWatchWakes,
-  threadWatchRefusal,
-  watchedThreadRecords,
-} from "../orchestration-v2/threadWatch.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
@@ -156,7 +147,6 @@ import {
   type McpThreadInvocationScope,
   requireThreadScope,
   threadLinkFor,
-  assertSettingsWrite,
 } from "./McpInvocationContext.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -177,13 +167,16 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as SlipJayLandings from "../project/SlipJayLandings.ts";
-import { DEFAULT_WAIT_MS, parkedWaitTargetsEqual } from "../orchestration-v2/parkedWait.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
 import { occupantsEverywhere as occupantsInAllProjects } from "../agents/workspaceIdentity.ts";
 import * as ReleaseApprovals from "../releases/ReleaseApprovals.ts";
 import { logUserAsked, refuseImplementStance, requireUserAsked } from "./delegationLimits.ts";
 import * as ManagedDelegation from "./ManagedDelegation.ts";
 import { managedTaskHandoff } from "./ManagedDelegation.ts";
+import * as OrchestratorReleaseApproval from "./OrchestratorReleaseApproval.ts";
+import * as OrchestratorSavedSecrets from "./OrchestratorSavedSecrets.ts";
+import * as OrchestratorScheduledTasks from "./OrchestratorScheduledTasks.ts";
+import * as ThreadWatchMcpService from "./ThreadWatchMcpService.ts";
 
 // Return recoverable handles before common MCP client timeouts expire.
 const DEFAULT_WAIT_TIMEOUT_MS = 30_000;
@@ -1553,45 +1546,6 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  /** Why T3 cannot tell when `target` reaches Production, if it cannot. */
-  const productionRefusal = Effect.fn("OrchestratorMcpService.productionRefusal")(function* (
-    watcher: { readonly projectId: ProjectId; readonly worktreePath: string | null },
-    target: Extract<OrchestrationV2ParkedWaitTarget, { readonly kind: "production" }>,
-  ) {
-    if (!/^[0-9a-f]{7,64}$/i.test(target.commitId)) {
-      return "Name the published commit by its hexadecimal id.";
-    }
-    const projectId = target.projectId ?? watcher.projectId;
-    const project = yield* requireProject(projectId);
-    return yield* SlipJayLandings.productionWaitRefusal(slipJay, {
-      projectId,
-      checkouts: [
-        ...(projectId === watcher.projectId && watcher.worktreePath !== null
-          ? [watcher.worktreePath]
-          : []),
-        project.workspaceRoot,
-      ],
-    });
-  });
-
-  /** The Build item a landing published `commitId` for, as clients name it; else none. */
-  const productionSubject = Effect.fn("OrchestratorMcpService.productionSubject")(function* (
-    threadId: ThreadId,
-    commitId: string,
-  ) {
-    if (Option.isNone(slipJay)) return undefined;
-    const landings = yield* slipJay.value.landings;
-    const spec = landings.find(
-      (landing) =>
-        landing.commitId !== undefined &&
-        (landing.commitId.startsWith(commitId) || commitId.startsWith(landing.commitId)),
-    )?.spec;
-    if (spec === undefined) return undefined;
-    const found = yield* forgeWorkItems.mentions({ threadId, numbers: [spec] }).pipe(Effect.option);
-    const ref = Option.getOrUndefined(found)?.items.find((view) => view.number === spec)?.item?.ref;
-    return ref ?? `Build #${spec}`;
-  });
-
   const listProjects = projects
     .listShells()
     .pipe(
@@ -2128,54 +2082,6 @@ const make = Effect.gen(function* () {
       supportedRuntimeModes: provider.supportedRuntimeModes,
     };
   });
-
-  const validateScheduledModel = Effect.fn("OrchestratorMcpService.validateScheduledModel")(
-    function* (
-      projectId: ProjectId,
-      selection: ModelSelection,
-      agentRole: AgentRole | null | undefined,
-    ) {
-      if (agentRole != null) {
-        return yield* failure("invalid_request", "Choose modelSelection or agentRole, not both.");
-      }
-      const providers = yield* loadProviders;
-      const provider = providers.find((candidate) => candidate.instanceId === selection.instanceId);
-      if (provider === undefined) {
-        return yield* failure(
-          "provider_unavailable",
-          `Provider instance ${selection.instanceId} is not registered.`,
-        );
-      }
-      const constraints = providerConstraints(
-        provider,
-        (yield* loadOrchestrationCapableInstanceIds()).has(selection.instanceId),
-      );
-      if (
-        constraints.length > 0 ||
-        !(yield* threadManagement.isProviderInstanceEnabledForProject({
-          projectId,
-          instanceId: selection.instanceId,
-        }))
-      ) {
-        return yield* failure(
-          "provider_unavailable",
-          `Provider ${selection.instanceId} is unavailable or disabled for this project.`,
-        );
-      }
-      yield* requireAdvertisedModel(provider, selection.model);
-      const descriptors = advertisedModel(provider, selection.model)?.capabilities
-        ?.optionDescriptors;
-      const options = withLegacyUltracodeEffort(descriptors, selection.options);
-      const invalid = invalidOptionSelections(options ?? [], descriptors);
-      if (invalid.length > 0) {
-        return yield* failure(
-          "invalid_request",
-          `Model ${selection.model} on provider ${selection.instanceId} rejected options: ${invalid.join(" ")}`,
-        );
-      }
-      return { ...selection, ...(options === undefined ? {} : { options }) };
-    },
-  );
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
@@ -2839,6 +2745,45 @@ const make = Effect.gen(function* () {
     waitForTask,
   });
 
+  const threadWatches = ThreadWatchMcpService.make({
+    threadManagement,
+    forgeWorkItems,
+    slipJay,
+    failure,
+    errorMessage,
+    isThreadManagementError,
+    threadManagementFailure,
+    loadWatchWakeRecords: (threadId) =>
+      loadThreadRecords(threadId, ["runs", "messages"], { messageRoles: ["user"] }),
+    pageIncludesRunResult,
+    requireCapability,
+    requireProject,
+    requestKey,
+    stableCommandId,
+  });
+  const savedSecretTools = OrchestratorSavedSecrets.make({
+    savedSecrets,
+    secretRequests,
+    failure,
+    requestKey,
+    loadThreadCaller,
+    loadCallerRuns: (scope) => loadCaller(scope, ["runs"]),
+  });
+  const requestReleaseApproval = OrchestratorReleaseApproval.make({
+    releaseApprovals,
+    failure,
+    loadThreadCaller,
+  });
+  const validateScheduledModel = OrchestratorScheduledTasks.make({
+    failure,
+    loadProviders,
+    loadOrchestrationCapableInstanceIds,
+    providerConstraints,
+    isProviderInstanceEnabledForProject: threadManagement.isProviderInstanceEnabledForProject,
+    requireAdvertisedModel,
+    validateModelOptions,
+  });
+
   const service: OrchestratorMcpService["Service"] = OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
@@ -2896,11 +2841,7 @@ const make = Effect.gen(function* () {
         ...(input.championId === undefined ? {} : { championId: input.championId }),
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
-        ...(input.modelSelection !== undefined
-          ? { agentRole: null }
-          : input.agentRole === undefined
-            ? {}
-            : { agentRole: input.agentRole }),
+        ...OrchestratorScheduledTasks.scheduledAgentRole(input),
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         createdBy: "agent",
@@ -3028,11 +2969,7 @@ const make = Effect.gen(function* () {
                   input.modelSelection,
                   input.agentRole,
                 ),
-          ...(input.modelSelection !== undefined
-            ? { agentRole: null }
-            : input.agentRole === undefined
-              ? {}
-              : { agentRole: input.agentRole }),
+          ...OrchestratorScheduledTasks.scheduledAgentRole(input),
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
@@ -3063,39 +3000,8 @@ const make = Effect.gen(function* () {
         return { scheduledTaskId: existing.id, deleted: true };
       },
     ),
-    searchSecrets: Effect.fn("OrchestratorMcpService.searchSecrets")(function* (scope, input) {
-      yield* loadThreadCaller(scope, "search_secrets");
-      if (Option.isNone(savedSecrets))
-        return yield* failure(
-          "orchestration_error",
-          "Bitwarden is not configured on this environment.",
-        );
-      return yield* savedSecrets.value
-        .list(input)
-        .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
-    }),
-    deleteSecret: Effect.fn("OrchestratorMcpService.deleteSecret")(function* (scope, input) {
-      const { parent, limits } = yield* loadCaller(scope, ["runs"]);
-      yield* assertSettingsWrite(
-        scope,
-        parent !== undefined &&
-          ThreadManagementService.latestActiveRun(parent)?.vaultWriteAuthorized === true,
-      );
-      if (limits.runtimeMode !== "full-access" || limits.interactionMode !== "default")
-        return yield* failure(
-          "capability_denied",
-          "Deleting saved secrets requires full-access/default mode.",
-        );
-      if (Option.isNone(savedSecrets))
-        return yield* failure(
-          "orchestration_error",
-          "Bitwarden is not configured on this environment.",
-        );
-      yield* savedSecrets.value
-        .remove(input.id)
-        .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
-      return { deleted: true };
-    }),
+    searchSecrets: savedSecretTools.searchSecrets,
+    deleteSecret: savedSecretTools.deleteSecret,
     requestSecret: Effect.fn("OrchestratorMcpService.requestSecret")(function* (scope, input) {
       const { scope: threadScope, parent } = yield* loadThreadCaller(scope, "request_secret");
       const threadId = threadScope.thread.threadId;
@@ -3111,61 +3017,10 @@ const make = Effect.gen(function* () {
         );
       }
       if (input.savedSecretId !== undefined && input.secretKey === undefined) {
-        if (input.storage === "temporary" || input.value !== undefined)
-          return yield* failure(
-            "invalid_request",
-            "Reusing a saved secret requires storage bws and no pasted value.",
-          );
-        const delivered = yield* secretRequests
-          .deliverSaved({
-            id: input.savedSecretId,
-            threadId,
-            requestNamespace: scope.requestNamespace,
-            requestKey: yield* requestKey(input.clientRequestId),
-            ...(input.delivery === undefined ? {} : { delivery: input.delivery }),
-            label: input.label,
-          })
-          .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
-        return { status: "saved" as const, ...delivered };
+        return yield* savedSecretTools.deliverSaved(scope, threadId, input, input.savedSecretId);
       }
-      let secretProjectId: string | undefined;
-      if (input.storage === "bws") {
-        if (input.secretKey?.startsWith("BROWSER_LOGIN_"))
-          return yield* failure(
-            "invalid_request",
-            "Manage browser logins in Settings; use them through the bounded browser saved-login binding.",
-          );
-        if (!input.secretKey || input.value !== undefined)
-          return yield* failure(
-            "invalid_request",
-            "A Bitwarden save needs secretKey and a secure card, not a pasted value.",
-          );
-        if (Option.isNone(savedSecrets))
-          return yield* failure(
-            "orchestration_error",
-            "Bitwarden is not configured on this environment.",
-          );
-        const listing = yield* savedSecrets.value
-          .list({ query: input.secretKey, limit: 100 })
-          .pipe(Effect.mapError((error) => failure("orchestration_error", error.message)));
-        secretProjectId = listing.projectId;
-        if (
-          input.savedSecretId === undefined &&
-          listing.entries.some((entry) => entry.key === input.secretKey)
-        )
-          return yield* failure(
-            "invalid_request",
-            "That key exists. Reuse its ID, or explicitly select it for replacement.",
-          );
-        if (
-          input.savedSecretId !== undefined &&
-          !listing.entries.some((entry) => entry.id === input.savedSecretId)
-        )
-          return yield* failure(
-            "invalid_request",
-            "Select the existing secret by its current name and ID before replacing it.",
-          );
-      }
+      const secretProjectId =
+        input.storage === "bws" ? yield* savedSecretTools.validateSave(input) : undefined;
       if (
         input.fields !== undefined &&
         (input.value !== undefined || input.delivery === "secretRef")
@@ -3348,38 +3203,7 @@ const make = Effect.gen(function* () {
       return { status, secretRef: secretRef.value };
     }),
 
-    requestReleaseApproval: Effect.fn("OrchestratorMcpService.requestReleaseApproval")(
-      function* (scope, input) {
-        const { scope: threadScope, parent } = yield* loadThreadCaller(
-          scope,
-          "request_release_approval",
-        );
-        const run = ThreadManagementService.latestActiveRun(parent);
-        if (
-          run === undefined ||
-          run.rootNodeId === null ||
-          run.providerInstanceId !== threadScope.thread.providerInstanceId
-        ) {
-          return yield* failure(
-            "parent_not_active",
-            "Asking for a release approval requires an active run owned by this MCP provider session.",
-          );
-        }
-        return yield* releaseApprovals
-          .request(
-            { threadId: threadScope.thread.threadId, runId: run.id, nodeId: run.rootNodeId },
-            input,
-          )
-          .pipe(
-            Effect.mapError((error) =>
-              failure(
-                "orchestration_error",
-                `Could not request the release approval: ${error.message}`,
-              ),
-            ),
-          );
-      },
-    ),
+    requestReleaseApproval,
 
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
       const { parent, limits } = yield* loadCaller(scope, []);
@@ -3987,78 +3811,7 @@ const make = Effect.gen(function* () {
           }
         }
       }
-      // Reading the result a wait would wake the caller with ends the wait, so the wake cannot
-      // arrive after the caller has moved on.
-      const callerWatches = parent?.thread.parkedWaits ?? [];
-      const callerWatchesTarget = callerWatches.some(
-        (watch) => watch.target.kind === "thread" && watch.target.threadId === target.thread.id,
-      );
-      if (
-        parent !== undefined &&
-        scope.thread !== undefined &&
-        (input.textOffset ?? 0) === 0 &&
-        (callerWatchesTarget ||
-          (callerWatches.length > 0 &&
-            queuedThreadWatchWakes(
-              yield* loadThreadRecords(scope.thread.threadId, ["runs", "messages"], {
-                messageRoles: ["user"],
-              }),
-              target.thread.id,
-            ).length > 0))
-      ) {
-        const watched = yield* threadManagement
-          .getThreadRecords(
-            target.thread.id,
-            watchedThreadRecords.fields,
-            watchedThreadRecords.filter,
-          )
-          .pipe(Effect.mapError(threadManagementFailure));
-        const decision = decideThreadWatch(watched);
-        if (decision !== undefined && "resultRun" in decision) {
-          const resultRecords = yield* threadManagement
-            .getThreadRecords(target.thread.id, ["messages", "turnItems", "providerTurns"], {
-              messageRoles: ["assistant"],
-              messageRunIds: [decision.resultRun.id],
-              turnItemRunIds: [decision.resultRun.id],
-              turnItemTypes: ["assistant_message", "error"],
-              providerTurnAttemptIds:
-                decision.resultRun.activeAttemptId === null
-                  ? []
-                  : [decision.resultRun.activeAttemptId],
-            })
-            .pipe(Effect.mapError(threadManagementFailure));
-          if (
-            pageIncludesRunResult({
-              items,
-              target: resultRecords,
-              run: decision.resultRun,
-            })
-          ) {
-            yield* threadManagement
-              .dispatch({
-                type: "thread.thread-watch",
-                commandId: stableCommandId({
-                  scope,
-                  requestKey: yield* requestKey(undefined),
-                  operation: "thread-read-unwatch",
-                }),
-                threadId: scope.thread.threadId,
-                watchedThreadId: target.thread.id,
-                watching: false,
-              })
-              .pipe(
-                Effect.mapError((error) =>
-                  isThreadManagementError(error)
-                    ? threadManagementFailure(error)
-                    : failure(
-                        "orchestration_error",
-                        `Unable to end the watch on thread ${target.thread.id}: ${errorMessage(error)}`,
-                      ),
-                ),
-              );
-          }
-        }
-      }
+      yield* threadWatches.acknowledgeRead(scope, parent?.thread, target.thread.id, input, items);
       return {
         environmentId: scope.environmentId,
         thread,
@@ -4194,192 +3947,7 @@ const make = Effect.gen(function* () {
         ...(result.run?.output === undefined ? {} : { output: result.run.output.value }),
       } satisfies OrchestratorMcpThreadWaitResult;
     }),
-    watchThread: Effect.fn("OrchestratorMcpService.watchThread")(
-      function* (scope, input, watching, remote) {
-        yield* requireCapability(scope);
-        const { thread } = yield* requireThreadScope(scope, watching ? "watch" : "unwatch");
-        const watcher = yield* threadManagement
-          .getThreadShell(thread.threadId)
-          .pipe(Effect.mapError(threadManagementFailure));
-        if (watcher === null || watcher.deletedAt !== null) {
-          return yield* failure("thread_not_found", `Thread ${thread.threadId} was not found.`);
-        }
-        const watchCommandId = stableCommandId({
-          scope,
-          requestKey: yield* requestKey(undefined),
-          operation: watching ? "watch" : "unwatch",
-        });
-        const dispatchWatch = (command: Parameters<typeof threadManagement.dispatch>[0]) =>
-          threadManagement
-            .dispatch(command)
-            .pipe(
-              Effect.mapError((error) =>
-                isThreadManagementError(error)
-                  ? threadManagementFailure(error)
-                  : failure(
-                      "orchestration_error",
-                      `Unable to update watch: ${errorMessage(error)}`,
-                    ),
-              ),
-            );
-        if (input.target.kind === "owner") {
-          const question = input.target.question;
-          yield* dispatchWatch({
-            type: "thread.thread-watch",
-            commandId: watchCommandId,
-            threadId: watcher.id,
-            target: { kind: "owner", ...(question === undefined ? {} : { question }) },
-            watching,
-          });
-          return {
-            target: { kind: "owner" as const, ...(question === undefined ? {} : { question }) },
-            watching,
-            wasWatching: watcher.ownerWait !== undefined,
-          };
-        }
-        // A watch keeps the canonical number, however the agent named the item.
-        const named = input.target;
-        const resolveNumber = (reference: string) =>
-          forgeWorkItems.resolve(reference).pipe(
-            Effect.map((item) => item.number),
-            Effect.mapError((error) => failure("invalid_request", error.message)),
-          );
-        // Stopping a watch never needs Weave for a number, and a ref is matched against the
-        // watched items' cached refs first.
-        const unwatchNumber = Effect.fnUntraced(function* (reference: string) {
-          const parsed = parseForgeReference(reference);
-          if (parsed?.kind === "number") return parsed.number;
-          const watched = (watcher.parkedWaits ?? []).flatMap((watch) =>
-            watch.target.kind === "build_item" ? [watch.target.number] : [],
-          );
-          if (parsed?.kind === "ref" && watched.length > 0) {
-            const found = yield* forgeWorkItems
-              .mentions({ threadId: watcher.id, numbers: watched })
-              .pipe(Effect.option);
-            const match = Option.getOrUndefined(found)?.items.find(
-              (view) => view.item?.ref?.toUpperCase() === parsed.ref,
-            );
-            if (match !== undefined) return match.number;
-          }
-          return yield* resolveNumber(reference);
-        });
-        const target: OrchestrationV2ParkedWaitTarget =
-          named.kind === "thread"
-            ? {
-                kind: "thread",
-                threadId: named.threadId,
-                // Naming this environment is naming no other.
-                ...(named.environmentId === undefined || named.environmentId === scope.environmentId
-                  ? {}
-                  : { environmentId: named.environmentId }),
-              }
-            : named.kind !== "build_item"
-              ? named
-              : {
-                  kind: "build_item",
-                  until: named.until,
-                  number:
-                    typeof named.number === "number"
-                      ? named.number
-                      : watching
-                        ? yield* resolveNumber(named.number)
-                        : yield* unwatchNumber(named.number),
-                };
-        const wasWatching = (watcher.parkedWaits ?? []).some((wait) =>
-          parkedWaitTargetsEqual(wait.target, target),
-        );
-        let title: string | undefined;
-        let label: string | undefined;
-        if (watching) {
-          const refusal = threadWatchRefusal(
-            watcher,
-            target.kind === "thread" && target.environmentId === undefined
-              ? target.threadId
-              : undefined,
-          );
-          if (refusal !== undefined) return yield* failure("invalid_request", refusal);
-          if (target.kind === "production") {
-            const refusalOfProduction = yield* productionRefusal(watcher, target);
-            if (refusalOfProduction !== undefined) {
-              return yield* failure("invalid_request", refusalOfProduction);
-            }
-            title = yield* productionSubject(watcher.id, target.commitId);
-          } else if (target.kind === "landing") {
-            title = `Landing ${target.operationId}`;
-          } else if (target.kind === "thread" && target.environmentId !== undefined) {
-            if (remote === undefined)
-              return yield* failure(
-                "invalid_request",
-                "A thread in another environment is watched through the watch tool.",
-              );
-            title = remote.title;
-          } else if (target.kind === "thread") {
-            const watched = yield* threadManagement
-              .getThreadShell(target.threadId)
-              .pipe(Effect.mapError(threadManagementFailure));
-            if (watched === null || watched.deletedAt !== null) {
-              return yield* failure(
-                "thread_not_found",
-                `Thread ${target.threadId} is not in this environment. To watch a thread in a linked environment, name it with environmentId.`,
-              );
-            }
-          } else if (target.kind === "build_item") {
-            const connection = yield* forgeWorkItems.connected.pipe(
-              Effect.mapError((error) => failure("invalid_request", error.message)),
-            );
-            if (!connection.connected)
-              return yield* failure(
-                "invalid_request",
-                "T3 is not connected to Weave, so it cannot watch Build items.",
-              );
-            // A mistyped number would otherwise wait forever; an unreachable Weave is retried by the sweep.
-            const found = yield* forgeWorkItems
-              .mentions({ threadId: watcher.id, numbers: [target.number] })
-              .pipe(Effect.mapError((error) => failure("invalid_request", error.message)));
-            const view = found.items.find((candidate) => candidate.number === target.number);
-            label = view?.item?.ref ?? `#${target.number}`;
-            if (view === undefined && found.unavailable !== true)
-              return yield* failure(
-                "invalid_request",
-                `Build ${label} is not a Spec or Ticket T3's Weave can see.`,
-              );
-            title = view?.item?.title.trim() || `Build #${target.number}`;
-            // A wait's title is a subject clients set in "{title} is unblocked".
-            if (view?.item?.ref != null) title = view.item.ref;
-          }
-        }
-        const expectedMinutes =
-          target.kind === "time" ? undefined : (input.expectedMinutes ?? DEFAULT_WAIT_MS / 60_000);
-        yield* dispatchWatch({
-          type: "thread.thread-watch",
-          commandId: watchCommandId,
-          threadId: watcher.id,
-          target,
-          ...(title === undefined ? {} : { title }),
-          watching,
-          ...(watching && expectedMinutes !== undefined
-            ? { expectedMs: expectedMinutes * 60_000 }
-            : {}),
-          ...(watching && input.note !== undefined ? { note: input.note } : {}),
-        });
-        if (!watching) {
-          return { target, ...(label === undefined ? {} : { label }), watching, wasWatching };
-        }
-        const after = yield* threadManagement
-          .getThreadShell(watcher.id)
-          .pipe(Effect.mapError(threadManagementFailure));
-        const started = after?.parkedWaits?.find((wait) =>
-          parkedWaitTargetsEqual(wait.target, target),
-        );
-        return {
-          target,
-          ...(label === undefined ? {} : { label }),
-          watching,
-          wasWatching,
-          ...(started?.givesUpAt === undefined ? {} : { givesUpAt: started.givesUpAt }),
-        };
-      },
-    ),
+    watchThread: threadWatches.watchThread,
     interruptThread: Effect.fn("OrchestratorMcpService.interruptThread")(function* (scope, input) {
       const { parent, limits, target } = yield* loadScopedThread(scope, input.threadId, ["runs"]);
       yield* assertLiveCallerForOtherThread(scope, parent, target);

@@ -1,3 +1,6 @@
+import * as McpForkToolRegistration from "./McpForkToolRegistration.ts";
+import { makeSessionToolkits } from "./McpSessionToolkits.ts";
+import { listedForReadOnly } from "./McpToolListingPolicy.ts";
 import { PreviewScreenshotSaveError } from "../preview/browserArtifacts.ts";
 import * as AdviceMcpService from "./AdviceMcpService.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -20,11 +23,9 @@ import { DecisionToolkit } from "./toolkits/decisions/tools.ts";
 import * as DecisionHandlers from "./toolkits/decisions/handlers.ts";
 import { ChampionsToolkit } from "./toolkits/champions/tools.ts";
 import * as ChampionsHandlers from "./toolkits/champions/handlers.ts";
-import { WebToolkit } from "./toolkits/web/tools.ts";
 import { ForgeToolkit } from "./toolkits/forge/tools.ts";
 import * as ForgeHandlers from "./toolkits/forge/handlers.ts";
 import * as ForgeReadService from "../weave/ForgeReadService.ts";
-import * as WebHandlers from "./toolkits/web/handlers.ts";
 import * as WebResearch from "./WebResearch.ts";
 import * as WorkspaceProvider from "../project/WorkspaceProvider.ts";
 import * as Cache from "effect/Cache";
@@ -36,7 +37,6 @@ import * as Fiber from "effect/Fiber";
 import * as Duration from "effect/Duration";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -51,21 +51,17 @@ import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effec
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   AuthSessionId,
-  PreviewTaskRequest,
   DeviceToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
   type RunId,
-  READ_ONLY_TOOLS,
   SESSION_TOOL_ENDPOINTS,
   hidesTool,
   type SessionEndpointKey,
-  type ToolFamily,
   RuntimeMode,
   OrchestrationV2LinkedSender,
   ThreadId,
-  toolFamily,
 } from "@t3tools/contracts";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -75,7 +71,6 @@ import * as PendingUploadOwners from "../assets/PendingUploadOwners.ts";
 import { parseBearerToken } from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { isPullRequestTool } from "@t3tools/contracts";
 import * as Champions from "../champions/ChampionService.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
@@ -95,11 +90,7 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
-import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
-import { attachTaskImages, TASK_IMAGE_TOOLS } from "./taskImages.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
-import { withProgressHeartbeat } from "./McpProgressHeartbeat.ts";
-import { summariseResultSchema } from "./McpResultSchemaSummary.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
@@ -140,8 +131,6 @@ import * as OrchestratorHandlers from "./toolkits/orchestrator/handlers.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as PreviewHandlers from "./toolkits/preview/handlers.ts";
 import * as BrowserHandlers from "./toolkits/browser/handlers.ts";
-import * as ThreadUpdateHandlers from "./toolkits/threadUpdate/handlers.ts";
-import { ThreadUpdateToolkit } from "./toolkits/threadUpdate/tools.ts";
 import * as BrowserRunHandlers from "./toolkits/browserRun/handlers.ts";
 import {
   BrowserRunSnapshotTool,
@@ -1547,33 +1536,46 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, tracingServer));
 });
 
-/**
- * Fork: a call carrying a progress token gets `notifications/progress` while its handler runs, and
- * each tool advertises a summarised result schema.
- */
-const withForkToolRegistration = Effect.fn("McpHttpServer.withForkToolRegistration")(function* <
-  A,
-  E,
-  R,
->(registration: Effect.Effect<A, E, R>) {
-  const server = yield* McpServer.McpServer;
-  const notifyProgress = (progress: Parameters<Parameters<typeof withProgressHeartbeat>[0]>[0]) =>
-    server.notifications["notifications/progress"](progress).pipe(Effect.ignoreCause);
-  const forkServer = McpServer.McpServer.of({
-    ...server,
-    addTool: Effect.fn("McpServer.addTool")(function (options) {
-      return server.addTool({
-        ...options,
-        tool: new McpSchema.Tool({
-          ...options.tool,
-          outputSchema: summariseResultSchema(options.tool.outputSchema),
-        }),
-        handle: (payload) => withProgressHeartbeat(notifyProgress, options.handle(payload)),
-      });
-    }),
+// Keep raw registration in this module. Fork decorators may only transform existing entries.
+const withRegistrationDecorator = (
+  name: string,
+  decorator: (
+    server: McpServer.McpServer["Service"],
+  ) => Effect.Effect<
+    | ((
+        options: McpForkToolRegistration.ToolRegistration,
+      ) => McpForkToolRegistration.ToolRegistration)
+    | undefined
+  >,
+) =>
+  Effect.fn(name)(function* <A, E, R>(registration: Effect.Effect<A, E, R>) {
+    const server = yield* McpServer.McpServer;
+    const decorate = yield* decorator(server);
+    if (decorate === undefined) return yield* registration;
+    const decoratingServer = McpServer.McpServer.of({
+      ...server,
+      addTool: Effect.fn("McpServer.addTool")((options) => server.addTool(decorate(options))),
+    });
+    return yield* registration.pipe(Effect.provideService(McpServer.McpServer, decoratingServer));
   });
-  return yield* registration.pipe(Effect.provideService(McpServer.McpServer, forkServer));
-});
+
+const withForkToolRegistration = withRegistrationDecorator(
+  "McpHttpServer.withForkToolRegistration",
+  (server) =>
+    Effect.succeed(
+      McpForkToolRegistration.withProgressAndResultSchema((progress) =>
+        server.notifications["notifications/progress"](progress).pipe(Effect.ignoreCause),
+      ),
+    ),
+);
+const withUndecodedTaskRecord = withRegistrationDecorator(
+  "McpHttpServer.withUndecodedTaskRecord",
+  () => McpForkToolRegistration.recordUndecodedTasks,
+);
+const withTaskImages = withRegistrationDecorator(
+  "McpHttpServer.withTaskImages",
+  () => McpForkToolRegistration.withTaskImages,
+);
 
 /**
  * A toolkit handler returns its tool's result type, so it cannot answer with a request for the
@@ -1636,92 +1638,6 @@ const withAdvertisedSchemas = Effect.fn("McpHttpServer.withAdvertisedSchemas")(f
   return yield* registration.pipe(Effect.provideService(McpServer.McpServer, advertisingServer));
 });
 
-const decodesAsAdvertised = Schema.decodeUnknownExit(Schema.toCodecJson(PreviewTaskRequest));
-
-/**
- * A `browser_task` call whose parameters do not decode is refused before its handler runs, so
- * it is recorded here; the handler records every other call.
- */
-const withUndecodedTaskRecord = Effect.fn("McpHttpServer.withUndecodedTaskRecord")(function* <
-  A,
-  E,
-  R,
->(registration: Effect.Effect<A, E, R>) {
-  const server = yield* McpServer.McpServer;
-  const calls = yield* Effect.serviceOption(BrowserTaskCalls.BrowserTaskCalls);
-  if (Option.isNone(calls)) return yield* registration;
-  const recording = McpServer.McpServer.of({
-    ...server,
-    addTool: Effect.fn("McpServer.addTool")(function (options) {
-      if (options.tool.name !== "browser_task") return server.addTool(options);
-      return server.addTool({
-        ...options,
-        handle: (payload) =>
-          Effect.withFiber((fiber) => {
-            const invocation = Context.getOption(
-              fiber.context,
-              McpInvocationContext.McpInvocationContext,
-            );
-            if (Option.isNone(invocation) || Exit.isSuccess(decodesAsAdvertised(payload)))
-              return options.handle(payload);
-            return calls.value
-              .record(invocation.value, {
-                ...BrowserTaskCalls.undecodedCall,
-                mode: BrowserTaskCalls.callMode(payload),
-                durationMs: 0,
-              })
-              .pipe(Effect.andThen(options.handle(payload)));
-          }),
-      });
-    }),
-  });
-  return yield* registration.pipe(Effect.provideService(McpServer.McpServer, recording));
-});
-
-/** Task tools return JSON; `attachTaskImages` adds screenshots for callers that ask and can take them. */
-const withTaskImages = Effect.fn("McpHttpServer.withTaskImages")(function* <A, E, R>(
-  registration: Effect.Effect<A, E, R>,
-) {
-  const server = yield* McpServer.McpServer;
-  const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem);
-  const adapters = yield* Effect.serviceOption(ProviderAdapterRegistry.ProviderAdapterRegistryV2);
-  if (Option.isNone(fileSystem) || Option.isNone(adapters)) return yield* registration;
-  const driverOf = (invocation: McpInvocationContext.McpInvocationScope | undefined) =>
-    invocation?.thread === undefined
-      ? Effect.undefined
-      : adapters.value.get(invocation.thread.providerInstanceId).pipe(
-          Effect.map((adapter): string | undefined => adapter.driver),
-          Effect.orElseSucceed(() => undefined),
-        );
-  const imagingServer = McpServer.McpServer.of({
-    ...server,
-    addTool: Effect.fn("McpServer.addTool")(function (options) {
-      if (!TASK_IMAGE_TOOLS.has(options.tool.name)) return server.addTool(options);
-      return server.addTool({
-        ...options,
-        handle: (payload) =>
-          Effect.withFiber((fiber) => {
-            const includeImages = (payload as { readonly includeImages?: unknown } | undefined)
-              ?.includeImages;
-            const handled = options.handle(payload);
-            if (includeImages !== true) return handled;
-            const invocation = Context.getOption(
-              fiber.context,
-              McpInvocationContext.McpInvocationContext,
-            ).pipe(Option.getOrUndefined);
-            return Effect.all([handled, driverOf(invocation)]).pipe(
-              Effect.flatMap(([result, driver]) =>
-                attachTaskImages(result, { includeImages, driver }),
-              ),
-              Effect.provideService(FileSystem.FileSystem, fileSystem.value),
-            );
-          }),
-      });
-    }),
-  });
-  return yield* registration.pipe(Effect.provideService(McpServer.McpServer, imagingServer));
-});
-
 /** Hands each call the services its registration was built with; the request's own still win. */
 const provideRegistrationServices = <Services>() =>
   McpServer.middleware<{ provides: Services }>()(
@@ -1733,40 +1649,6 @@ const provideRegistrationServices = <Services>() =>
         ),
     ),
   );
-
-const listsInScope = (name: string, scope: McpInvocationContext.McpInvocationScope | undefined) => {
-  if (scope?.thread === undefined) return true;
-  if (isPullRequestTool(name) && scope.slipJay === true) return false;
-  if (toolFamily(name) === "champions") return scope.champion === true;
-  return (
-    name !== "t3_background_wait" ||
-    scope.providerDriver === "claudeAgent" ||
-    scope.providerDriver === "opencode"
-  );
-};
-
-/**
- * Keeps a tool off a read-only agent's list unless the closed read-only list names it. The server
- * checks this on every call too, before the routing that sends a call to a linked environment.
- */
-const listedForReadOnly = <Tools extends Record<string, Tool.Any>>(
-  toolkit: Toolkit.Toolkit<Tools>,
-): Toolkit.Toolkit<Tools> =>
-  Toolkit.make(
-    ...Object.entries(toolkit.tools).map(([name, tool]) => {
-      const enabled = Context.getOrUndefined(tool.annotations, McpSchema.EnabledWhen);
-      return tool.annotate(McpSchema.EnabledWhen, (client) => {
-        const fiber = Fiber.getCurrent();
-        const scope =
-          fiber && Context.getOrUndefined(fiber.context, McpInvocationContext.McpInvocationContext);
-        return (
-          listsInScope(name, scope) &&
-          (scope?.endpointKey !== "reader" || READ_ONLY_TOOLS.has(name)) &&
-          (enabled === undefined || enabled(client))
-        );
-      });
-    }),
-  ) as unknown as Toolkit.Toolkit<Tools>;
 
 /**
  * Tools declare their handler services as request-level dependencies. Those
@@ -1815,36 +1697,6 @@ export const toolkitRegistration = <Tools extends Record<string, Tool.Any>, EX, 
     Layer.provide(McpServer.McpServer.layer),
     Layer.provide(McpToolAccess.HandlersLayer.layer(handlers)),
   );
-
-/**
- * Registers one session endpoint's share of a toolkit: only the tools whose
- * family the endpoint lists, with only their handlers. The full toolkit stays
- * available to the legacy endpoint and to tests.
- */
-const sessionToolkitRegistration = <Tools extends Record<string, Tool.Any>, EX = never, RX = never>(
-  toolkit: Toolkit.Toolkit<Tools>,
-  handlers: McpToolAccess.Handlers<Tools> | Effect.Effect<McpToolAccess.Handlers<Tools>, EX, RX>,
-  families: ReadonlySet<ToolFamily>,
-  /** Names another registration on the same endpoint serves instead, such as a consolidated tool. */
-  replaced: ReadonlySet<string> = new Set(),
-) => {
-  const entries = Object.entries(toolkit.tools).filter(
-    ([name]) => families.has(toolFamily(name)) && !replaced.has(name),
-  );
-  if (entries.length === 0) return Layer.empty;
-  const filtered = Toolkit.make(
-    ...entries.map(([, tool]) => tool),
-  ) as unknown as Toolkit.Toolkit<Tools>;
-  const select = (all: McpToolAccess.Handlers<Tools>) =>
-    Object.fromEntries(
-      entries.map(([name]) => [name, (all as Record<string, unknown>)[name]]),
-    ) as McpToolAccess.Handlers<Tools>;
-  const layer = McpToolAccess.toLayer(
-    filtered,
-    Effect.isEffect(handlers) ? Effect.map(handlers, select) : select(handlers),
-  ) as unknown as McpToolAccess.HandlersLayer<Tools, never, never>;
-  return toolkitRegistration(filtered, layer);
-};
 
 const imageToolRegistration = <Tools extends Record<string, Tool.Any>, A, E, R, EX, RX>(
   register: Effect.Effect<A, E, R>,
@@ -1979,30 +1831,6 @@ const layerSessionToolkitServices = Layer.mergeAll(
   ),
 );
 
-/** Sessions get the consolidated `t3_thread_update` in place of upstream's (T3-853). */
-const layerSessionOrchestrator = (families: ReadonlySet<ToolFamily>) =>
-  Layer.mergeAll(
-    sessionToolkitRegistration(
-      OrchestratorToolkit,
-      OrchestratorHandlers.handlers,
-      families,
-      new Set(["t3_thread_update"]),
-    ),
-    families.has(toolFamily("t3_thread_update"))
-      ? toolkitRegistration(ThreadUpdateToolkit, ThreadUpdateHandlers.layer)
-      : Layer.empty,
-  );
-
-const layerSessionThread = (families: ReadonlySet<ToolFamily>) =>
-  sessionToolkitRegistration(ThreadToolkit, ThreadHandlers.handlers, families);
-
-const layerSessionProject = (families: ReadonlySet<ToolFamily>) =>
-  sessionToolkitRegistration(ProjectToolkit, ProjectHandlers.handlers, families);
-
-/** An endpoint gets a toolkit's tools when the families match; an unmatched toolkit registers nothing. */
-const layerSessionWorktree = (families: ReadonlySet<ToolFamily>) =>
-  sessionToolkitRegistration(WorktreeToolkit, WorktreeHandlers.handlers, families);
-
 const layerSessionHtml = () =>
   Layer.mergeAll(
     toolkitRegistration(HtmlRenderToolkit, HtmlHandlers.layerRender),
@@ -2018,41 +1846,14 @@ const layerBrowserRegistration = Layer.mergeAll(
   ),
 );
 
-const layerSessionBrowser = (families: ReadonlySet<ToolFamily>) =>
-  families.has("browser") ? layerBrowserRegistration : Layer.empty;
-
-const layerSessionDevice = (families: ReadonlySet<ToolFamily>) =>
-  families.has("device")
-    ? Layer.mergeAll(layerDeviceStandardToolkitRegistration, layerDeviceScreenshotRegistration)
-    : Layer.empty;
-
-/** The toolkits one endpoint serves, filtered by family. Exported for the endpoint test's registry. */
-export const layerSessionToolkits = (families: ReadonlySet<ToolFamily>) =>
-  Layer.mergeAll(
-    families.has("decision")
-      ? toolkitRegistration(DecisionToolkit, DecisionHandlers.layer)
-      : Layer.empty,
-    layerSessionOrchestrator(families),
-    layerSessionThread(families),
-    layerSessionProject(families),
-    families.has("project") ? toolkitRegistration(ForgeToolkit, ForgeHandlers.layer) : Layer.empty,
-    layerSessionWorktree(families),
-    families.has("leaf") ? layerSessionHtml() : Layer.empty,
-    layerSessionBrowser(families),
-    layerSessionDevice(families),
-    families.has("web") ? toolkitRegistration(WebToolkit, WebHandlers.layer) : Layer.empty,
-    families.has("workspace") ? layerAttachmentToolkit : Layer.empty,
-    families.has("workspace") ? layerEnvironmentToolkit : Layer.empty,
-    families.has("workspace")
-      ? toolkitRegistration(TerminalToolkit, TerminalHandlers.layer)
-      : Layer.empty,
-    families.has("workspace")
-      ? sessionToolkitRegistration(PullRequestsToolkit, PullRequestsHandlers.make, families).pipe(
-          Layer.provide(PullRequestWatchService.layer),
-        )
-      : Layer.empty,
-    sessionToolkitRegistration(ChampionsToolkit, ChampionsHandlers.handlers, families),
-  );
+export const layerSessionToolkits = makeSessionToolkits(toolkitRegistration, {
+  html: layerSessionHtml,
+  browser: layerBrowserRegistration,
+  device: () =>
+    Layer.mergeAll(layerDeviceStandardToolkitRegistration, layerDeviceScreenshotRegistration),
+  attachment: layerAttachmentToolkit,
+  environment: layerEnvironmentToolkit,
+});
 
 const enabledWhenFallbackClient = {
   protocolVersion: "2025-06-18",

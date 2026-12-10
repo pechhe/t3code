@@ -6,7 +6,7 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { SettingsWriteAuthority } from "./orchestration-v2/DispatchModeLimit.ts";
-import * as SavedSecrets from "./secrets/SavedSecrets.ts";
+import { makeSavedSecretsWsHandlers } from "./secrets/SavedSecretsWsHandlers.ts";
 import { layerWsChampionsRpc, listableThreads } from "./champions/ChampionsWsRpc.ts";
 import { layerWsPiAccountsRpc } from "./provider/PiAccountsWsRpc.ts";
 import { layerWsAccountRoutingRpc } from "./provider/AccountRoutingWsRpc.ts";
@@ -16,11 +16,7 @@ import { rpcSerializationForClient } from "./clientRoleSerialization.ts";
 import * as AgentPolicySettings from "./agents/AgentPolicySettingsService.ts";
 import * as ManagedAgent from "./agents/ManagedAgentService.ts";
 import { readCompactionModel } from "./agents/compactionModel.ts";
-import {
-  AgentToolsListError,
-  ForgeWorkItemError,
-  OrchestrationDispatchCommandError,
-} from "@t3tools/contracts";
+import { AgentToolsListError, OrchestrationDispatchCommandError } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
 import * as NodeCrypto from "node:crypto";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -99,7 +95,6 @@ import {
   HTTP_USAGE_LIMIT_SOURCES_CAPABILITY,
   SETTINGS_SECRET_REFERENCES_CAPABILITY,
   STORAGE_AWARE_SECRET_REQUESTS_CAPABILITY,
-  SecretRequestError,
   CHAMPION_THREADS_CAPABILITY,
   IMPLEMENTER_ROLE_CAPABILITY,
   ORCHESTRATION_PROTOCOL_VERSION,
@@ -163,16 +158,11 @@ import {
   WsThreadControlRpcGroup,
   WsGuestShareRpcGroup,
   WsMcpAppsRpcGroup,
-  WsWeaveRpcGroup,
-  type WeaveSignInStartInput,
-  retainedWeaveSignInStartInput,
   WsPeersRpcGroup,
   WsPullRequestRpcGroup,
   WsRpcGroup,
   WsThreadStructureRpcGroup,
-  WsAwayRpcGroup,
   WsIssuesRpcGroup,
-  type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
 import {
@@ -191,6 +181,7 @@ import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as UnattendedReactor from "./orchestration-v2/UnattendedReactor.ts";
+import { layerWsAwayRpc } from "./background/AwayWsRpc.ts";
 import { isSlashCommandMessage } from "./orchestration-v2/ContextHandoffDelivery.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
@@ -201,10 +192,8 @@ import * as ThreadMessageIntake from "./orchestration-v2/ThreadMessageIntake.ts"
 import * as DocumentText from "./provider/DocumentText.ts";
 import * as PeerEnvironments from "./peers/PeerEnvironments.ts";
 import * as ScheduledTasks from "./scheduledTasks/ScheduledTaskService.ts";
-import * as ForgeWorkItems from "./weave/ForgeWorkItems.ts";
-import * as ForgeArcRuns from "./weave/ForgeArcRuns.ts";
-import * as ForgeHome from "./weave/ForgeHome.ts";
-import * as WeaveSignIn from "./weave/WeaveSignIn.ts";
+import { forgeWsHandlers } from "./weave/ForgeWsHandlers.ts";
+import { layerWsWeaveRpc } from "./weave/WeaveWsRpc.ts";
 import * as ReleaseApprovals from "./releases/ReleaseApprovals.ts";
 import * as SecretRequests from "./secrets/SecretRequests.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
@@ -327,10 +316,9 @@ import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
-import * as SlipJayLandings from "./project/SlipJayLandings.ts";
+import { clientThreadLaunchInput } from "./project/ClientThreadLaunchInput.ts";
 import * as WorkspaceAttachments from "./orchestration-v2/WorkspaceAttachments.ts";
-import * as SlipJayReleases from "./project/SlipJayReleases.ts";
-import * as SlipJaySettings from "./project/SlipJaySettings.ts";
+import { makeSlipJayWsHandlers } from "./project/SlipJayWsHandlers.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -1260,11 +1248,9 @@ const ServerWsCoreRpcGroup = WsCoreRpcGroup.middleware(RpcInstrumentation);
 const ServerWsVcsRpcGroup = WsVcsRpcGroup.middleware(RpcInstrumentation);
 const ServerWsPullRequestRpcGroup = WsPullRequestRpcGroup.middleware(RpcInstrumentation);
 const ServerWsPeersRpcGroup = WsPeersRpcGroup.middleware(RpcInstrumentation);
-const ServerWsWeaveRpcGroup = WsWeaveRpcGroup.middleware(RpcInstrumentation);
 const ServerWsGuestShareRpcGroup = WsGuestShareRpcGroup.middleware(RpcInstrumentation);
 const ServerWsMcpAppsRpcGroup = WsMcpAppsRpcGroup.middleware(RpcInstrumentation);
 const ServerWsThreadStructureRpcGroup = WsThreadStructureRpcGroup.middleware(RpcInstrumentation);
-const ServerWsAwayRpcGroup = WsAwayRpcGroup.middleware(RpcInstrumentation);
 const ServerWsIssuesRpcGroup = WsIssuesRpcGroup.middleware(RpcInstrumentation);
 function toAuthAccessStreamEvent(
   change: Exclude<
@@ -1326,46 +1312,7 @@ function hasCompatibleOrchestrationProtocol(url: URL): boolean {
   );
 }
 
-/** A client's launch request as the launch service reads it. */
-export function clientThreadLaunchInput(
-  input: OrchestrationV2ThreadLaunchInput,
-  workspaceStrategy: OrchestrationV2ThreadLaunchInput["workspaceStrategy"] = input.workspaceStrategy,
-): ThreadLaunchService.ThreadLaunchInput {
-  return {
-    commandId: input.commandId,
-    ...(input.stanceChoice === undefined ? {} : { stanceChoice: input.stanceChoice }),
-    ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-    ...(input.reuseExistingThread === undefined
-      ? {}
-      : { reuseExistingThread: input.reuseExistingThread }),
-    projectId: input.projectId,
-    title: input.title,
-    ...(input.generateTitle === undefined ? {} : { generateTitle: input.generateTitle }),
-    modelSelection: input.modelSelection,
-    runtimeMode: input.runtimeMode,
-    interactionMode: input.interactionMode,
-    workspaceStrategy,
-    // Clients offer no checkout choice in a SlipJay project.
-    rootIsDefault: true,
-    ...(input.group === undefined ? {} : { group: input.group }),
-    ...(input.initialMessage === undefined
-      ? {}
-      : {
-          initialMessage: {
-            ...(input.initialMessage.messageId === undefined
-              ? {}
-              : { messageId: input.initialMessage.messageId }),
-            text: input.initialMessage.text,
-            attachments: input.initialMessage.attachments,
-            ...(input.initialMessage.context === undefined
-              ? {}
-              : { context: input.initialMessage.context }),
-          },
-        }),
-    createdBy: "user",
-    creationSource: input.creationSource ?? "web",
-  };
-}
+export { clientThreadLaunchInput } from "./project/ClientThreadLaunchInput.ts";
 
 function readClientCapabilities(url: URL) {
   return url.searchParams.get(CLIENT_CAPABILITIES_QUERY_PARAM)?.split(",") ?? [];
@@ -2182,13 +2129,13 @@ export const layerWsRpc = (
       const threadViewers = yield* ThreadViewers.ThreadViewers;
       const providerSessionManager = yield* ProviderSessionManager.ProviderSessionManagerV2;
       const scheduledTasks = yield* ScheduledTasks.ScheduledTaskService;
-      const forgeWorkItems = yield* ForgeWorkItems.ForgeWorkItems;
-      const forgeArcRuns = yield* ForgeArcRuns.ForgeArcRuns;
-      const forgeHome = yield* ForgeHome.ForgeHome;
-      const weaveSignIn = yield* WeaveSignIn.WeaveSignIn;
+      const forgeHandlers = yield* forgeWsHandlers;
       const secretRequests = yield* SecretRequests.SecretRequests;
       const feedbackStore = yield* FeedbackStore.FeedbackStore;
-      const savedSecrets = yield* SavedSecrets.SavedSecrets;
+      const savedSecretsHandlers = yield* makeSavedSecretsWsHandlers(
+        secretRequests,
+        settingsClient.storageAwareSecrets,
+      );
       const releaseApprovals = yield* ReleaseApprovals.ReleaseApprovals;
       const pullRequests = yield* PullRequestService.PullRequestService;
       const deviceService = yield* DeviceService.DeviceService;
@@ -2225,10 +2172,7 @@ export const layerWsRpc = (
       const remoteOpenTargets = yield* RemoteOpenTargets.RemoteOpenTargets;
       const directEndpoints = yield* DirectEndpoints.DirectEndpoints;
       const gitWorkflow = yield* GitWorkflowService.GitWorkflowService;
-      const slipJayLandings = yield* SlipJayLandings.SlipJayLandings;
       const workspaceAttachments = yield* WorkspaceAttachments.WorkspaceAttachments;
-      const slipJayReleases = yield* SlipJayReleases.SlipJayReleases;
-      const slipJaySettings = yield* SlipJaySettings.SlipJaySettings;
       const review = yield* ReviewService.ReviewService;
       const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
       const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
@@ -3558,28 +3502,7 @@ export const layerWsRpc = (
             Effect.tap(() => refreshGitStatus(input.cwd)),
           ),
         [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
-        [WS_METHODS.vcsSlipJayLandingLog]: (input) => gitWorkflow.readSlipJayLandingLog(input),
-        [WS_METHODS.vcsSlipJayLandingDetail]: (input) =>
-          gitWorkflow.readSlipJayLandingDetail(input),
-        [WS_METHODS.vcsSlipJayLand]: (input) =>
-          gitWorkflow.landSlipJay(input).pipe(
-            Effect.tap(() => refreshGitStatus(input.cwd)),
-            // A landed workspace SlipJay removed no longer holds its thread's attachment.
-            Effect.tap(() => workspaceAttachments.markReleasedAt(input.cwd)),
-          ),
-        [WS_METHODS.vcsSlipJayCancel]: (input) => slipJayLandings.cancel(input),
-        [WS_METHODS.vcsSlipJayPromote]: (input) =>
-          slipJayReleases.promote(input).pipe(Effect.as({})),
-        [WS_METHODS.vcsSlipJayDismissPromotion]: (input) =>
-          slipJayReleases.dismiss(input).pipe(Effect.as({})),
-        [WS_METHODS.subscribeSlipJayPromotions]: (_input) => slipJayReleases.promotions,
-        [WS_METHODS.vcsSlipJayProjectSettings]: (input) => slipJaySettings.project(input),
-        [WS_METHODS.vcsSlipJaySetPolicy]: (input) => slipJaySettings.setPolicy(input),
-        [WS_METHODS.vcsSlipJaySetSpareLimit]: (input) => slipJaySettings.setSpareLimit(input),
-        [WS_METHODS.vcsSlipJayMachineSettings]: (_input) => slipJaySettings.machine,
-        [WS_METHODS.vcsSlipJaySetRunner]: (input) => slipJaySettings.setRunner(input),
-        [WS_METHODS.vcsSlipJayRunnerControl]: (input) => slipJaySettings.controlRunner(input),
-        [WS_METHODS.subscribeSlipJayRunner]: (_input) => slipJayLandings.runner,
+        ...(yield* makeSlipJayWsHandlers({ gitWorkflow, refreshGitStatus, workspaceAttachments })),
         [WS_METHODS.vcsCreateWorktree]: (input) =>
           // A project that tracks repositories gets a task folder, as its new worktree threads do.
           taskFolders.createForProjectFolder(input, { projectCommands }).pipe(
@@ -4075,37 +3998,7 @@ export const layerWsRpc = (
             }),
           };
         }),
-        [WS_METHODS.buildConnectionRead]: () =>
-          Effect.all({ connection: forgeWorkItems.connected, signIn: weaveSignIn.status }).pipe(
-            Effect.map(({ connection, signIn }) => ({ ...connection, signIn })),
-          ),
-        [WS_METHODS.forgeWorkItemRead]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(forgeWorkItems.view(input.threadId)),
-          ),
-        [WS_METHODS.forgeWorkItemCard]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(forgeWorkItems.card(input)),
-          ),
-        [WS_METHODS.forgeArcRunSummary]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(forgeArcRuns.summary(input)),
-          ),
-        [WS_METHODS.forgeArcRunDetail]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(forgeArcRuns.detail(input)),
-          ),
-        [WS_METHODS.forgeWorkItemMentions]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(forgeWorkItems.mentions(input)),
-          ),
-        [WS_METHODS.forgeWorkItemLink]: (input) =>
-          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(forgeWorkItems.link(input)),
-            Effect.map(({ workItem }) => ({ workItem })),
-          ),
-        [WS_METHODS.forgeHomeRead]: () => forgeHome.read,
-        [WS_METHODS.forgeHomeDecide]: (input) => forgeHome.decide(input),
+        ...forgeHandlers,
         [WS_METHODS.scheduledTasksList]: (_input) =>
           scheduledTasks.list().pipe(Effect.map(withVisibleWebhookUrls)),
         [WS_METHODS.scheduledTasksSubscribe]: (_input) =>
@@ -4127,16 +4020,7 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.rotateWebhookToken(input)),
           ),
-        [WS_METHODS.secretsList]: (input) => savedSecrets.list(input),
-        [WS_METHODS.secretsSave]: (input) => savedSecrets.save(input),
-        [WS_METHODS.secretsReveal]: (input) => savedSecrets.reveal(input.id),
-        [WS_METHODS.secretsDelete]: (input) => savedSecrets.remove(input.id),
-        [WS_METHODS.secretsListTemporary]: () => secretRequests.listTemporary,
-        [WS_METHODS.secretsRemoveTemporary]: (input) => secretRequests.removeTemporary(input.id),
-        [WS_METHODS.secretsAnswerSavedRequest]: (input) =>
-          settingsClient.storageAwareSecrets === true
-            ? secretRequests.answerSaved(input)
-            : Effect.fail(new SecretRequestError({ reason: "storage_unsupported" })),
+        ...savedSecretsHandlers,
         [WS_METHODS.secretsAnswerRequest]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(secretRequests.answer(input)),
@@ -4662,38 +4546,6 @@ const layerWsVcsRpc = ServerWsVcsRpcGroup.toLayer(
   }),
 );
 
-const layerWsWeaveRpc = ServerWsWeaveRpcGroup.toLayer(
-  Effect.gen(function* () {
-    const weaveSignIn = yield* WeaveSignIn.WeaveSignIn;
-    const forgeWorkItems = yield* ForgeWorkItems.ForgeWorkItems;
-    const signInStart = (input: WeaveSignInStartInput) =>
-      weaveSignIn
-        .begin(input)
-        .pipe(
-          Effect.mapError(
-            (cause) => new ForgeWorkItemError({ reason: cause.reason, message: cause.message }),
-          ),
-        );
-    const disconnect = () =>
-      weaveSignIn.disconnect.pipe(
-        Effect.mapError(
-          (cause) => new ForgeWorkItemError({ reason: "unavailable", message: cause.message }),
-        ),
-        Effect.andThen(
-          Effect.all({ connection: forgeWorkItems.connected, signIn: weaveSignIn.status }),
-        ),
-        Effect.map(({ connection, signIn }) => ({ ...connection, signIn })),
-      );
-    return ServerWsWeaveRpcGroup.of({
-      [WS_METHODS.weaveSignInStart]: signInStart,
-      [WS_METHODS.weaveDisconnect]: disconnect,
-      [WS_METHODS.retainedWeaveSignInStart]: (input) =>
-        signInStart(retainedWeaveSignInStartInput(input)),
-      [WS_METHODS.retainedWeaveDisconnect]: disconnect,
-    });
-  }),
-);
-
 const layerWsGuestShareRpc = ServerWsGuestShareRpcGroup.toLayer(
   Effect.gen(function* () {
     const guestShares = yield* GuestShareService.GuestShareService;
@@ -4919,16 +4771,6 @@ const layerWsPeersRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =
       });
     }),
   );
-
-const layerWsAwayRpc = ServerWsAwayRpcGroup.toLayer(
-  Effect.gen(function* () {
-    const reactor = yield* UnattendedReactor.UnattendedReactor;
-    return ServerWsAwayRpcGroup.of({
-      [WS_METHODS.serverSetAway]: ({ away }) =>
-        reactor.setAway(away).pipe(Effect.map((settings) => ({ away: settings.away }))),
-    });
-  }),
-);
 
 const layerWsIssuesRpc = ServerWsIssuesRpcGroup.toLayer(
   Effect.gen(function* () {

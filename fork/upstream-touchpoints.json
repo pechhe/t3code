@@ -9,12 +9,12 @@
     },
     {
       "path": "apps/server/src/ws.ts",
-      "maxChangedLines": 3858,
+      "maxChangedLines": 3404,
       "reason": "Core upstream WebSocket RPC router; keep fork RPC implementations in dedicated server modules."
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
-      "maxChangedLines": 1415,
+      "maxChangedLines": 983,
       "reason": "Core upstream MCP server surface; route fork tools to fork-owned toolkit modules."
     },
     {
@@ -49,7 +49,7 @@
     },
     {
       "path": "apps/server/src/mcp/McpHttpServer.ts",
-      "maxChangedLines": 1071,
+      "maxChangedLines": 874,
       "reason": "Upstream MCP HTTP transport; register fork tools and routes from fork-owned modules."
     },
     {
