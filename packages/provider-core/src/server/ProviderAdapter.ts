@@ -685,6 +685,11 @@ export interface ProviderAdapterV2TurnInput {
     /** The setting's model was passed over because its window is smaller than the thread. */
     readonly windowTooSmall?: boolean;
   };
+  /** The highest stored turn ordinal of a provider thread in an app thread, or 0. */
+  readonly readLatestProviderTurnOrdinal?: (input: {
+    readonly threadId: ThreadId;
+    readonly providerThreadId: ProviderThreadId;
+  }) => Effect.Effect<number>;
 }
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<

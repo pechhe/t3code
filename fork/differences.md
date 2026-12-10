@@ -4,8 +4,8 @@ This record lists the material, deliberate differences between the T3peach fork 
 
 ## Baseline
 
-- Upstream: v0.1.16-nightly.20261209.5967 (`561a03aee5f1a6ce9889d5f455a1261ee071ce4f`)
-- Fork before merge: `31ee520c51e61027d9fe9c214d9ee7e8c795f7d6`
+- Upstream: v0.1.16-nightly.20261210.6017 (`ec48caeb715617e5f79e158d4563c27921c6e798`)
+- Fork before merge: `3cc0a50b9c7cd9db1ac55714fced86614db2cee1`
 
 ## Coverage
 
@@ -384,6 +384,8 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Owner:** pechhe/t3code#3, #122 (open), #112 (open).
 
 ### validation-tooling
+
+- **Decision:** `retain` (v0.1.16-nightly.20261210.6017, 2026-12-10): Reconciled `pnpm-lock.yaml` under Decision #6796 (newer side per entry) to retain newer fork resolutions for `pele@1.13.0` (catalog and `apps/mobile`), `@tabler/icons-react-native@3.56.0`, `tailwind-merge@3.7.3`, and `jsdom@30.1.3` alongside upstream's `jsdom@30.1.0` peer resolution for `vite-plus`/`vitest`. Evidence: `vp i --frozen-lockfile`, lockfile downgrade check (0 downgrades vs `3cc0a50b`).
 
 - **Decision:** `adapt` (v0.1.16-nightly.20261209.5967, 2026-12-09): Followed Decision #6796 (newer side per entry): adopted General Translation v12 samsara stack, `@cursor/sdk@1.5.5`, `@betteroffice/*@0.6.1`, and removed retired `@tsc-rs/typescript` alias; retained newer `@noble/hashes@2.4.0` (migrated upstream `epubPreview.ts`/`officeEncryption.ts` to v2 API), `@shadcn/lint@0.2.5` (extended `SharedTooltipTrigger` contract in `vite.config.ts`), and `electron-builder@26.18.0`/`app-builder-lib@26.18.0` patch with upstream NSIS changes; updated `docs/dependencies.md`, `fork/legacy-name-allowlist.json` and `scripts/check-changed.ts` per-category cache with jj keys. Evidence: `vp i --frozen-lockfile`, `pnpm peers check`, `legacy-name-allowlist.test.ts` (18/18), `FilePreviewPanel.test.ts` (88/88).
 
@@ -867,6 +869,8 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Decision:** `adapt` (v0.1.9-nightly.20261110.4452, 2026-11-10): upstream remembers the last used project in `SnapShotCoordinator` and holds a capture until that default is ready; adopted around the fork's overlay, which still reuses its conversation until the user ends it and starts a fresh project-less chat otherwise. Source: apps/web/src/components/desktop/SnapShotCoordinator.tsx. Proof: the overlay dock and session suites; the coordinator's own case has no automated proof since T3-760 removed web browser tests.
 
 ### device-composer
+
+- **Decision:** `adapt` (v0.1.16-nightly.20261210.6017, 2026-12-10): Keep the fork's FLIP `ProjectChipRow` new-thread hero in `DraftHeroHeadline.tsx` / `useDraftProjectChoice.ts` instead of upstream's `247dbcafd1` Combobox rewrite, while bringing over `247dbcafd1`'s many-projects perf protections (bounding initial mounted row chips to 24 with an in-place expand chip and passing `deferFavicon` on `ProjectChip`); also adapt `ModelListRow.tsx` Escape handling on the favorite star button (`39ec862ef7`). Evidence: `@t3tools/web` typecheck and lint.
 
 - **Decision:** `retain` (v0.1.11-nightly.20261118.4903, 2026-11-19): Upstream added its own reasoning-effort shortcuts (`composer.increaseEffort`/`decreaseEffort`, #19928); the fork's earlier `composer.effortUp`/`effortDown` commands stay, so saved keybindings keep working, and the settings labels use upstream's translated text for them. Evidence: KeybindingsSettings.logic.test.ts.
 

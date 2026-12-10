@@ -20,6 +20,12 @@ const github = (path: string) => ({
   url: `https://github.com/${path}`,
 });
 
+const forgejoMounted = {
+  host: "forgejo.example.com",
+  path: "a/b/src/branch/owner/repo",
+  url: "https://forgejo.example.com/a/b/src/branch/owner/repo",
+};
+
 const tanstack = {
   host: "source.tanstack.com",
   path: "@TanStack/router",
@@ -94,6 +100,8 @@ describe("parseNewThreadLink", () => {
           "https://cursor.com/codebase/acme/app",
           "https://cursor.com/codebase/acme/app/tree/main",
           "https://cursor.com/codebase/acme/app/pull/42",
+          "https://cursor.com/codebase/acme/app/commit/0123456",
+          "https://cursor.com/codebase/acme/app/commit/0123456789abcdef0123456789abcdef01234567",
         ] as const
       ).map(
         (page) =>
@@ -106,6 +114,12 @@ describe("parseNewThreadLink", () => {
             },
           ] as const,
       ),
+      ...(
+        [
+          "https://forgejo.example.com/a/b/src/branch/owner/repo/commit/0123456789abcdef0123456789abcdef01234567",
+          "https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1",
+        ] as const
+      ).map((page) => [page, forgejoMounted] as const),
       [
         "https://gitlab.com/group/sub/project",
         {
@@ -139,10 +153,18 @@ describe("parseNewThreadLink", () => {
         },
       ],
       ["https://source.tanstack.com/TanStack/router/pull/42", { repository: tanstack, number: 42 }],
+      [
+        "https://forgejo.example.com/a/b/src/branch/owner/repo/pulls/1",
+        { repository: forgejoMounted, number: 1 },
+      ],
     ] as const) {
+      const route =
+        { "bitbucket.org": "pull-requests", "forgejo.example.com": "pulls" }[
+          pullRequest.repository.host
+        ] ?? "pull";
       const expected = {
         ...pullRequest,
-        url: `${pullRequest.repository.url}/${pullRequest.repository.host === "bitbucket.org" ? "pull-requests" : "pull"}/${pullRequest.number}`,
+        url: `${pullRequest.repository.url}/${route}/${pullRequest.number}`,
       };
       expect(parse({ pr })).toEqual({
         ok: true,

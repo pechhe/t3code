@@ -71,6 +71,8 @@ export interface ProviderInstance {
    * changes nothing, so a slow or broken probe never marks the account unavailable.
    */
   readonly refreshUsage?: Effect.Effect<void>;
+  /** Stops idle processes T3 keeps running from the binary an update is about to replace. */
+  readonly beforeUpdate?: Effect.Effect<void>;
   /** Moves a long-lived service onto a newly updated binary before its version is read back. */
   readonly afterUpdate?: Effect.Effect<void, ProviderDriverError>;
   /** Fresh local identity in the same namespace as usageLimits.credentialFingerprint. */

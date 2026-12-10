@@ -3138,6 +3138,7 @@
   "52b4d993806cfd39": ["Ce navigateur ne peut pas décoder ", ["codec"], "."],
   "76db937530aeb1a3": ["Décodeur vidéo : ", ["message"]],
   "9689a1f05388dacc": "Ce navigateur ne peut pas lire le flux WebRTC de cet appareil.",
+  "fb333d76045b519b": "Cet appareil n’est plus disponible. Rouvrez-le pour continuer.",
   "a39d28427152ff07": "Ce Device Hub ne fournit pas de flux d’affichage Duo fixes.",
   "f87190afbed03e8a": "Le flux de l’appareil ne reçoit plus de vidéo. Reconnexion…",
   "734a300760368b8c": [
@@ -8129,7 +8130,6 @@
   "feb74aaaa671c005": "Cette heure de report est passée. Choisissez-en une autre.",
   "9fc9c45ad6a9bd17": "Action sur le fil indisponible",
   "c09ae2eda0c0bdb5": "Cette connexion ne peut pas modifier un ou plusieurs des fils sélectionnés.",
-  "b80b9f86f2172c46": "Tous les projets",
   "7f1ecb85ce32596b": "Échec de la copie de la branche",
   "373e4ba119612e4e": "Échec de la copie de l’ID du fil",
   "98fc8937fe327596": "Le titre du fil ne peut pas être vide",
@@ -8185,10 +8185,6 @@
   "5e26a7ec14a66804": ["Supprimer le fil « ", ["title"], " » ?"],
   "58be89b53188dea6": "Cela efface définitivement l’historique de conversation de ce fil.",
   "2713f967f437f01d": "Échec de la suppression du fil",
-  "2a75a0477e58f02c": ["Projets : ", ["projects"]],
-  "985e9f1dac7c604e": "Rechercher des projets",
-  "c5411f9b4e5753a8": "Rechercher des projets...",
-  "a39800db88f2d5c6": ["Paramètres du projet ", ["project"]],
   "efaeff36a9ef595d": ["Search ", ["space"]],
   "54c0657fcc430b3d": "Filter inbox threads",
   "67869bdb794465ef": "Résultats de la recherche de fils",
@@ -8217,7 +8213,6 @@
   "663f4b255cfd45d7": "Clos",
   "3fa8f2db539948b2": "Chargement",
   "b655b62eded46c1a": "Impossible de charger les fils plus anciens. Réessayer",
-  "08ff4b5e32bc46b8": "Aucun projet correspondant.",
   "a65ad03dda72be9a": "Tous",
   "1540a13e0693c998": "Champions",
   "6392f9e0f61ae70c": "Pas encore de projet",
@@ -8633,6 +8628,18 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], " : ", ["title"]],
   "81a0a9e28d128393": "Processus du terminal en cours",
+  "231c9f85d96ddef0": ["Ticket ", ["key"], " : ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Ticket ", ["key"], " : ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " ticket lié"],
+        "other": [["count"], " tickets liés"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -8846,6 +8853,7 @@
   "6fe02f72ebeedc56": "Configurer",
   "1a1f6c37865a03ce": "Compiler",
   "b4126ac8b7bff51c": "Déboguer",
+  "a58c31c2faf929f3": "Script introuvable.",
   "d24bd290598ff8dc": "Cette connexion ne peut pas modifier les actions du projet.",
   "63e94a56d1d6fda2": "Cette connexion ne peut pas modifier les raccourcis clavier.",
   "23aec268bfdb8bfa": "Le nom est obligatoire.",
@@ -10186,7 +10194,6 @@
   "8178a60ae9696668": "Mettez à jour ce serveur pour envoyer des fichiers avec les réponses aux questions",
   "ed9c6eb7c5321dcf": "Joignez à nouveau le fichier interrompu ou retirez-le",
   "9c1fd8d1616cfe23": "Joignez à nouveau les fichiers interrompus ou retirez-les",
-  "a404d6253831d9b2": ["Could not restore the notes on ", ["name"], "."],
   "2221248c726b52db": "Sélectionnez au moins un modèle.",
   "971b21465081ce11": "Envoi dès que prêt",
   "80391d61ed9e0839": "Reprendre le fil",
@@ -10200,7 +10207,6 @@
   "62a79f2a27bb1017": ["Réponse à ", ["titles"]],
   "4735b9b3b4d00deb": "En réponse à",
   "10f20fe7ed18a8e2": "Annuler la réponse",
-  "78387126c172629a": ["Could not annotate ", ["name"], "."],
   "c2ed9fa66ed5d5c6": ["Impossible d’obtenir le chemin de « ", ["name"], " »"],
   "b5971dabf86941ef": "Saisissez plutôt le chemin du dossier avec @.",
   "bbe74fb72b580e54": "Impossible d’ajouter le dossier",
@@ -10611,7 +10617,6 @@
   "5f5cb4cbeefe67a0": "Failed to copy code to the clipboard.",
   "90f531e74be9f1ea": ["Que devons-nous construire dans ", ["project"], " ?"],
   "24238e75a1740bba": "What should we build without a project?",
-  "edfe3ec9056c7250": ["Project: ", ["name"]],
   "99c183d2407cd36d": "Ajoutez un projet pour commencer",
   "dbbf1d348bb2e44b": "What should we build in",
   "cf13d3cec58613fb": "Aucun projet",
@@ -10835,7 +10840,6 @@
   "1b701d046029f013": "Impossible d’ouvrir le fichier dans le navigateur",
   "e302f2ff8b95e12b": "Échec de la copie du chemin relatif",
   "62464c2e857ca14f": "Échec de la copie du chemin complet",
-  "b0f0eb1ac68d5dc8": "API Presse-papiers indisponible.",
   "c0da2587fc795ced": "Aperçu du média",
   "ca22903258f8a238": "Ouvrir dans le navigateur intégré",
   "46377bad527326ed": "Télécharger",
@@ -11031,7 +11035,6 @@
   "08434be2072a0dad": "Pas encore de favori",
   "a6979d1580d6e58e": "Recherche des modèles du projet...",
   "1c0ea80db888744e": "Aucun modèle trouvé",
-  "89b7f66fed8b74df": "On the composer ↑",
   "1b4fa45dbaca4b1d": "Paramètres des fournisseurs",
   "573648d51e8407c4": [["label"], " : désactivé dans les paramètres."],
   "4133fd562fbb0859": [["label"], " : indisponible. ", ["message"]],
@@ -11095,6 +11098,7 @@
   "bf13dff3b9a05828": ["next: ", ["account"]],
   "26e0c58ff6364a49": "Pinning runs this account even while it's held back.",
   "8bf2278da700eaac": "N’importe quel compte, selon la route de ce modèle",
+  "edfe3ec9056c7250": ["Project: ", ["name"]],
   "6235ffd3f9e6e53e": "L’API Presse-papiers n’est pas disponible pour copier le plan.",
   "b2087513c8c98673": "Impossible de copier le plan dans le presse-papiers.",
   "4ec45d8f95fdcfe2": "Impossible de copier le plan",
@@ -11281,6 +11285,7 @@
   "23fefe40b683dceb": "Données d’accessibilité",
   "6bf2a0fd092728b2": "Des éléments d’accessibilité structurés ont été inclus, mais ils n’ont aucun nom ni aucune valeur lisible.",
   "2b3277dfb1df94a4": "L’app ou le backend de capture n’a pas fourni de données d’accessibilité vérifiées.",
+  "89b7f66fed8b74df": "On the composer ↑",
   "228ab6d5b04c50ab": [
     [
       "count",
@@ -11488,7 +11493,6 @@
   "0e88ab9f5175886c": [["item"], " déposé sur ", ["target"], "."],
   "01c4c228140e4c4d": ["Déplacer ", ["name"]],
   "3ed9c97f8d57c3ee": "Détails du fil",
-  "35e3215e8ad8e268": ["Ticket ", ["key"], " : ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -11713,10 +11717,12 @@
   "95937b8d260b6a03": [["timeLeft"], " % de la fenêtre restant"],
   "faee49a94a7f52f7": ["Réinitialisation dans ", ["duration"], " · ", ["time"]],
   "97e259062514b692": [["left"], " % restant"],
+  "ce5c14971ba74aae": [["label"], " : ", ["used"], " % utilisé"],
   "b2623d5adf5b4887": [["label"], " : ", ["left"], " % restant"],
   "8e3bdf76bd97ef90": "Comptes connectés",
   "f6729ad1815600e9": ["+", ["percent"], " % dans ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Depuis ", ["sources"]],
+  "ca834f7ebabb9f37": [["label"], " : ", ["used"], " % utilisé sur ", ["accounts"], " comptes"],
   "bdcef6cf8a531442": [["label"], " : ", ["left"], " % restants sur ", ["accounts"], " comptes"],
   "fb9a968239b0bfc2": [["label"], " : ", ["value"]],
   "3484ce88f43275a5": "L’API Presse-papiers n’est pas disponible pour copier la demande à l’administrateur.",
@@ -11908,6 +11914,7 @@
   "56a3cb02e961194c": "Aucun sous-agent pour le moment",
   "98221e86b713e652": "Vérification…",
   "82bae19370780d87": "Vérifier à nouveau",
+  "985e9f1dac7c604e": "Rechercher des projets",
   "16a8dea865f34121": "Projet de destination",
   "0ee67c40e79362f8": "Dossier de travail introuvable",
   "32cfc1bf9dd250a7": "Changer le dossier du projet",
@@ -11917,6 +11924,7 @@
   "2df76011417604dd": "Cette conversation continuera dans un dossier vide. Son historique reste ici.",
   "9ed416604a3e6a5f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
   "6837963e9a802a65": "Dossier actuel",
+  "08ff4b5e32bc46b8": "Aucun projet correspondant.",
   "7ac4455553fe632a": "Continuer",
   "dbdefddd97dbdbac": "Déplacer le fil",
   "2eb5dc55455e0d27": "(réponse vide)",
@@ -12454,6 +12462,7 @@
   "0a58171324dc365f": "Impossible d’ouvrir l’aperçu",
   "d20f79d41609a48e": "Bloc de code de la discussion",
   "31b60d3150b19482": "Cette question n’accepte pas de pièces jointes.",
+  "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
   "ae7c801438d57a3c": ["« ", ["name"], " » n’a pas pu être lu comme une image."],
   "e6fe89c225496515": [
     "'",
@@ -12465,7 +12474,6 @@
     ["name"],
     " » est trop volumineux pour être joint, même après compression."
   ],
-  "422734bb99eac85f": ["Vous pouvez joindre jusqu’à ", ["max"], " fichiers par message."],
   "d4e09351930b6f94": ["'", ["name"], "' est vide ou illisible."],
   "c6ccb0295c76cfbb": ["Long collage joint sous le nom ", ["name"]],
   "e21de5544877528d": [
@@ -12498,6 +12506,8 @@
   "da42facd035a4101": "Le téléchargement depuis la source a échoué.",
   "0eb20c05c6f7254f": "La limite de pièces jointes est atteinte.",
   "ee0fa654072fd5eb": "Le brouillon a refusé cette pièce jointe (doublon ou limite de pièces jointes atteinte).",
+  "a404d6253831d9b2": ["Could not restore the notes on ", ["name"], "."],
+  "78387126c172629a": ["Could not annotate ", ["name"], "."],
   "9b9e4718603d7ee4": "Changer le modèle de réponse de ce fil",
   "7622fc5f36567f48": "Poser une question annexe dans une nouvelle discussion annexe",
   "fc03ea4f0b8998b7": "Identique à /side",
@@ -12565,6 +12575,8 @@
   "5608ecc50b01947d": "Les machines mises de côté ne peuvent pas aller dans une réponse",
   "ef4cb923bcc27e45": "Les fichiers mis de côté appartiennent à un autre environnement",
   "accf62d0df299c53": "Restaurez ce prompt dans l’environnement qui a reçu ses fichiers.",
+  "3a642798c6a63f6d": "Les mentions de threads mises de côté appartiennent à un autre environnement",
+  "766a05f89d701f65": "Restaurez ce prompt dans un environnement qui peut lire ces threads.",
   "0fd73b26bb7d56d5": "Restaurez ce prompt une fois ses images enregistrées.",
   "ba7c2c6a906261d5": "Le prompt restauré peut réapparaître dans la réserve",
   "8cab6f88570418eb": "Le stockage du navigateur a refusé la mise à jour ; cette entrée pourrait donc encore être là après un rechargement.",
@@ -12670,7 +12682,6 @@
   "403ea72058c9e917": "Réessayer",
   "0b4734029bbd1829": "Le script a été supprimé, mais son raccourci clavier n’a pas pu être retiré car les autorisations ont changé.",
   "547d15c444d601ac": "Le script a été enregistré, mais cette connexion ne peut plus modifier les raccourcis clavier.",
-  "a58c31c2faf929f3": "Script introuvable.",
   "ba23dd67ab86b83e": ["Action « ", ["name"], " » supprimée"],
   "a2a2f8a1295648e2": "Inconnue",
   "5fb57d41f6b19fc6": "Impossible de supprimer l’action",
@@ -13960,6 +13971,7 @@
   "9d82ebf35bfb4043": "Rien ne s’est encore passé ici.",
   "72676bb6ee0259c2": "État",
   "b41dac24853bef0c": "Participation",
+  "b80b9f86f2172c46": "Tous les projets",
   "5bcb1854d06fdb27": [["hidden"], " masqués"],
   "e339f34bb2e4ad66": "Tous",
   "2b234896c0ffea22": [
@@ -14636,6 +14648,7 @@
   "fd70fd2901ce4695": "Joindre au chat",
   "f5c8b08a9b00899b": "Impossible de copier le chemin de la capture d’écran",
   "a46a40ee11ab130e": "Impossible de copier le chemin de l’enregistrement",
+  "b0f0eb1ac68d5dc8": "API Presse-papiers indisponible.",
   "409b7b3fddc75973": "Impossible d’arrêter l’enregistrement",
   "cb25da6e6a0ee47f": "Impossible de démarrer l’enregistrement",
   "51c6114e19228270": "Impossible de prendre la capture d’écran",
@@ -17129,16 +17142,16 @@
   "e15dec65e9af7991": "Aucun fil archivé",
   "d0091af66f464127": "Vérification des environnements connectés.",
   "733f2678bd120c7e": "Les fils archivés apparaîtront ici.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Archivé ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Créé ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -17979,6 +17992,7 @@
   "0b94a344e96fcd76": "Déjà disponible localement",
   "6f07262f55e55748": "Connecté",
   "d0ff3301635f91ab": "Afficher l’erreur",
+  "2a2a42b92a143046": "Cet hôte d’appareils n’existe plus.",
   "22ae7f418a124cfb": "Enregistrer l’hôte",
   "95ba87d3f22e9cdd": "La liste des appareils est peut-être incomplète",
   "265a9156386708bf": "La liste iOS est peut-être incomplète",
@@ -19043,6 +19057,7 @@
   "c684ff9c409fc8c0": "Secret client",
   "2645be659a9140fb": "Émetteur, s’il n’est pas celui du serveur",
   "7cdd2d273988c65d": "Point de terminaison des jetons, s’il n’est pas à l’adresse de l’émetteur",
+  "ef9d2fa913e924e7": "Ce serveur MCP n’existe plus.",
   "27b44316eab62b46": "Ajouter un serveur",
   "47ad995f980033f7": "T3 Code a déjà un serveur portant ce nom.",
   "d5ae1220fef464ca": "Utilisez des lettres minuscules, des chiffres, - et _, en commençant par une lettre.",
@@ -20528,6 +20543,7 @@
   "7be755d463d8e89c": "Couleurs du diff",
   "8093a166374c3111": "Animations des panneaux",
   "4289aa2fe13992f5": "Langue",
+  "c3a48b9bbe9004ae": "Afficher la consommation",
   "3ac964c639e5b2de": "Format de l’heure",
   "6a994710fa6038b8": "Notifications dans l’app",
   "34e6a30e96e3a25c": "Regroupement des projets",
@@ -20589,6 +20605,7 @@
   "d270fb0473096c24": "Réinitialiser le comportement du raccourci pour quitter à la valeur par défaut",
   "3d5b9f9cfd475dd8": "Comportement du raccourci Quitter",
   "5800d26cbadde60a": "Affichage",
+  "39b83a62239554fc": "Réinitialiser le sens des barres de limite d’utilisation à la valeur par défaut",
   "62510e88066336b3": "Réinitialiser la langue à la valeur par défaut",
   "3f671ca6449aa067": "Réinitialiser le format de l’heure à la valeur par défaut",
   "f2450e56e5c042ec": "Format de l’horodatage",
@@ -20715,6 +20732,7 @@
   "84f3d2cefc8d2a74": "Demande confirmation avant de supprimer un fil et son historique de discussion.",
   "ca169211b232a6c4": "Demander avant de fermer des terminaux et d’arrêter leurs processus en cours.",
   "3fc130f1e8170073": "En mode Appui long, un double appui rapide quitte aussi l’app.",
+  "3c6389b97a0c96f7": "Remplir les barres de limites de 0 % à 100 % utilisés au lieu de vider le quota restant.",
   "72c7fda6ae301e6d": "L’option Système suit la langue de votre navigateur ou de votre OS.",
   "b9ebecdb8db71466": "L’option Système suit le format de l’heure de votre navigateur ou de votre OS.",
   "62f8a7774dc1ffb7": "File d’attente",
@@ -21238,7 +21256,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -21647,6 +21665,16 @@
   "06488e13efb35ebc": "Emplacement des worktrees",
   "95e2dbc011342486": ["Diminuer ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " en jours"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "jour",
+        "other": "jours"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Augmenter ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Journaux archivés",
@@ -21872,6 +21900,7 @@
   "2e487089c231536b": "Service",
   "c732b08a5fa8c3d7": "URL de base",
   "3953d1cccd71ab7e": "Nom (facultatif)",
+  "ab87d14b862648c5": "Ce générateur de texte n’existe plus.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -22237,29 +22266,9 @@
   "21e94917129d1ec8": "Ajouté",
   "3b7f35692d960ae2": "Non pris en charge",
   "954a6cf2ca4a8afd": "Ajouter",
-  "885c3f0f158e54e3": "Monospace du système",
-  "fcb3d30a4941a9ff": "Réinitialiser la police de l’interface à la valeur par défaut",
-  "8c6b24e246e27b9c": "Menus, labels, your messages, and everything else outside agent responses and code.",
-  "aba2a272447af3df": "Taille de police de l’interface",
-  "eb9fd9459fade212": "What agents write: replies, plans, and reasoning.",
-  "0b81cc655b8dc8e4": "Reset response font to default",
-  "9fb429fda3b1ce10": "Réinitialiser la police du prompt à la valeur par défaut",
-  "74f5809cf881d8cd": "Uniquement la zone où vous rédigez les prompts. Une police monospace y convient bien.",
-  "af1471aadd6f3a59": "Taille de police du prompt",
-  "c74960bb53635836": "Réinitialiser la police du code à la valeur par défaut",
-  "b061a90a3f11d877": "Blocs de code, diffs et aperçus de fichiers.",
-  "b3b936a1193b1c0d": "Taille de police du code",
-  "451a087fb60a4fa5": "Réinitialiser la police du terminal à la valeur par défaut",
-  "9a2efe20414f4b20": "Sortie du terminal, indépendamment des blocs de code et des diffs.",
-  "5d3d77350b09e739": "Taille de police du terminal",
   "9b3edb401872e88c": "A theme that has its own typeface sets the interface and prompt font, over the ones chosen here. Replies keep their font.",
   "f9a44cdaeefbfce5": "Reset theme typeface to default",
   "54b2c1d265546a1a": "Let themes set the typeface",
-  "c5523964c6410c74": "Utilise un lissage du texte en niveaux de gris plus fin au lieu de celui de macOS par défaut.",
-  "72459557623bb3a4": "Réinitialiser le lissage des polices à la valeur par défaut",
-  "59fc7da969abeb76": "Renvoie à la ligne les lignes longues dans les blocs de code, les diffs et les aperçus de fichiers par défaut.",
-  "2f235e2cee4e0fa0": "Réinitialiser le retour à la ligne à la valeur par défaut",
-  "dd67785d7253cec3": "Renvoyer à la ligne le code, les diffs et les aperçus de fichiers par défaut",
   "97271a3aac817dd2": "Play a click when you press the composer's controls and a tick as you pass sidebar items.",
   "5294aab24545ce8c": "Reset interface sounds to default",
   "850e22a7e80fbfa9": "Interface sounds",
@@ -22284,6 +22293,26 @@
   "c32e18a5dfc0db37": "The composer's metal and screen, chosen apart from the app theme.",
   "b5d643a864fc2f32": "Reset composer finish to default",
   "06ecdad424af5d11": "Composer finish",
+  "885c3f0f158e54e3": "Monospace du système",
+  "fcb3d30a4941a9ff": "Réinitialiser la police de l’interface à la valeur par défaut",
+  "8c6b24e246e27b9c": "Menus, labels, your messages, and everything else outside agent responses and code.",
+  "aba2a272447af3df": "Taille de police de l’interface",
+  "eb9fd9459fade212": "What agents write: replies, plans, and reasoning.",
+  "0b81cc655b8dc8e4": "Reset response font to default",
+  "9fb429fda3b1ce10": "Réinitialiser la police du prompt à la valeur par défaut",
+  "74f5809cf881d8cd": "Uniquement la zone où vous rédigez les prompts. Une police monospace y convient bien.",
+  "af1471aadd6f3a59": "Taille de police du prompt",
+  "c74960bb53635836": "Réinitialiser la police du code à la valeur par défaut",
+  "b061a90a3f11d877": "Blocs de code, diffs et aperçus de fichiers.",
+  "b3b936a1193b1c0d": "Taille de police du code",
+  "451a087fb60a4fa5": "Réinitialiser la police du terminal à la valeur par défaut",
+  "9a2efe20414f4b20": "Sortie du terminal, indépendamment des blocs de code et des diffs.",
+  "5d3d77350b09e739": "Taille de police du terminal",
+  "c5523964c6410c74": "Utilise un lissage du texte en niveaux de gris plus fin au lieu de celui de macOS par défaut.",
+  "72459557623bb3a4": "Réinitialiser le lissage des polices à la valeur par défaut",
+  "59fc7da969abeb76": "Renvoie à la ligne les lignes longues dans les blocs de code, les diffs et les aperçus de fichiers par défaut.",
+  "2f235e2cee4e0fa0": "Réinitialiser le retour à la ligne à la valeur par défaut",
+  "dd67785d7253cec3": "Renvoyer à la ligne le code, les diffs et les aperçus de fichiers par défaut",
   "34396a05933bcb3e": "Définit séparément les polices du prompt, du code et du terminal au lieu d’une seule police monospace.",
   "932e49c46f8e0f81": "Polices séparées",
   "cad6c828ced1ad68": "Police monospace",
@@ -22677,6 +22706,7 @@
   "06fc34ffaa476b64": "notification son alerte fin saisie approbation bureau",
   "e53926e46882fb86": "notification toast popup fin saisie approbation échec",
   "5ac8ffe5a0115823": "langue traduction locale english anglais deutsch allemand español espagnol français french português portugais brasil brésilien chinois 中文 japonais 日本語 coréen 한국어 russe русский suédois swedish svenska sprache idioma langue 语言 言語 언어 язык",
+  "c63e9a5eafa16acb": "utilisation limites barres sens utilisé restant quota pourcentage",
   "c07429ef849c64c3": "horodatage horloge locale système navigateur os 12 heures 24 heures",
   "91e5a5c66217e7d0": "sortie jeton paragraphe mis en tampon attendre tour ancien",
   "70b8c36ffa9244b8": "diff ignorer espaces modifications par défaut",
@@ -22933,6 +22963,9 @@
   "47b0ec14afc8d78e": ", en échec",
   "d65c42826207b5ea": ", terminé",
   "ed6d7d499e49f776": ", en cours",
+  "2a75a0477e58f02c": ["Projets : ", ["projects"]],
+  "c5411f9b4e5753a8": "Rechercher des projets...",
+  "a39800db88f2d5c6": ["Paramètres du projet ", ["project"]],
   "e2d530b6975f1016": "Ignorer l’avis de mise à jour du fournisseur",
   "3cef7762c22f5fb1": "Ignorer jusqu’au prochain changement de statut du fournisseur",
   "0d3c18666db35887": ["Actions du groupe ", ["name"]],
@@ -22975,17 +23008,6 @@
   "5b43574dce682f85": "Une erreur s’est produite",
   "f923e3ed6cf7fd31": "Reporter le fil",
   "915c92ecde05b381": "En attente",
-  "231c9f85d96ddef0": ["Ticket ", ["key"], " : ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ticket lié"],
-        "other": [["count"], " tickets liés"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Épinglés",
   "c44f94c59e5d5430": [
     [
@@ -23534,6 +23556,24 @@
   "4a026afae5f2ff86": "Rien à réinitialiser pour le moment.",
   "31f9b9adac633168": "Plus aucun crédit de réinitialisation.",
   "24b652dda26e8062": "Ce crédit a déjà été utilisé.",
+  "e0baa87d79ec7ed5": [["label"], " : ", ["used"], " % utilisé, ", ["resetsIn"]],
+  "cdf3d054142d3cdc": [
+    ["label"],
+    " : ",
+    ["used"],
+    " % utilisé, ",
+    ["timeLeft"],
+    " % de la fenêtre restant, ",
+    ["resetsIn"]
+  ],
+  "10751469b037b920": [
+    ["label"],
+    " : ",
+    ["used"],
+    " % utilisé, ",
+    ["timeLeft"],
+    " % de la fenêtre restant"
+  ],
   "db30cb90467b0d08": [["label"], " : ", ["remaining"], " % restant, ", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], " : ", ["remaining"], " % restant"],
   "c87fc6747c147890": [
@@ -23553,6 +23593,7 @@
     ["timeLeft"],
     " % de la fenêtre restant"
   ],
+  "1ce8ed8a85af072d": [["used"], " % utilisé · ", ["timeLeft"], " % de la fenêtre restant"],
   "6977df3fb154ad9c": [["remaining"], " % restant · ", ["timeLeft"], " % de la fenêtre restant"],
   "b7d2b3e87fd73e81": [["remaining"], " % restant"],
   "a7c24e5ff7260cd4": [
@@ -23569,13 +23610,16 @@
   "41f3328940bf1211": ["Compte ", ["initials"]],
   "21fbd82ecb2862c7": "Forfait",
   "542b6cc324265cb6": "Via",
+  "1d28859f957f9a4b": "Utilisé",
   "b542cf2e60ab1a0a": "Restant",
   "d842db45f35ec58e": "Réinitialisation",
   "e686e0ac1986b577": "Rythme régulier",
+  "4817dcff4ca87b3a": [["elapsed"], " % utilisé à ce stade"],
   "9915572f1f5d2fac": [["timeLeft"], " % restant à ce stade"],
   "1c882890d60a10ff": "Restaure",
   "978ddc74c8ebe025": ["+", ["percent"], " % du quota"],
   "1d276746d73a51bd": "Utilisation du crédit de réinitialisation…",
+  "aaece382549a115a": [["name"], " : ", ["used"], " % utilisé"],
   "06ec0d8964fa64d8": [["name"], " : ", ["remaining"], " % restant"],
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Plafond de 0 $",
@@ -23583,11 +23627,12 @@
   "b0d89bf829a9c512": "This cycle",
   "baa34a103213a15b": "spent",
   "58f66878f966298a": ["of ", ["budget"], " budget"],
+  "809a44f7d19a7a67": "Gérer l’utilisation",
   "8b03cb50b35c5a36": ["Hide ", ["name"]],
   "6552087df92b8216": "Hide",
-  "809a44f7d19a7a67": "Gérer l’utilisation",
   "e8f157086d2c344c": [["count"], " hidden"],
   "2f7130cb4e0eef0c": "Show",
+  "8df7cab528d61531": "utilisés",
   "a00e74aaa421c524": "restant",
   "79dc57b3b1a40f91": [
     {
@@ -23609,8 +23654,8 @@
       "v": "v"
     }
   ],
+  "2bebb2c9c65ced7b": "T3 Code ne peut pas afficher les limites des connexions ChatGPT. Consultez votre utilisation dans ChatGPT ou utilisez une connexion par abonnement Codex CLI pour voir les limites ici.",
   "8bd6f07136317c8f": "Aucun fournisseur des environnements sélectionnés ne signale de limites d’abonnement.",
-  "87f5d0c61b335f38": "Consultez l’utilisation dans ChatGPT avec votre compte connecté.",
   "d57eef71f53204b9": "Coût",
   "794c799ae95f95cd": "Sans prix",
   "f22f04439026c7a9": "Tokens",

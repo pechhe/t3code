@@ -3763,6 +3763,7 @@
   "52b4d993806cfd39": ["Ta przeglądarka nie może dekodować ", ["codec"], "."],
   "76db937530aeb1a3": ["Dekoder wideo: ", ["message"]],
   "9689a1f05388dacc": "Ta przeglądarka nie może odtwarzać strumienia WebRTC tego urządzenia.",
+  "fb333d76045b519b": "To urządzenie nie jest już dostępne. Otwórz je ponownie, aby kontynuować.",
   "a39d28427152ff07": "Ten Device Hub nie udostępnia stałych strumieni obrazu Duo.",
   "f87190afbed03e8a": "Strumień urządzenia przestał odbierać wideo. Ponowne łączenie…",
   "734a300760368b8c": [
@@ -8838,7 +8839,6 @@
   "feb74aaaa671c005": "Ten czas uśpienia już minął. Wybierz inny czas.",
   "9fc9c45ad6a9bd17": "Działanie na wątku niedostępne",
   "c09ae2eda0c0bdb5": "To połączenie nie może zmieniać jednego lub więcej wybranych wątków.",
-  "b80b9f86f2172c46": "Wszystkie projekty",
   "7f1ecb85ce32596b": "Nie udało się skopiować gałęzi",
   "373e4ba119612e4e": "Nie udało się skopiować identyfikatora wątku",
   "98fc8937fe327596": "Tytuł wątku nie może być pusty",
@@ -8898,10 +8898,6 @@
   "5e26a7ec14a66804": ["Usunąć wątek \\\"", ["title"], "\\\"?"],
   "58be89b53188dea6": "To trwale czyści historię konwersacji tego wątku.",
   "2713f967f437f01d": "Nie udało się usunąć wątku",
-  "2a75a0477e58f02c": ["Projekty: ", ["projects"]],
-  "985e9f1dac7c604e": "Szukaj projektów",
-  "c5411f9b4e5753a8": "Szukaj projektów...",
-  "a39800db88f2d5c6": ["Ustawienia projektu dla ", ["project"]],
   "efaeff36a9ef595d": ["Search ", ["space"]],
   "54c0657fcc430b3d": "Filter inbox threads",
   "67869bdb794465ef": "Wyniki wyszukiwania wątków",
@@ -8932,7 +8928,6 @@
   "663f4b255cfd45d7": "Dokończone",
   "3fa8f2db539948b2": "Wczytywanie",
   "b655b62eded46c1a": "Nie udało się wczytać starszych wątków. Ponów",
-  "08ff4b5e32bc46b8": "Brak pasujących projektów.",
   "a65ad03dda72be9a": "All",
   "1540a13e0693c998": "Champions",
   "6392f9e0f61ae70c": "Nie ma jeszcze projektów",
@@ -9467,6 +9462,20 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], ": ", ["title"]],
   "81a0a9e28d128393": "Proces terminala uruchomiony",
+  "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Zgłoszenie ", ["key"], ": ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " powiązane zgłoszenia"],
+        "many": [["count"], " powiązanych zgłoszeń"],
+        "one": [["count"], " powiązane zgłoszenie"],
+        "other": [["count"], " powiązanych zgłoszeń"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -9690,6 +9699,7 @@
   "6fe02f72ebeedc56": "Konfiguruj",
   "1a1f6c37865a03ce": "Buduj",
   "b4126ac8b7bff51c": "Debuguj",
+  "a58c31c2faf929f3": "Nie znaleziono skryptu.",
   "d24bd290598ff8dc": "To połączenie nie może zmieniać działań projektu.",
   "63e94a56d1d6fda2": "To połączenie nie może zmieniać skrótów klawiszowych.",
   "23aec268bfdb8bfa": "Nazwa jest wymagana.",
@@ -11071,7 +11081,6 @@
   "8178a60ae9696668": "Zaktualizuj ten serwer, aby wysyłać pliki z odpowiedziami na pytania",
   "ed9c6eb7c5321dcf": "Załącz ponownie przerwany plik albo usuń go",
   "9c1fd8d1616cfe23": "Załącz ponownie przerwane pliki albo usuń je",
-  "a404d6253831d9b2": ["Could not restore the notes on ", ["name"], "."],
   "2221248c726b52db": "Wybierz co najmniej jeden model.",
   "971b21465081ce11": "Wysyłanie, gdy gotowe",
   "80391d61ed9e0839": "Wznów wątek",
@@ -11085,7 +11094,6 @@
   "62a79f2a27bb1017": ["Odpowiadanie na ", ["titles"]],
   "4735b9b3b4d00deb": "Odpowiadanie na",
   "10f20fe7ed18a8e2": "Anuluj odpowiedź",
-  "78387126c172629a": ["Could not annotate ", ["name"], "."],
   "c2ed9fa66ed5d5c6": ["Nie udało się uzyskać ścieżki \\\"", ["name"], "\\\""],
   "b5971dabf86941ef": "Wpisz zamiast tego ścieżkę folderu ze znakiem @.",
   "bbe74fb72b580e54": "Nie udało się dodać folderu",
@@ -11506,7 +11514,6 @@
   "5f5cb4cbeefe67a0": "Failed to copy code to the clipboard.",
   "90f531e74be9f1ea": ["Co mamy zbudować w ", ["project"], "?"],
   "24238e75a1740bba": "What should we build without a project?",
-  "edfe3ec9056c7250": ["Project: ", ["name"]],
   "99c183d2407cd36d": "Dodaj projekt, aby rozpocząć",
   "dbbf1d348bb2e44b": "What should we build in",
   "cf13d3cec58613fb": "Brak projektu",
@@ -11734,7 +11741,6 @@
   "1b701d046029f013": "Nie można otworzyć pliku w przeglądarce",
   "e302f2ff8b95e12b": "Nie udało się skopiować ścieżki względnej",
   "62464c2e857ca14f": "Nie udało się skopiować pełnej ścieżki",
-  "b0f0eb1ac68d5dc8": "Clipboard API jest niedostępne.",
   "c0da2587fc795ced": "Podejrzyj multimedia",
   "ca22903258f8a238": "Otwórz w zintegrowanej przeglądarce",
   "46377bad527326ed": "Pobierz",
@@ -11935,7 +11941,6 @@
   "08434be2072a0dad": "Nie masz jeszcze ulubionych",
   "a6979d1580d6e58e": "Wyszukiwanie modeli projektu...",
   "1c0ea80db888744e": "Nie znaleziono modeli",
-  "89b7f66fed8b74df": "On the composer ↑",
   "1b4fa45dbaca4b1d": "Ustawienia dostawcy",
   "573648d51e8407c4": [["label"], ": Wyłączone w ustawieniach."],
   "4133fd562fbb0859": [["label"], ": Niedostępne. ", ["message"]],
@@ -11999,6 +12004,7 @@
   "bf13dff3b9a05828": ["next: ", ["account"]],
   "26e0c58ff6364a49": "Pinning runs this account even while it's held back.",
   "8bf2278da700eaac": "Any account, by this model's route",
+  "edfe3ec9056c7250": ["Project: ", ["name"]],
   "6235ffd3f9e6e53e": "Clipboard API jest niedostępne podczas kopiowania planu.",
   "b2087513c8c98673": "Nie udało się skopiować planu do schowka.",
   "4ec45d8f95fdcfe2": "Nie udało się skopiować planu",
@@ -12185,6 +12191,7 @@
   "23fefe40b683dceb": "Dane dostępności",
   "6bf2a0fd092728b2": "Uwzględniono ustrukturyzowane elementy dostępności, ale nie mają one czytelnych nazw ani wartości.",
   "2b3277dfb1df94a4": "Aplikacja lub backend przechwytywania nie udostępnił zweryfikowanych danych dostępności.",
+  "89b7f66fed8b74df": "On the composer ↑",
   "228ab6d5b04c50ab": [
     [
       "count",
@@ -12398,7 +12405,6 @@
   "0e88ab9f5175886c": ["Upuszczono ", ["item"], " na ", ["target"], "."],
   "01c4c228140e4c4d": ["Przenieś: ", ["name"]],
   "3ed9c97f8d57c3ee": "Szczegóły wątku",
-  "35e3215e8ad8e268": ["Zgłoszenie ", ["key"], ": ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -12631,10 +12637,12 @@
   "95937b8d260b6a03": ["pozostało ", ["timeLeft"], "% okna"],
   "faee49a94a7f52f7": ["Reset za ", ["duration"], " · ", ["time"]],
   "97e259062514b692": ["pozostało ", ["left"], "%"],
+  "ce5c14971ba74aae": [["label"], ": wykorzystano ", ["used"], "%"],
   "b2623d5adf5b4887": [["label"], ": pozostało ", ["left"], "%"],
   "8e3bdf76bd97ef90": "Zalogowane konta",
   "f6729ad1815600e9": ["+", ["percent"], "% w ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["Źródła: ", ["sources"]],
+  "ca834f7ebabb9f37": [["label"], ": wykorzystano ", ["used"], "% na ", ["accounts"], " kontach"],
   "bdcef6cf8a531442": [["label"], ": pozostało ", ["left"], "% na ", ["accounts"], " kontach"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "3484ce88f43275a5": "Clipboard API jest niedostępne podczas kopiowania żądania do administratora.",
@@ -12828,6 +12836,7 @@
   "56a3cb02e961194c": "Brak subagentów",
   "98221e86b713e652": "Sprawdzanie…",
   "82bae19370780d87": "Sprawdź ponownie",
+  "985e9f1dac7c604e": "Szukaj projektów",
   "16a8dea865f34121": "Projekt docelowy",
   "0ee67c40e79362f8": "Brak folderu roboczego",
   "32cfc1bf9dd250a7": "Zmień folder projektu",
@@ -12837,6 +12846,7 @@
   "2df76011417604dd": "Ten wątek będzie kontynuowany w pustym folderze. Historia rozmowy zostanie tutaj.",
   "9ed416604a3e6a5f": "Historia rozmowy zostanie w wątku. Pliki pozostaną w bieżącym folderze.",
   "6837963e9a802a65": "Bieżący folder",
+  "08ff4b5e32bc46b8": "Brak pasujących projektów.",
   "7ac4455553fe632a": "Kontynuuj",
   "dbdefddd97dbdbac": "Przenieś wątek",
   "2eb5dc55455e0d27": "(pusta odpowiedź)",
@@ -13406,6 +13416,7 @@
   "0a58171324dc365f": "Nie udało się otworzyć podglądu",
   "d20f79d41609a48e": "Blok kodu w czacie",
   "31b60d3150b19482": "To pytanie nie może przyjmować załączników.",
+  "422734bb99eac85f": ["Możesz załączyć do ", ["max"], " plików na wiadomość."],
   "ae7c801438d57a3c": ["Nie udało się odczytać '", ["name"], "' jako obrazu."],
   "e6fe89c225496515": [
     "'",
@@ -13413,7 +13424,6 @@
     "' nie jest obsługiwanym typem obrazu. Załącz obrazy GIF, HEIC, HEIF, JPEG, PNG lub WebP."
   ],
   "019717b4c58809c6": ["'", ["name"], "' jest za duży do załączenia, nawet po kompresji."],
-  "422734bb99eac85f": ["Możesz załączyć do ", ["max"], " plików na wiadomość."],
   "d4e09351930b6f94": ["'", ["name"], "' jest pusty albo nie udało się go odczytać."],
   "c6ccb0295c76cfbb": ["Duże wklejenie załączono jako ", ["name"]],
   "e21de5544877528d": [
@@ -13447,6 +13457,8 @@
   "da42facd035a4101": "Nie udało się pobrać go ze źródła.",
   "0eb20c05c6f7254f": "Osiągnięto limit załączników.",
   "ee0fa654072fd5eb": "Wersja robocza odrzuciła ten załącznik (duplikat lub osiągnięto limit załączników).",
+  "a404d6253831d9b2": ["Could not restore the notes on ", ["name"], "."],
+  "78387126c172629a": ["Could not annotate ", ["name"], "."],
   "9b9e4718603d7ee4": "Zmień model odpowiedzi dla tego wątku",
   "7622fc5f36567f48": "Zadaj pytanie poboczne w nowym czacie bocznym",
   "fc03ea4f0b8998b7": "To samo co /side",
@@ -13514,6 +13526,8 @@
   "5608ecc50b01947d": "Odłożonych komputerów nie można użyć w odpowiedzi",
   "ef4cb923bcc27e45": "Odłożone pliki należą do innego środowiska",
   "accf62d0df299c53": "Przywróć ten prompt w środowisku, które otrzymało jego pliki.",
+  "3a642798c6a63f6d": "Odłożone wzmianki o wątkach należą do innego środowiska",
+  "766a05f89d701f65": "Przywróć ten prompt w środowisku, które może odczytać te wątki.",
   "0fd73b26bb7d56d5": "Przywróć ten prompt, gdy jego obrazy zostaną zapisane.",
   "ba7c2c6a906261d5": "Przywrócony prompt może ponownie pojawić się w schowku",
   "8cab6f88570418eb": "Pamięć przeglądarki odrzuciła aktualizację, więc ten wpis może nadal tam być po odświeżeniu.",
@@ -13645,7 +13659,6 @@
   "403ea72058c9e917": "Ponów",
   "0b4734029bbd1829": "Skrypt został usunięty, ale nie udało się usunąć jego skrótu klawiszowego, bo zmieniły się uprawnienia.",
   "547d15c444d601ac": "Skrypt został zapisany, ale to połączenie nie może już zmieniać skrótów klawiszowych.",
-  "a58c31c2faf929f3": "Nie znaleziono skryptu.",
   "ba23dd67ab86b83e": ["Usunięta akcja \\\"", ["name"], "\\\""],
   "a2a2f8a1295648e2": "Nieznane",
   "5fb57d41f6b19fc6": "Nie udało się usunąć akcji",
@@ -14960,6 +14973,7 @@
   "9d82ebf35bfb4043": "Nic się tutaj jeszcze nie stało.",
   "72676bb6ee0259c2": "Stan",
   "b41dac24853bef0c": "Udział",
+  "b80b9f86f2172c46": "Wszystkie projekty",
   "5bcb1854d06fdb27": [["hidden"], " ukrytych"],
   "e339f34bb2e4ad66": "Dowolny",
   "2b234896c0ffea22": [
@@ -15675,6 +15689,7 @@
   "fd70fd2901ce4695": "Załącz do czatu",
   "f5c8b08a9b00899b": "Nie udało się skopiować ścieżki zrzutu ekranu",
   "a46a40ee11ab130e": "Nie udało się skopiować ścieżki nagrania",
+  "b0f0eb1ac68d5dc8": "Clipboard API jest niedostępne.",
   "409b7b3fddc75973": "Nie udało się zatrzymać nagrywania",
   "cb25da6e6a0ee47f": "Nie udało się rozpocząć nagrywania",
   "51c6114e19228270": "Nie udało się przechwycić zrzutu ekranu",
@@ -18396,16 +18411,16 @@
   "e15dec65e9af7991": "Brak zarchiwizowanych wątków",
   "d0091af66f464127": "Sprawdzanie połączonych środowisk.",
   "733f2678bd120c7e": "Zarchiwizowane wątki pojawią się tutaj.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Zarchiwizowano ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Utworzono ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -19279,6 +19294,7 @@
   "0b94a344e96fcd76": "Już dostępne lokalnie",
   "6f07262f55e55748": "Połączono",
   "d0ff3301635f91ab": "Pokaż błąd",
+  "2a2a42b92a143046": "Ten host urządzenia już nie istnieje.",
   "22ae7f418a124cfb": "Zapisz host",
   "95ba87d3f22e9cdd": "Lista urządzeń może być niekompletna",
   "265a9156386708bf": "Lista iOS może być niekompletna",
@@ -20380,6 +20396,7 @@
   "c684ff9c409fc8c0": "Sekret klienta",
   "2645be659a9140fb": "Wystawca, jeśli inny niż serwer",
   "7cdd2d273988c65d": "Endpoint tokenów, jeśli nie pod adresem wystawcy",
+  "ef9d2fa913e924e7": "Ten serwer MCP już nie istnieje.",
   "27b44316eab62b46": "Dodaj serwer",
   "47ad995f980033f7": "T3 Code ma już serwer o tej nazwie.",
   "d5ae1220fef464ca": "Użyj małych liter, cyfr, - i _, zaczynając od litery.",
@@ -21863,6 +21880,7 @@
   "7be755d463d8e89c": "Kolory diffów",
   "8093a166374c3111": "Animacje paneli",
   "4289aa2fe13992f5": "Język",
+  "c3a48b9bbe9004ae": "Pokaż wykorzystane limity",
   "3ac964c639e5b2de": "Format czasu",
   "6a994710fa6038b8": "Powiadomienia w aplikacji",
   "34e6a30e96e3a25c": "Grupowanie projektów",
@@ -21924,6 +21942,7 @@
   "d270fb0473096c24": "Zresetuj zachowanie skrótu wyjścia do domyślnego",
   "3d5b9f9cfd475dd8": "Zachowanie skrótu wyjścia",
   "5800d26cbadde60a": "Wyświetlanie",
+  "39b83a62239554fc": "Zresetuj kierunek pasków limitów użycia do domyślnego",
   "62510e88066336b3": "Zresetuj język do domyślnego",
   "3f671ca6449aa067": "Zresetuj format czasu do domyślnego",
   "f2450e56e5c042ec": "Format znacznika czasu",
@@ -22050,6 +22069,7 @@
   "84f3d2cefc8d2a74": "Pytaj przed usunięciem wątku i jego historii czatu.",
   "ca169211b232a6c4": "Pytaj przed zamknięciem terminali i zatrzymaniem ich działających procesów.",
   "3fc130f1e8170073": "Tryb przytrzymania także wyłącza przy dwóch szybkich naciśnięciach.",
+  "3c6389b97a0c96f7": "Wypełniaj paski limitów od 0% do 100% wykorzystania zamiast zmniejszać pozostały limit.",
   "72c7fda6ae301e6d": "Domyślne ustawienie systemowe podąża za językiem przeglądarki lub systemu.",
   "b9ebecdb8db71466": "Domyślne ustawienie systemowe podąża za preferencją zegara przeglądarki lub systemu.",
   "62f8a7774dc1ffb7": "Kolejkuj",
@@ -22578,7 +22598,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -22989,6 +23009,18 @@
   "06488e13efb35ebc": "Lokalizacja worktree",
   "95e2dbc011342486": ["Zmniejsz ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " w dniach"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "few": "dni",
+        "many": "dni",
+        "one": "dzień",
+        "other": "dni"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Zwiększ ", ["label"]],
   "643ce90b70e3e880": "Worktree",
   "6b24800eb19dce6d": "Rotowane logi",
@@ -23246,6 +23278,7 @@
   "2e487089c231536b": "Usługa",
   "c732b08a5fa8c3d7": "Bazowy adres URL",
   "3953d1cccd71ab7e": "Nazwa (opcjonalnie)",
+  "ab87d14b862648c5": "Ten generator tekstu już nie istnieje.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -23601,29 +23634,9 @@
   "21e94917129d1ec8": "Dodano",
   "3b7f35692d960ae2": "Nieobsługiwany",
   "954a6cf2ca4a8afd": "Dodaj",
-  "885c3f0f158e54e3": "Systemowy monospace",
-  "fcb3d30a4941a9ff": "Zresetuj czcionkę interfejsu do domyślnej",
-  "8c6b24e246e27b9c": "Menus, labels, your messages, and everything else outside agent responses and code.",
-  "aba2a272447af3df": "Rozmiar czcionki interfejsu",
-  "eb9fd9459fade212": "What agents write: replies, plans, and reasoning.",
-  "0b81cc655b8dc8e4": "Reset response font to default",
-  "9fb429fda3b1ce10": "Zresetuj czcionkę promptu do domyślnej",
-  "74f5809cf881d8cd": "Tylko pole, w którym piszesz prompty. Czcionka mono sprawdza się tu dobrze.",
-  "af1471aadd6f3a59": "Rozmiar czcionki promptu",
-  "c74960bb53635836": "Zresetuj czcionkę kodu do domyślnej",
-  "b061a90a3f11d877": "Bloki kodu, diffy i podglądy plików.",
-  "b3b936a1193b1c0d": "Rozmiar czcionki kodu",
-  "451a087fb60a4fa5": "Zresetuj czcionkę terminala do domyślnej",
-  "9a2efe20414f4b20": "Wyjście terminala, niezależne od bloków kodu i diffów.",
-  "5d3d77350b09e739": "Rozmiar czcionki terminala",
   "9b3edb401872e88c": "A theme that has its own typeface sets the interface and prompt font, over the ones chosen here. Replies keep their font.",
   "f9a44cdaeefbfce5": "Reset theme typeface to default",
   "54b2c1d265546a1a": "Let themes set the typeface",
-  "c5523964c6410c74": "Użyj cieńszego wygładzania tekstu w skali szarości zamiast domyślnego z macOS.",
-  "72459557623bb3a4": "Zresetuj wygładzanie czcionek do domyślnego",
-  "59fc7da969abeb76": "Domyślnie zawijaj długie wiersze w blokach kodu, diffach i podglądach plików.",
-  "2f235e2cee4e0fa0": "Zresetuj zawijanie wierszy do domyślnego",
-  "dd67785d7253cec3": "Domyślnie zawijaj kod, diffy i podglądy plików",
   "97271a3aac817dd2": "Play a click when you press the composer's controls and a tick as you pass sidebar items.",
   "5294aab24545ce8c": "Reset interface sounds to default",
   "850e22a7e80fbfa9": "Interface sounds",
@@ -23648,6 +23661,26 @@
   "c32e18a5dfc0db37": "The composer's metal and screen, chosen apart from the app theme.",
   "b5d643a864fc2f32": "Reset composer finish to default",
   "06ecdad424af5d11": "Composer finish",
+  "885c3f0f158e54e3": "Systemowy monospace",
+  "fcb3d30a4941a9ff": "Zresetuj czcionkę interfejsu do domyślnej",
+  "8c6b24e246e27b9c": "Menus, labels, your messages, and everything else outside agent responses and code.",
+  "aba2a272447af3df": "Rozmiar czcionki interfejsu",
+  "eb9fd9459fade212": "What agents write: replies, plans, and reasoning.",
+  "0b81cc655b8dc8e4": "Reset response font to default",
+  "9fb429fda3b1ce10": "Zresetuj czcionkę promptu do domyślnej",
+  "74f5809cf881d8cd": "Tylko pole, w którym piszesz prompty. Czcionka mono sprawdza się tu dobrze.",
+  "af1471aadd6f3a59": "Rozmiar czcionki promptu",
+  "c74960bb53635836": "Zresetuj czcionkę kodu do domyślnej",
+  "b061a90a3f11d877": "Bloki kodu, diffy i podglądy plików.",
+  "b3b936a1193b1c0d": "Rozmiar czcionki kodu",
+  "451a087fb60a4fa5": "Zresetuj czcionkę terminala do domyślnej",
+  "9a2efe20414f4b20": "Wyjście terminala, niezależne od bloków kodu i diffów.",
+  "5d3d77350b09e739": "Rozmiar czcionki terminala",
+  "c5523964c6410c74": "Użyj cieńszego wygładzania tekstu w skali szarości zamiast domyślnego z macOS.",
+  "72459557623bb3a4": "Zresetuj wygładzanie czcionek do domyślnego",
+  "59fc7da969abeb76": "Domyślnie zawijaj długie wiersze w blokach kodu, diffach i podglądach plików.",
+  "2f235e2cee4e0fa0": "Zresetuj zawijanie wierszy do domyślnego",
+  "dd67785d7253cec3": "Domyślnie zawijaj kod, diffy i podglądy plików",
   "34396a05933bcb3e": "Ustaw czcionki promptu, kodu i terminala osobno zamiast jednej czcionki monospace.",
   "932e49c46f8e0f81": "Osobne czcionki",
   "cad6c828ced1ad68": "Czcionka monospace",
@@ -24051,6 +24084,7 @@
   "06fc34ffaa476b64": "powiadomienie dźwięk alert zakończenie wejście zatwierdzenie pulpit",
   "e53926e46882fb86": "powiadomienie toast wyskakujące zakończenie wejście zatwierdzenie niepowodzenie",
   "5ac8ffe5a0115823": "locale translation english deutsch german español spanish français french português portuguese brasil brazilian chinese 中文 japanese 日本語 korean 한국어 russian русский swedish svenska sprache idioma langue 语言 言語 언어 язык",
+  "c63e9a5eafa16acb": "użycie limity paski kierunek wykorzystane pozostałe limit procent",
   "c07429ef849c64c3": "znacznik czasu zegar ustawienia regionalne system przeglądarka system operacyjny 12 godzinny 24 godzinny",
   "91e5a5c66217e7d0": "wyjście token akapit buforowany czekaj tura starszy tryb",
   "70b8c36ffa9244b8": "diff ignoruj spacje edycje domyślne",
@@ -24373,6 +24407,9 @@
   "47b0ec14afc8d78e": ", niepowodzenie",
   "d65c42826207b5ea": ", gotowe",
   "ed6d7d499e49f776": ", pracuje",
+  "2a75a0477e58f02c": ["Projekty: ", ["projects"]],
+  "c5411f9b4e5753a8": "Szukaj projektów...",
+  "a39800db88f2d5c6": ["Ustawienia projektu dla ", ["project"]],
   "e2d530b6975f1016": "Ukryj powiadomienie o aktualizacji dostawcy",
   "3cef7762c22f5fb1": "Ukryj do zmiany stanu dostawcy",
   "0d3c18666db35887": ["Działania dla grupy ", ["name"]],
@@ -24417,19 +24454,6 @@
   "5b43574dce682f85": "Wystąpił błąd",
   "f923e3ed6cf7fd31": "Uśpij wątek",
   "915c92ecde05b381": "Oczekujące",
-  "231c9f85d96ddef0": ["Zgłoszenie ", ["key"], ": ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " powiązane zgłoszenia"],
-        "many": [["count"], " powiązanych zgłoszeń"],
-        "one": [["count"], " powiązane zgłoszenie"],
-        "other": [["count"], " powiązanych zgłoszeń"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Przypięty",
   "c44f94c59e5d5430": [
     [
@@ -25044,6 +25068,24 @@
   "4a026afae5f2ff86": "Obecnie nie ma czego resetować.",
   "31f9b9adac633168": "Brak pozostałego kredytu resetu.",
   "24b652dda26e8062": "Ten kredyt został już wykorzystany.",
+  "e0baa87d79ec7ed5": [["label"], ": wykorzystano ", ["used"], "%, ", ["resetsIn"]],
+  "cdf3d054142d3cdc": [
+    ["label"],
+    ": wykorzystano ",
+    ["used"],
+    "%, okna zostało ",
+    ["timeLeft"],
+    "%, ",
+    ["resetsIn"]
+  ],
+  "10751469b037b920": [
+    ["label"],
+    ": wykorzystano ",
+    ["used"],
+    "%, okna zostało ",
+    ["timeLeft"],
+    "%"
+  ],
   "db30cb90467b0d08": [["label"], ": zostało ", ["remaining"], "%, ", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], ": zostało ", ["remaining"], "%"],
   "c87fc6747c147890": [
@@ -25063,6 +25105,7 @@
     ["timeLeft"],
     "%"
   ],
+  "1ce8ed8a85af072d": ["Wykorzystano ", ["used"], "% · okna zostało ", ["timeLeft"], "%"],
   "6977df3fb154ad9c": ["Zostało ", ["remaining"], "% · okna zostało ", ["timeLeft"], "%"],
   "b7d2b3e87fd73e81": ["Zostało ", ["remaining"], "%"],
   "a7c24e5ff7260cd4": [
@@ -25079,13 +25122,16 @@
   "41f3328940bf1211": ["Konto ", ["initials"]],
   "21fbd82ecb2862c7": "Plan",
   "542b6cc324265cb6": "Przez",
+  "1d28859f957f9a4b": "Wykorzystano",
   "b542cf2e60ab1a0a": "Zostało",
   "d842db45f35ec58e": "Resetuje się",
   "e686e0ac1986b577": "Równe tempo",
+  "4817dcff4ca87b3a": ["Do tej pory wykorzystano ", ["elapsed"], "%"],
   "9915572f1f5d2fac": ["Do tej pory zostało ", ["timeLeft"], "%"],
   "1c882890d60a10ff": "Przywraca",
   "978ddc74c8ebe025": ["+", ["percent"], "% puli"],
   "1d276746d73a51bd": "Wykorzystywanie kredytu resetu…",
+  "aaece382549a115a": [["name"], ": wykorzystano ", ["used"], "%"],
   "06ec0d8964fa64d8": [["name"], ": zostało ", ["remaining"], "%"],
   "a8a79aa2f38c0d46": "Segment",
   "6bbf019322d4310a": "Limit $0",
@@ -25093,11 +25139,12 @@
   "b0d89bf829a9c512": "This cycle",
   "baa34a103213a15b": "spent",
   "58f66878f966298a": ["of ", ["budget"], " budget"],
+  "809a44f7d19a7a67": "Zarządzaj użyciem",
   "8b03cb50b35c5a36": ["Hide ", ["name"]],
   "6552087df92b8216": "Hide",
-  "809a44f7d19a7a67": "Zarządzaj użyciem",
   "e8f157086d2c344c": [["count"], " hidden"],
   "2f7130cb4e0eef0c": "Show",
+  "8df7cab528d61531": "wykorzystano",
   "a00e74aaa421c524": "zostało",
   "79dc57b3b1a40f91": [
     {
@@ -25119,8 +25166,8 @@
       "v": "v"
     }
   ],
+  "2bebb2c9c65ced7b": "T3 Code nie może pokazać limitów dla połączeń ChatGPT. Sprawdź użycie w ChatGPT albo użyj logowania subskrypcją Codex CLI, aby zobaczyć limity tutaj.",
   "8bd6f07136317c8f": "Żaden dostawca w wybranych środowiskach nie raportuje limitów subskrypcji.",
-  "87f5d0c61b335f38": "Zobacz użycie w ChatGPT na swoim połączonym koncie.",
   "d57eef71f53204b9": "Koszt",
   "794c799ae95f95cd": "Bez ceny",
   "f22f04439026c7a9": "Tokeny",

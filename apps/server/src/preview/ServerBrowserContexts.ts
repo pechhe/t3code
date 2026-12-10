@@ -271,7 +271,10 @@ export class ServerBrowserContexts {
     if (cached) return cached;
     const cleared = this.clearing.get(key)?.promise.catch(constVoid) ?? Promise.resolve();
     const pending = cleared
-      .then(() => this.createContext(profileId, isolationKey))
+      .then(() => {
+        if (this.closing) throw new Error("The preview browser is closed.");
+        return this.createContext(profileId, isolationKey);
+      })
       .then(async (context) => {
         const held = this.held.get(context);
         if (held) held.cache = pending;
@@ -572,12 +575,11 @@ export class ServerBrowserContexts {
 
   private async dispose() {
     clearTimeout(this.idleTimer);
-    await Promise.allSettled(
-      [
-        ...this.contexts.values(),
-        ...[...this.managedContexts].map((context) => Promise.resolve(context)),
-      ].map(async (pending) => (await pending).close()),
-    );
+    await Promise.allSettled([
+      ...[...this.clearing.values()].map((entry) => entry.promise),
+      ...this.contexts.values().map(async (pending) => (await pending).close()),
+      ...[...this.managedContexts].map((context) => context.close()),
+    ]);
     const browser = await this.browser?.catch(() => undefined);
     await browser?.close().catch(constVoid);
     this.contexts.clear();

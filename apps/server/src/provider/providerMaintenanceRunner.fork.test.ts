@@ -127,6 +127,7 @@ const makeRunner = (capabilities: () => ProviderMaintenanceCapabilities) =>
       refreshInstanceUsage: () => Ref.get(providersRef),
       reloadSecretsAndRefresh: () => Ref.get(providersRef),
       applySecretAndRefresh: () => Ref.get(providersRef),
+      prepareUpdate: () => Effect.void,
       refreshAfterUpdate: () => Ref.get(providersRef),
       refreshWorkspaceSnapshot: () => Ref.get(providersRef),
       runtimeModeLimits: () => Effect.succeed([]),

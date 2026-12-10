@@ -56,22 +56,23 @@ const projectsSettled = (): Promise<void> =>
     ),
   );
 
+function routeThreadRef(routeParams: Record<string, string | undefined>): ScopedThreadRef | null {
+  const target = resolveThreadRouteTarget(routeParams);
+  if (target === null) return null;
+  if (target.kind === "server") return target.threadRef;
+  const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
+  if (!session || session.promotedTo) return null;
+  return scopeThreadRef(session.environmentId, session.threadId);
+}
+
 /**
  * HTML files are served by this machine's environment, so only its threads can
  * take them.
  */
 function threadShowingBrowser(
-  routeParams: Record<string, string | undefined>,
+  threadRef: ScopedThreadRef | null,
   fileEnvironmentId: EnvironmentId | null,
 ): ScopedThreadRef | null {
-  const target = resolveThreadRouteTarget(routeParams);
-  if (target === null) return null;
-  let threadRef = target.kind === "server" ? target.threadRef : null;
-  if (target.kind === "draft") {
-    const session = useComposerDraftStore.getState().getDraftSession(target.draftId);
-    if (!session || session.promotedTo) return null;
-    threadRef = scopeThreadRef(session.environmentId, session.threadId);
-  }
   if (threadRef === null || !isPreviewAvailableFor(threadRef.environmentId)) return null;
   if (fileEnvironmentId !== null && threadRef.environmentId !== fileEnvironmentId) return null;
   const surface = selectActiveRightPanelSurface(
@@ -87,7 +88,12 @@ export function DesktopWebLinkCoordinator() {
   const primaryEnvironment = usePrimaryEnvironment();
   const openPullRequestsInApp = useClientSettings((settings) => settings.pullRequestLinksOpenInApp);
   const openChangeRequest = useOpenChangeRequestLink();
-  const { scratchEnvironmentId, newThreadEnvironmentId, openScratchProject } = useScratchProject();
+  const {
+    scratchEnvironmentId,
+    scratchWorkspaceRootFor,
+    newThreadEnvironmentId,
+    openScratchProject,
+  } = useScratchProject();
   const openThread = useNewThreadHandler();
   const openPreview = useAtomCommand(previewEnvironment.open, { reportFailure: false });
   const createAssetUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
@@ -153,12 +159,15 @@ export function DesktopWebLinkCoordinator() {
   const startThread = async (
     url: string,
     isLocalPath: boolean,
+    activeEnvironmentId: EnvironmentId | null,
   ): Promise<ScopedThreadRef | null> => {
     // A local path lives on the machine running the app, so its fallback thread runs
-    // there; only a remote target follows the composer's remembered machine.
+    // there; only a remote target follows the active thread or composer's remembered machine.
     const environmentId = isLocalPath
       ? scratchEnvironmentId(primaryEnvironment?.environmentId ?? null)
-      : (newThreadEnvironmentId() ?? scratchEnvironmentId(null));
+      : activeEnvironmentId !== null && scratchWorkspaceRootFor(activeEnvironmentId) !== null
+        ? activeEnvironmentId
+        : (newThreadEnvironmentId() ?? scratchEnvironmentId(null));
     if (environmentId === null) {
       reportFailure(url);
       return null;
@@ -183,11 +192,15 @@ export function DesktopWebLinkCoordinator() {
       reportFailure(url);
       return;
     }
+    const primaryEnvironmentId = primaryEnvironment?.environmentId ?? null;
+    const activeThreadRef = routeThreadRef(routeParams);
     const threadRef =
-      threadShowingBrowser(
-        routeParams,
-        isFile ? (primaryEnvironment?.environmentId ?? null) : null,
-      ) ?? (await startThread(url, isFile));
+      threadShowingBrowser(activeThreadRef, isFile ? primaryEnvironmentId : null) ??
+      (await startThread(
+        url,
+        isFile,
+        isFile ? primaryEnvironmentId : (activeThreadRef?.environmentId ?? null),
+      ));
     if (threadRef === null) return;
     const result = isFile
       ? httpBaseUrl === null

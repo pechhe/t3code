@@ -1,7 +1,9 @@
 import type { DraftId } from "~/composerDraftStore";
 import type { ScopedProjectRef } from "@t3tools/contracts";
-import { T, useGT } from "gt-react";
+import { T, useGT, Var } from "gt-react";
 import { MessageSquareDashedIcon, PlusIcon } from "lucide-react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useAtomValue } from "@effect/atom-react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
@@ -23,6 +25,7 @@ const NO_PROJECT_KEY = "flip:no-project";
 const SENTENCE_LEAD_KEY = "flip:sentence-lead";
 const SENTENCE_TAIL_KEY = "flip:sentence-tail";
 const ADD_PROJECT_KEY = "flip:add-project";
+const MAX_VISIBLE_ROW_CHIPS = 24;
 
 interface DraftHeroHeadlineProps {
   readonly draftId: DraftId | null;
@@ -52,6 +55,13 @@ export function DraftHeroHeadline({
   const openAddProject = () => openCommandPalette({ open: "add-project", draftId });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const noProjectShortcut = shortcutLabelForCommand(keybindings, "chat.newWithoutProject");
+  const [showAllProjects, setShowAllProjects] = useState(false);
+  const overflowButtonRef = useRef<HTMLButtonElement>(null);
+  const visibleRowEntries =
+    showAllProjects || rowEntries.length <= MAX_VISIBLE_ROW_CHIPS
+      ? rowEntries
+      : rowEntries.slice(0, MAX_VISIBLE_ROW_CHIPS);
+  const hiddenRowCount = rowEntries.length - visibleRowEntries.length;
   const { refFor, capture } = useFlip(chosenGroup?.projectKey ?? NO_PROJECT_KEY);
 
   useProjectLetterShortcut({
@@ -115,12 +125,13 @@ export function DraftHeroHeadline({
         className="pointer-events-auto mt-3"
         label={chosenGroup?.displayName ?? gt`No project`}
       >
-        {rowEntries.map(({ group, targetProject }) => (
+        {visibleRowEntries.map(({ group, targetProject }) => (
           <ProjectChip
             key={group.projectKey}
             ref={refFor(group.projectKey)}
             project={group}
             label={group.displayName}
+            deferFavicon
             className="h-6 max-w-48 px-2 text-xs"
             render={
               <button
@@ -141,6 +152,22 @@ export function DraftHeroHeadline({
             ) : null}
           </ProjectChip>
         ))}
+        {hiddenRowCount > 0 ? (
+          <button
+            ref={overflowButtonRef}
+            type="button"
+            onClick={() => {
+              const row = overflowButtonRef.current?.parentElement;
+              flushSync(() => setShowAllProjects(true));
+              row?.querySelectorAll<HTMLButtonElement>("button")[MAX_VISIBLE_ROW_CHIPS]?.focus();
+            }}
+            className="inline-flex h-6 cursor-pointer items-center rounded-md border border-dashed border-border px-2 font-semibold text-muted-foreground text-xs transition-[border-color,color] hover:border-foreground/30 hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+          >
+            <T>
+              +<Var>{hiddenRowCount}</Var> more
+            </T>
+          </button>
+        ) : null}
         {canStartWithoutProject && chosenGroup ? (
           <Tooltip>
             <TooltipTrigger

@@ -3125,6 +3125,7 @@
   "52b4d993806cfd39": ["Este navegador no puede decodificar ", ["codec"], "."],
   "76db937530aeb1a3": ["Decodificador de vídeo: ", ["message"]],
   "9689a1f05388dacc": "Este navegador no puede reproducir la transmisión WebRTC de este dispositivo.",
+  "fb333d76045b519b": "Este dispositivo ya no está disponible. Ábrelo de nuevo para continuar.",
   "a39d28427152ff07": "Este Device Hub no ofrece transmisiones fijas de las pantallas del Duo.",
   "f87190afbed03e8a": "La transmisión del dispositivo dejó de recibir vídeo. Reconectando…",
   "734a300760368b8c": [
@@ -8086,7 +8087,6 @@
   "feb74aaaa671c005": "Esa hora para posponer ya pasó. Elige otra.",
   "9fc9c45ad6a9bd17": "Acción de hilo no disponible",
   "c09ae2eda0c0bdb5": "Esta conexión no puede cambiar uno o más de los hilos seleccionados.",
-  "b80b9f86f2172c46": "Todos los proyectos",
   "7f1ecb85ce32596b": "No se pudo copiar la rama",
   "373e4ba119612e4e": "No se pudo copiar el ID del hilo",
   "98fc8937fe327596": "El título del hilo no puede estar vacío",
@@ -8142,10 +8142,6 @@
   "5e26a7ec14a66804": ["¿Eliminar el hilo \"", ["title"], "\"?"],
   "58be89b53188dea6": "Esto borra de forma permanente el historial de conversación de este hilo.",
   "2713f967f437f01d": "No se pudo eliminar el hilo",
-  "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
-  "985e9f1dac7c604e": "Buscar proyectos",
-  "c5411f9b4e5753a8": "Buscar proyectos...",
-  "a39800db88f2d5c6": ["Ajustes del proyecto ", ["project"]],
   "efaeff36a9ef595d": ["Search ", ["space"]],
   "54c0657fcc430b3d": "Filter inbox threads",
   "67869bdb794465ef": "Resultados de búsqueda de hilos",
@@ -8174,7 +8170,6 @@
   "663f4b255cfd45d7": "Resueltos",
   "3fa8f2db539948b2": "Cargando",
   "b655b62eded46c1a": "No se pudieron cargar los hilos anteriores. Reintentar",
-  "08ff4b5e32bc46b8": "No hay proyectos que coincidan.",
   "a65ad03dda72be9a": "Todos",
   "1540a13e0693c998": "Champions",
   "6392f9e0f61ae70c": "Aún no hay proyectos",
@@ -8590,6 +8585,18 @@
   ],
   "07c842b71b071d03": [["tooltipLead"], ": ", ["title"]],
   "81a0a9e28d128393": "Proceso de terminal en ejecución",
+  "231c9f85d96ddef0": ["Incidencia ", ["key"], ": ", ["title"], ", ", ["state"]],
+  "35e3215e8ad8e268": ["Issue ", ["key"], ": ", ["title"]],
+  "aa39617918698ec0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " incidencia vinculada"],
+        "other": [["count"], " incidencias vinculadas"]
+      }
+    ]
+  ],
   "156e2b42b0b5133e": [
     [
       "count",
@@ -8803,6 +8810,7 @@
   "6fe02f72ebeedc56": "Configurar",
   "1a1f6c37865a03ce": "Compilar",
   "b4126ac8b7bff51c": "Depurar",
+  "a58c31c2faf929f3": "No se encontró el script.",
   "d24bd290598ff8dc": "Esta conexión no puede cambiar las acciones del proyecto.",
   "63e94a56d1d6fda2": "Esta conexión no puede cambiar los atajos de teclado.",
   "23aec268bfdb8bfa": "El nombre es obligatorio.",
@@ -10128,7 +10136,6 @@
   "8178a60ae9696668": "Actualiza este servidor para enviar archivos con las respuestas a preguntas",
   "ed9c6eb7c5321dcf": "Vuelve a adjuntar el archivo interrumpido o quítalo",
   "9c1fd8d1616cfe23": "Vuelve a adjuntar los archivos interrumpidos o quítalos",
-  "a404d6253831d9b2": ["Could not restore the notes on ", ["name"], "."],
   "2221248c726b52db": "Selecciona al menos un modelo.",
   "971b21465081ce11": "Se enviará cuando esté listo",
   "80391d61ed9e0839": "Reanudar hilo",
@@ -10142,7 +10149,6 @@
   "62a79f2a27bb1017": ["Respondiendo a ", ["titles"]],
   "4735b9b3b4d00deb": "Respondiendo a",
   "10f20fe7ed18a8e2": "Cancelar respuesta",
-  "78387126c172629a": ["Could not annotate ", ["name"], "."],
   "c2ed9fa66ed5d5c6": ["No se pudo obtener la ruta de \"", ["name"], "\""],
   "b5971dabf86941ef": "Escribe la ruta de la carpeta con @ en su lugar.",
   "bbe74fb72b580e54": "No se puede añadir la carpeta",
@@ -10545,7 +10551,6 @@
   "5f5cb4cbeefe67a0": "Failed to copy code to the clipboard.",
   "90f531e74be9f1ea": ["¿Qué construimos en ", ["project"], "?"],
   "24238e75a1740bba": "What should we build without a project?",
-  "edfe3ec9056c7250": ["Project: ", ["name"]],
   "99c183d2407cd36d": "Añade un proyecto para empezar",
   "dbbf1d348bb2e44b": "What should we build in",
   "cf13d3cec58613fb": "Sin proyecto",
@@ -10769,7 +10774,6 @@
   "1b701d046029f013": "No se puede abrir el archivo en el navegador",
   "e302f2ff8b95e12b": "No se pudo copiar la ruta relativa",
   "62464c2e857ca14f": "No se pudo copiar la ruta completa",
-  "b0f0eb1ac68d5dc8": "La API del portapapeles no está disponible.",
   "c0da2587fc795ced": "Vista previa del contenido",
   "ca22903258f8a238": "Abrir en el navegador integrado",
   "46377bad527326ed": "Descargar",
@@ -10964,7 +10968,6 @@
   "08434be2072a0dad": "Aún no hay favoritos",
   "a6979d1580d6e58e": "Buscando modelos del proyecto...",
   "1c0ea80db888744e": "No se encontraron modelos",
-  "89b7f66fed8b74df": "On the composer ↑",
   "1b4fa45dbaca4b1d": "Ajustes del proveedor",
   "573648d51e8407c4": [["label"], ": desactivado en los ajustes."],
   "4133fd562fbb0859": [["label"], ": no disponible. ", ["message"]],
@@ -11028,6 +11031,7 @@
   "bf13dff3b9a05828": ["next: ", ["account"]],
   "26e0c58ff6364a49": "Pinning runs this account even while it's held back.",
   "8bf2278da700eaac": "Cualquier cuenta, según la ruta de este modelo",
+  "edfe3ec9056c7250": ["Project: ", ["name"]],
   "6235ffd3f9e6e53e": "La API del portapapeles no está disponible al copiar el plan.",
   "b2087513c8c98673": "No se pudo copiar el plan al portapapeles.",
   "4ec45d8f95fdcfe2": "No se pudo copiar el plan",
@@ -11208,6 +11212,7 @@
   "23fefe40b683dceb": "Datos de accesibilidad",
   "6bf2a0fd092728b2": "Se incluyeron elementos de accesibilidad estructurados, pero no tienen nombres ni valores legibles.",
   "2b3277dfb1df94a4": "La app o el backend de captura no proporcionó datos de accesibilidad verificados.",
+  "89b7f66fed8b74df": "On the composer ↑",
   "228ab6d5b04c50ab": [
     [
       "count",
@@ -11415,7 +11420,6 @@
   "0e88ab9f5175886c": [["item"], " se soltó en ", ["target"], "."],
   "01c4c228140e4c4d": ["Mover ", ["name"]],
   "3ed9c97f8d57c3ee": "Detalles del hilo",
-  "35e3215e8ad8e268": ["Issue ", ["key"], ": ", ["title"]],
   "0d98ad687ea383e8": [
     [
       "count",
@@ -11640,10 +11644,12 @@
   "95937b8d260b6a03": ["Queda un ", ["timeLeft"], "% de la ventana"],
   "faee49a94a7f52f7": ["Se restablece en ", ["duration"], " · ", ["time"]],
   "97e259062514b692": [["left"], " % restante"],
+  "ce5c14971ba74aae": [["label"], ": ", ["used"], " % usado"],
   "b2623d5adf5b4887": [["label"], ": ", ["left"], " % restante"],
   "8e3bdf76bd97ef90": "Cuentas con sesión iniciada",
   "f6729ad1815600e9": ["+", ["percent"], " % en ", ["duration"], " · ", ["time"]],
   "cc79e9adf707d227": ["De ", ["sources"]],
+  "ca834f7ebabb9f37": [["label"], ": ", ["used"], " % usado entre ", ["accounts"], " cuentas"],
   "bdcef6cf8a531442": [["label"], ": queda un ", ["left"], " % entre ", ["accounts"], " cuentas"],
   "fb9a968239b0bfc2": [["label"], ": ", ["value"]],
   "3484ce88f43275a5": "La API del portapapeles no está disponible al copiar la solicitud de administrador.",
@@ -11831,6 +11837,7 @@
   "56a3cb02e961194c": "Aún no hay subagentes",
   "98221e86b713e652": "Comprobando…",
   "82bae19370780d87": "Volver a comprobar",
+  "985e9f1dac7c604e": "Buscar proyectos",
   "16a8dea865f34121": "Proyecto de destino",
   "0ee67c40e79362f8": "Falta la carpeta de trabajo",
   "32cfc1bf9dd250a7": "Cambiar la carpeta del proyecto",
@@ -11840,6 +11847,7 @@
   "2df76011417604dd": "Este hilo continuará en una carpeta vacía. La conversación se queda aquí.",
   "9ed416604a3e6a5f": "La conversación sigue en el hilo. Los archivos se quedan en su carpeta actual.",
   "6837963e9a802a65": "Carpeta actual",
+  "08ff4b5e32bc46b8": "No hay proyectos que coincidan.",
   "7ac4455553fe632a": "Continuar",
   "dbdefddd97dbdbac": "Mover hilo",
   "2eb5dc55455e0d27": "(respuesta vacía)",
@@ -12381,6 +12389,7 @@
   "0a58171324dc365f": "No se pudo abrir la vista previa",
   "d20f79d41609a48e": "Bloque de código del chat",
   "31b60d3150b19482": "Esta pregunta no admite adjuntos.",
+  "422734bb99eac85f": ["Puedes adjuntar hasta ", ["max"], " archivos por mensaje."],
   "ae7c801438d57a3c": ["'", ["name"], "' no se pudo leer como imagen."],
   "e6fe89c225496515": [
     "'",
@@ -12392,7 +12401,6 @@
     ["name"],
     "' es demasiado grande para adjuntarlo, incluso después de comprimirlo."
   ],
-  "422734bb99eac85f": ["Puedes adjuntar hasta ", ["max"], " archivos por mensaje."],
   "d4e09351930b6f94": ["'", ["name"], "' está vacío o no se pudo leer."],
   "c6ccb0295c76cfbb": ["Texto pegado grande adjuntado como ", ["name"]],
   "e21de5544877528d": [
@@ -12426,6 +12434,8 @@
   "da42facd035a4101": "Falló la descarga desde el origen.",
   "0eb20c05c6f7254f": "Se alcanzó el límite de adjuntos.",
   "ee0fa654072fd5eb": "El borrador rechazó este adjunto (duplicado o límite de adjuntos alcanzado).",
+  "a404d6253831d9b2": ["Could not restore the notes on ", ["name"], "."],
+  "78387126c172629a": ["Could not annotate ", ["name"], "."],
   "9b9e4718603d7ee4": "Cambiar el modelo de respuesta de este hilo",
   "7622fc5f36567f48": "Hacer una pregunta aparte en un chat lateral nuevo",
   "fc03ea4f0b8998b7": "Igual que /side",
@@ -12493,6 +12503,8 @@
   "5608ecc50b01947d": "Las máquinas del stash no pueden ir en una respuesta",
   "ef4cb923bcc27e45": "Los archivos del stash pertenecen a otro entorno",
   "accf62d0df299c53": "Restaura este prompt en el entorno que recibió sus archivos.",
+  "3a642798c6a63f6d": "Las menciones de hilos del stash pertenecen a otro entorno",
+  "766a05f89d701f65": "Restaura este prompt en un entorno que pueda leer esos hilos.",
   "0fd73b26bb7d56d5": "Restaura este prompt cuando se hayan guardado sus imágenes.",
   "ba7c2c6a906261d5": "Puede que el prompt restaurado vuelva a aparecer en el stash",
   "8cab6f88570418eb": "El almacenamiento del navegador rechazó la actualización, así que esta entrada podría seguir ahí tras recargar.",
@@ -12594,7 +12606,6 @@
   "403ea72058c9e917": "Reintentar",
   "0b4734029bbd1829": "El script se eliminó, pero no se pudo quitar su atajo de teclado porque cambiaron los permisos.",
   "547d15c444d601ac": "El script se guardó, pero esta conexión ya no puede cambiar los atajos de teclado.",
-  "a58c31c2faf929f3": "No se encontró el script.",
   "ba23dd67ab86b83e": ["Se eliminó la acción \"", ["name"], "\""],
   "a2a2f8a1295648e2": "Desconocida",
   "5fb57d41f6b19fc6": "No se pudo eliminar la acción",
@@ -13884,6 +13895,7 @@
   "9d82ebf35bfb4043": "Aquí no ha pasado nada todavía.",
   "72676bb6ee0259c2": "Estado",
   "b41dac24853bef0c": "Participación",
+  "b80b9f86f2172c46": "Todos los proyectos",
   "5bcb1854d06fdb27": [["hidden"], " ocultos"],
   "e339f34bb2e4ad66": "Cualquiera",
   "2b234896c0ffea22": [
@@ -14568,6 +14580,7 @@
   "fd70fd2901ce4695": "Adjuntar al chat",
   "f5c8b08a9b00899b": "No se puede copiar la ruta de la captura de pantalla",
   "a46a40ee11ab130e": "No se puede copiar la ruta de la grabación",
+  "b0f0eb1ac68d5dc8": "La API del portapapeles no está disponible.",
   "409b7b3fddc75973": "No se puede detener la grabación",
   "cb25da6e6a0ee47f": "No se puede iniciar la grabación",
   "51c6114e19228270": "No se puede capturar la pantalla",
@@ -17057,16 +17070,16 @@
   "e15dec65e9af7991": "No hay hilos archivados",
   "d0091af66f464127": "Comprobando los entornos conectados.",
   "733f2678bd120c7e": "Los hilos archivados aparecerán aquí.",
-  "d0f1c09ce8cffc05": [
+  "5792186af998d39a": [
     "Archivado ",
     {
       "i": 1,
-      "v": "rt"
+      "v": "v"
     },
     " · Creado ",
     {
       "i": 2,
-      "v": "rt"
+      "v": "v"
     }
   ],
   "71b051cc106b540c": [
@@ -17895,6 +17908,7 @@
   "0b94a344e96fcd76": "Ya disponible localmente",
   "6f07262f55e55748": "Conectado",
   "d0ff3301635f91ab": "Mostrar error",
+  "2a2a42b92a143046": "Este host de dispositivos ya no existe.",
   "22ae7f418a124cfb": "Guardar host",
   "95ba87d3f22e9cdd": "La lista de dispositivos puede estar incompleta",
   "265a9156386708bf": "La lista de iOS puede estar incompleta",
@@ -18957,6 +18971,7 @@
   "c684ff9c409fc8c0": "Secreto de cliente",
   "2645be659a9140fb": "Emisor, si no es el del servidor",
   "7cdd2d273988c65d": "Endpoint de token, si no está en la dirección del emisor",
+  "ef9d2fa913e924e7": "Este servidor MCP ya no existe.",
   "27b44316eab62b46": "Añadir servidor",
   "47ad995f980033f7": "T3 Code ya tiene un servidor con este nombre.",
   "d5ae1220fef464ca": "Usa letras minúsculas, dígitos, - y _, empezando por una letra.",
@@ -20432,6 +20447,7 @@
   "7be755d463d8e89c": "Colores del diff",
   "8093a166374c3111": "Animaciones de paneles",
   "4289aa2fe13992f5": "Idioma",
+  "c3a48b9bbe9004ae": "Mostrar uso consumido",
   "3ac964c639e5b2de": "Formato de hora",
   "6a994710fa6038b8": "Notificaciones en la app",
   "34e6a30e96e3a25c": "Agrupación de proyectos",
@@ -20493,6 +20509,7 @@
   "d270fb0473096c24": "Restablecer el comportamiento del atajo para salir al valor predeterminado",
   "3d5b9f9cfd475dd8": "Comportamiento del atajo para salir",
   "5800d26cbadde60a": "Pantalla",
+  "39b83a62239554fc": "Restablecer la dirección de las barras de límites de uso al valor predeterminado",
   "62510e88066336b3": "Restablecer el idioma al valor predeterminado",
   "3f671ca6449aa067": "Restablecer el formato de hora al valor predeterminado",
   "f2450e56e5c042ec": "Formato de marca de tiempo",
@@ -20619,6 +20636,7 @@
   "84f3d2cefc8d2a74": "Pregunta antes de eliminar un hilo y su historial de chat.",
   "ca169211b232a6c4": "Pregunta antes de cerrar terminales y detener sus procesos en ejecución.",
   "3fc130f1e8170073": "El modo mantener también sale con dos pulsaciones rápidas.",
+  "3c6389b97a0c96f7": "Llenar las barras de límites del 0 % al 100 % usado en lugar de vaciar la cuota restante.",
   "72c7fda6ae301e6d": "Con «Del sistema» se usa el idioma de tu navegador o sistema operativo.",
   "b9ebecdb8db71466": "Con «Del sistema» se usa el formato de hora de tu navegador o sistema operativo.",
   "62f8a7774dc1ffb7": "Poner en cola",
@@ -21142,7 +21160,7 @@
       }
     ]
   ],
-  "10a85bb6ce4c7947": [
+  "4982cc81f15d2b83": [
     [
       "count",
       "plural",
@@ -21548,6 +21566,16 @@
   "06488e13efb35ebc": "Ubicación de los worktrees",
   "95e2dbc011342486": ["Reducir ", ["label"]],
   "d3f2820b22c3cd5c": [["label"], " en días"],
+  "10a85bb6ce4c7947": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "día",
+        "other": "días"
+      }
+    ]
+  ],
   "878dfa56ffa95ed2": ["Aumentar ", ["label"]],
   "643ce90b70e3e880": "Worktrees",
   "6b24800eb19dce6d": "Registros rotados",
@@ -21773,6 +21801,7 @@
   "2e487089c231536b": "Servicio",
   "c732b08a5fa8c3d7": "URL base",
   "3953d1cccd71ab7e": "Nombre (opcional)",
+  "ab87d14b862648c5": "Este generador de texto ya no existe.",
   "9d9bb2b3999c408b": [
     {
       "i": 1,
@@ -22118,29 +22147,9 @@
   "21e94917129d1ec8": "Añadido",
   "3b7f35692d960ae2": "No compatible",
   "954a6cf2ca4a8afd": "Añadir",
-  "885c3f0f158e54e3": "Monoespaciada del sistema",
-  "fcb3d30a4941a9ff": "Restablecer la fuente de la interfaz al valor predeterminado",
-  "8c6b24e246e27b9c": "Menus, labels, your messages, and everything else outside agent responses and code.",
-  "aba2a272447af3df": "Tamaño de la fuente de la interfaz",
-  "eb9fd9459fade212": "What agents write: replies, plans, and reasoning.",
-  "0b81cc655b8dc8e4": "Reset response font to default",
-  "9fb429fda3b1ce10": "Restablecer la fuente del prompt al valor predeterminado",
-  "74f5809cf881d8cd": "Solo el cuadro donde escribes los prompts. Una monoespaciada funciona bien aquí.",
-  "af1471aadd6f3a59": "Tamaño de la fuente del prompt",
-  "c74960bb53635836": "Restablecer la fuente del código al valor predeterminado",
-  "b061a90a3f11d877": "Bloques de código, diffs y vistas previas de archivos.",
-  "b3b936a1193b1c0d": "Tamaño de la fuente del código",
-  "451a087fb60a4fa5": "Restablecer la fuente de la terminal al valor predeterminado",
-  "9a2efe20414f4b20": "Salida de la terminal, independiente de los bloques de código y los diffs.",
-  "5d3d77350b09e739": "Tamaño de la fuente de la terminal",
   "9b3edb401872e88c": "A theme that has its own typeface sets the interface and prompt font, over the ones chosen here. Replies keep their font.",
   "f9a44cdaeefbfce5": "Reset theme typeface to default",
   "54b2c1d265546a1a": "Let themes set the typeface",
-  "c5523964c6410c74": "Usa un suavizado de texto en escala de grises más fino en lugar del predeterminado de macOS.",
-  "72459557623bb3a4": "Restablecer el suavizado de fuentes al valor predeterminado",
-  "59fc7da969abeb76": "Ajusta por defecto las líneas largas en los bloques de código, los diffs y las vistas previas de archivos.",
-  "2f235e2cee4e0fa0": "Restablecer el ajuste de línea al valor predeterminado",
-  "dd67785d7253cec3": "Ajustar las líneas del código, los diffs y las vistas previas de archivos por defecto",
   "97271a3aac817dd2": "Play a click when you press the composer's controls and a tick as you pass sidebar items.",
   "5294aab24545ce8c": "Reset interface sounds to default",
   "850e22a7e80fbfa9": "Interface sounds",
@@ -22165,6 +22174,26 @@
   "c32e18a5dfc0db37": "The composer's metal and screen, chosen apart from the app theme.",
   "b5d643a864fc2f32": "Reset composer finish to default",
   "06ecdad424af5d11": "Composer finish",
+  "885c3f0f158e54e3": "Monoespaciada del sistema",
+  "fcb3d30a4941a9ff": "Restablecer la fuente de la interfaz al valor predeterminado",
+  "8c6b24e246e27b9c": "Menus, labels, your messages, and everything else outside agent responses and code.",
+  "aba2a272447af3df": "Tamaño de la fuente de la interfaz",
+  "eb9fd9459fade212": "What agents write: replies, plans, and reasoning.",
+  "0b81cc655b8dc8e4": "Reset response font to default",
+  "9fb429fda3b1ce10": "Restablecer la fuente del prompt al valor predeterminado",
+  "74f5809cf881d8cd": "Solo el cuadro donde escribes los prompts. Una monoespaciada funciona bien aquí.",
+  "af1471aadd6f3a59": "Tamaño de la fuente del prompt",
+  "c74960bb53635836": "Restablecer la fuente del código al valor predeterminado",
+  "b061a90a3f11d877": "Bloques de código, diffs y vistas previas de archivos.",
+  "b3b936a1193b1c0d": "Tamaño de la fuente del código",
+  "451a087fb60a4fa5": "Restablecer la fuente de la terminal al valor predeterminado",
+  "9a2efe20414f4b20": "Salida de la terminal, independiente de los bloques de código y los diffs.",
+  "5d3d77350b09e739": "Tamaño de la fuente de la terminal",
+  "c5523964c6410c74": "Usa un suavizado de texto en escala de grises más fino en lugar del predeterminado de macOS.",
+  "72459557623bb3a4": "Restablecer el suavizado de fuentes al valor predeterminado",
+  "59fc7da969abeb76": "Ajusta por defecto las líneas largas en los bloques de código, los diffs y las vistas previas de archivos.",
+  "2f235e2cee4e0fa0": "Restablecer el ajuste de línea al valor predeterminado",
+  "dd67785d7253cec3": "Ajustar las líneas del código, los diffs y las vistas previas de archivos por defecto",
   "34396a05933bcb3e": "Define por separado las fuentes del prompt, el código y la terminal en lugar de una sola fuente monoespaciada.",
   "932e49c46f8e0f81": "Fuentes separadas",
   "cad6c828ced1ad68": "Fuente monoespaciada",
@@ -22555,6 +22584,7 @@
   "06fc34ffaa476b64": "notificación sonido alerta finalización respuesta aprobación escritorio",
   "e53926e46882fb86": "notificación aviso emergente finalización respuesta aprobación error",
   "5ac8ffe5a0115823": "locale traducción english inglés deutsch alemán español spanish français francés português portugués brasil brasileño chino 中文 japonés 日本語 coreano 한국어 ruso русский sueco swedish svenska sprache idioma langue 语言 言語 언어 язык",
+  "c63e9a5eafa16acb": "uso límites barras dirección usado restante cuota porcentaje",
   "c07429ef849c64c3": "marca de tiempo reloj configuración regional sistema navegador so 12 horas 24 horas",
   "91e5a5c66217e7d0": "salida token párrafo en búfer esperar turno heredado",
   "70b8c36ffa9244b8": "diff ignorar espacios ediciones predeterminado",
@@ -22821,6 +22851,9 @@
   "47b0ec14afc8d78e": ", con errores",
   "d65c42826207b5ea": ", terminado",
   "ed6d7d499e49f776": ", en curso",
+  "2a75a0477e58f02c": ["Proyectos: ", ["projects"]],
+  "c5411f9b4e5753a8": "Buscar proyectos...",
+  "a39800db88f2d5c6": ["Ajustes del proyecto ", ["project"]],
   "e2d530b6975f1016": "Descartar aviso de actualización del proveedor",
   "3cef7762c22f5fb1": "Descartar hasta que cambie el estado del proveedor",
   "0d3c18666db35887": ["Acciones del grupo ", ["name"]],
@@ -22863,17 +22896,6 @@
   "5b43574dce682f85": "Se produjo un error",
   "f923e3ed6cf7fd31": "Posponer hilo",
   "915c92ecde05b381": "Pendiente",
-  "231c9f85d96ddef0": ["Incidencia ", ["key"], ": ", ["title"], ", ", ["state"]],
-  "aa39617918698ec0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " incidencia vinculada"],
-        "other": [["count"], " incidencias vinculadas"]
-      }
-    ]
-  ],
   "5d951bbad16901a1": "Fijados",
   "c44f94c59e5d5430": [
     [
@@ -23421,6 +23443,24 @@
   "4a026afae5f2ff86": "Ahora mismo no hay nada que restablecer.",
   "31f9b9adac633168": "No quedan créditos de restablecimiento.",
   "24b652dda26e8062": "Ese crédito ya se canjeó.",
+  "e0baa87d79ec7ed5": [["label"], ": ", ["used"], " % usado, ", ["resetsIn"]],
+  "cdf3d054142d3cdc": [
+    ["label"],
+    ": ",
+    ["used"],
+    " % usado, queda un ",
+    ["timeLeft"],
+    "% de la ventana, ",
+    ["resetsIn"]
+  ],
+  "10751469b037b920": [
+    ["label"],
+    ": ",
+    ["used"],
+    " % usado, queda un ",
+    ["timeLeft"],
+    "% de la ventana"
+  ],
   "db30cb90467b0d08": [["label"], ": queda un ", ["remaining"], "%, ", ["resetsIn"]],
   "2e9a6585b67178ab": [["label"], ": queda un ", ["remaining"], "%"],
   "c87fc6747c147890": [
@@ -23440,6 +23480,7 @@
     ["timeLeft"],
     "% de la ventana"
   ],
+  "1ce8ed8a85af072d": [["used"], " % usado · queda un ", ["timeLeft"], "% de la ventana"],
   "6977df3fb154ad9c": [
     "Queda un ",
     ["remaining"],
@@ -23462,13 +23503,16 @@
   "41f3328940bf1211": ["Cuenta ", ["initials"]],
   "21fbd82ecb2862c7": "Plan",
   "542b6cc324265cb6": "Vía",
+  "1d28859f957f9a4b": "Usado",
   "b542cf2e60ab1a0a": "Restante",
   "d842db45f35ec58e": "Se restablece",
   "e686e0ac1986b577": "Ritmo uniforme",
+  "4817dcff4ca87b3a": ["Debería haberse usado un ", ["elapsed"], "% a estas alturas"],
   "9915572f1f5d2fac": ["Debería quedar un ", ["timeLeft"], "% a estas alturas"],
   "1c882890d60a10ff": "Restaura",
   "978ddc74c8ebe025": ["+", ["percent"], "% del total"],
   "1d276746d73a51bd": "Usando el crédito de restablecimiento…",
+  "aaece382549a115a": [["name"], ": ", ["used"], " % usado"],
   "06ec0d8964fa64d8": [["name"], ": queda un ", ["remaining"], "%"],
   "a8a79aa2f38c0d46": "Segmento",
   "6bbf019322d4310a": "Límite de 0 $",
@@ -23476,11 +23520,12 @@
   "b0d89bf829a9c512": "This cycle",
   "baa34a103213a15b": "spent",
   "58f66878f966298a": ["of ", ["budget"], " budget"],
+  "809a44f7d19a7a67": "Gestionar uso",
   "8b03cb50b35c5a36": ["Hide ", ["name"]],
   "6552087df92b8216": "Hide",
-  "809a44f7d19a7a67": "Gestionar uso",
   "e8f157086d2c344c": [["count"], " hidden"],
   "2f7130cb4e0eef0c": "Show",
+  "8df7cab528d61531": "usado",
   "a00e74aaa421c524": "restante",
   "79dc57b3b1a40f91": [
     {
@@ -23502,8 +23547,8 @@
       "v": "v"
     }
   ],
+  "2bebb2c9c65ced7b": "T3 Code no puede mostrar los límites de las conexiones de ChatGPT. Consulta tu uso en ChatGPT o usa un inicio de sesión con suscripción de Codex CLI para ver los límites aquí.",
   "8bd6f07136317c8f": "Ningún proveedor de los entornos seleccionados informa de límites de suscripción.",
-  "87f5d0c61b335f38": "Consulta el uso en ChatGPT con tu cuenta conectada.",
   "d57eef71f53204b9": "Coste",
   "794c799ae95f95cd": "Sin precio",
   "f22f04439026c7a9": "Tokens",

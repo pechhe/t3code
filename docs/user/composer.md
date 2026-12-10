@@ -21,7 +21,7 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models. When the environment's machine has [ffmpeg](https://ffmpeg.org) installed, the agent also sees a video as up to 12 timestamped stills, chosen to include the moments the screen changed, and can ask for more stills around a moment; install ffmpeg and restart T3 Code to turn this on.
+- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, an environment on this computer or one you reach directly over Tailscale takes files up to 2 GiB each. Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models. When the environment's machine has [ffmpeg](https://ffmpeg.org) installed, the agent also sees a video as up to 12 timestamped stills, chosen to include the moments the screen changed, and can ask for more stills around a moment; install ffmpeg and restart T3 Code to turn this on.
 
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 

@@ -135,7 +135,7 @@ import {
 import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
-import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import { isSameOrInsideProjectPath, normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { TURN_FOLD_CLASSIFICATION_TEXT_MAX_CHARS } from "@t3tools/shared/turnFoldReplies";
 import { threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { DELEGATED_TASK_MESSAGE_CONDITION } from "./delegatedTaskMessage.ts";
@@ -634,6 +634,8 @@ export interface ShellSnapshotOptions {
    */
   readonly familyOf?: ThreadId;
   readonly worktreePath?: string;
+  /** Also the threads in folders inside `worktreePath`. */
+  readonly insideWorktreePath?: boolean;
 }
 
 /** What a shell subscriber's trims read from an active thread, without building its shell. */
@@ -1277,14 +1279,17 @@ export function applyToProjection(
   projection: OrchestrationV2ThreadProjection,
   event: OrchestrationV2DomainEvent,
 ): OrchestrationV2ThreadProjection {
-  const base = {
-    ...projection,
-    thread: {
-      ...projection.thread,
-      updatedAt: event.occurredAt,
-    },
-    updatedAt: event.occurredAt,
-  };
+  const base =
+    event.cleanup === true
+      ? projection
+      : {
+          ...projection,
+          thread: {
+            ...projection.thread,
+            updatedAt: event.occurredAt,
+          },
+          updatedAt: event.occurredAt,
+        };
 
   switch (event.type) {
     case "thread.pull-request-link-updated":
@@ -1392,16 +1397,17 @@ export function applyToProjection(
           ),
         ),
       };
+    // A session is a provider process; opening or stopping one is not work on the thread.
     case "provider-session.attached":
     case "provider-session.updated":
       return {
-        ...base,
-        providerSessions: upsertById(base.providerSessions, event.payload),
+        ...projection,
+        providerSessions: upsertById(projection.providerSessions, event.payload),
       };
     case "provider-session.detached":
       return {
-        ...base,
-        providerSessions: base.providerSessions.filter(
+        ...projection,
+        providerSessions: projection.providerSessions.filter(
           (session) => session.id !== event.payload.providerSessionId,
         ),
       };
@@ -3405,7 +3411,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   const updatedThread = {
                     ...thread,
                     activeProviderThreadId: event.payload.id,
-                    updatedAt: event.payload.updatedAt,
+                    updatedAt: event.cleanup === true ? thread.updatedAt : event.payload.updatedAt,
                   };
                   const updatedThreadPayloadJson = yield* encodeThreadPayload(updatedThread);
                   yield* sql`
@@ -3760,6 +3766,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           }
 
           if (
+            event.cleanup !== true &&
             event.type !== "thread.created" &&
             event.type !== "thread.archived" &&
             event.type !== "thread.unarchived" &&
@@ -3789,7 +3796,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             event.type !== "thread.interaction-mode-updated" &&
             event.type !== "thread.model-selection-updated" &&
             event.type !== "thread.provider-switched" &&
-            event.type !== "thread.guest-share-updated"
+            event.type !== "thread.guest-share-updated" &&
+            event.type !== "provider-session.attached" &&
+            event.type !== "provider-session.updated" &&
+            event.type !== "provider-session.detached"
           ) {
             const updatedAt = yield* encodeThreadUpdatedAt(event.occurredAt);
             if (batch !== undefined) batch.threadTouches.set(event.threadId, updatedAt);
@@ -4111,10 +4121,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       if (deferTurnEnabled && !longTurn && boundary.latest !== null && window.rowLimit !== 0) {
         const candidateRuns = yield* sql<{ readonly run_id: string }>`
           ${eligible}, candidate_runs AS (
-            SELECT DISTINCT run_id
+            -- Unary plus keeps SQLite off the (thread_id, run_id) index for DISTINCT so it
+            -- seeks ordinal >= workStart instead of scanning the whole thread.
+            SELECT DISTINCT +run_id AS run_id
             FROM eligible
             WHERE ordinal >= ${workStart}
-              AND run_id IS NOT NULL
+              AND +run_id IS NOT NULL
               AND run_status = 'completed'
           )
           SELECT candidate.run_id
@@ -10644,6 +10656,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         unsettledOnly = false,
         familyOf,
         worktreePath,
+        insideWorktreePath = false,
         listedOnly = false,
         includeDeleted = false,
       }: ShellSnapshotOptions & {
@@ -10836,7 +10849,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ${descendantApprovalExists(sql, sql`t.thread_id`)} AS has_descendant_approval,
               ${waitingChildThreadIds(sql, sql`t.thread_id`)} AS waiting_child_thread_ids,
               ${waitingChildThreadIds(sql, sql`t.thread_id`, true)} AS waiting_child_landing_thread_ids
-            FROM orchestration_v2_projection_threads t
+            FROM orchestration_v2_projection_threads t${
+              // Without statistics SQLite prefers scanning another index to this range.
+              worktreePath !== undefined && insideWorktreePath
+                ? sql` INDEXED BY orchestration_v2_projection_threads_worktree_path_key_idx`
+                : sql``
+            }
             LEFT JOIN orchestration_v2_projection_runs active ON active.run_id = (
               SELECT r.run_id
               FROM orchestration_v2_projection_runs r
@@ -10895,7 +10913,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 : // Matches orchestration_v2_projection_threads_worktree_path_key_idx, so this never
                   // scans. SQLite lower() folds only ASCII: Windows paths differing only in the case
                   // of another letter are not found. readShellSnapshotRows keeps the exact comparison.
-                  sql` AND CASE WHEN json_valid(t.payload_json)
+                  insideWorktreePath
+                  ? // '0' follows '/', so the range holds the path and every key under it.
+                    sql` AND CASE WHEN json_valid(t.payload_json)
+                    THEN lower(rtrim(replace(trim(json_extract(t.payload_json, '$.worktreePath')), '\\', '/'), '/'))
+                  END BETWEEN lower(rtrim(replace(trim(${worktreePath}), '\\', '/'), '/'))
+                    AND lower(rtrim(replace(trim(${worktreePath}), '\\', '/'), '/')) || '0'`
+                  : sql` AND CASE WHEN json_valid(t.payload_json)
                     THEN lower(rtrim(replace(trim(json_extract(t.payload_json, '$.worktreePath')), '\\', '/'), '/'))
                   END = lower(rtrim(replace(trim(${worktreePath}), '\\', '/'), '/'))`
             }${threadIds === undefined ? sql`` : sql` AND t.thread_id IN (SELECT value FROM json_each(${encodeIdList(threadIds)}))`}
@@ -11732,15 +11756,16 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
     const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
       options: ShellSnapshotOptions | undefined,
     ) {
+      const worktreePath = options?.worktreePath;
       const worktreeKey =
-        options?.worktreePath === undefined
-          ? undefined
-          : normalizeProjectPathForComparison(options.worktreePath);
+        worktreePath === undefined ? undefined : normalizeProjectPathForComparison(worktreePath);
       const targetThreadRows = (yield* selectShellThreadRows(undefined, options)).filter(
         (row) =>
-          worktreeKey === undefined ||
+          worktreePath === undefined ||
           (row.worktree_path !== null &&
-            normalizeProjectPathForComparison(row.worktree_path) === worktreeKey),
+            (options?.insideWorktreePath === true
+              ? isSameOrInsideProjectPath(worktreePath, row.worktree_path)
+              : normalizeProjectPathForComparison(row.worktree_path) === worktreeKey)),
       );
       const targetThreadIds = new Set(targetThreadRows.map((row) => ThreadId.make(row.thread_id)));
       const rowsByThreadId = new Map(

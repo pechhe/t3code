@@ -2284,7 +2284,12 @@ export function deriveMessagesTimelineRows(
     ? runningCompactionRunId
     : (resumeCompactionEntry?.entry.runId ?? null);
   const waitingOn =
-    unsettledRunId === null ? 0 : runningSubagentsAtRunTail(input.timelineEntries, unsettledRunId);
+    unsettledRunId === null
+      ? 0
+      : runningSubagentsAtRunTail(
+          withoutSubagentDelegationRows(input.timelineEntries),
+          unsettledRunId,
+        );
   const endedRunId = input.latestRun?.turnEnded === true ? input.latestRun.runId : null;
   const zenAnswerLanded =
     input.toolCallVisibility === "zen" &&

@@ -23,6 +23,7 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -274,7 +275,11 @@ describe("IdleCompactionService for Pi", () => {
                 return { sequence: 1, storedEvents: [] };
               }),
           }),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+            findSettled: () => Effect.succeed(null),
+          }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getMessagesById: () => Effect.succeed(new Map()),
             getThread: () => Effect.succeed(data.thread),
             getThreadRecords: () => Effect.succeed(data),
           }),
@@ -342,7 +347,11 @@ describe("IdleCompactionService for Pi", () => {
                 return { sequence: 1, storedEvents: [] };
               }),
           }),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+            findSettled: () => Effect.succeed(null),
+          }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getMessagesById: () => Effect.succeed(new Map()),
             getThread: () => Effect.succeed(data.thread),
             getThreadRecords: () => Effect.succeed(data),
           }),
@@ -355,6 +364,90 @@ describe("IdleCompactionService for Pi", () => {
                   driver: ProviderDriverKind.make("pi"),
                   enabled: true,
                   config: { idleCompaction: "default" },
+                },
+              },
+            }),
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* IdleCompactionService.make;
+          yield* service.start();
+          yield* TestClock.adjust(Duration.minutes(14));
+          expect(dispatches).toBe(0);
+          yield* TestClock.adjust(Duration.minutes(1));
+          yield* Deferred.await(done);
+          expect(dispatches).toBe(1);
+        }).pipe(Effect.provide(dependencies), Effect.withTracer(tracer));
+      }),
+  );
+
+  it.effect(
+    "compacts a thread on a renamed provider instance when global idle compaction is off and the target instance sets beforeCacheExpires",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const oldInstanceId = ProviderInstanceId.make("pi-old");
+        const newInstanceId = ProviderInstanceId.make("pi-new");
+        const base = toProjection(piRecords({ model: "antigravity/gemini-4-neon" }));
+        const data: typeof base = {
+          ...base,
+          thread: { ...base.thread, providerInstanceId: oldInstanceId },
+          runs: base.runs.map((run) => ({ ...run, providerInstanceId: oldInstanceId })),
+          providerThreads: base.providerThreads.map((pt) => ({
+            ...pt,
+            providerInstanceId: oldInstanceId,
+          })),
+        };
+        let dispatches = 0;
+        const done = yield* Deferred.make<void>();
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options);
+            const end = span.end.bind(span);
+            span.end = (...args) => {
+              end(...args);
+              if (span.name === "IdleCompactionService.compactWhenDue")
+                Deferred.doneUnsafe(done, Effect.void);
+            };
+            return span;
+          },
+        });
+        const dependencies = Layer.mergeAll(
+          Layer.mock(Orchestrator.OrchestratorV2)({
+            streamDomainEvents: Stream.make({
+              id: EventId.make("pi-renamed-idle-completed"),
+              type: "run.updated",
+              threadId,
+              runId,
+              occurredAt: at(),
+              payload: data.runs[0]!,
+            }),
+            dispatch: () =>
+              Effect.sync(() => {
+                dispatches++;
+                return { sequence: 1, storedEvents: [] };
+              }),
+          }),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({
+            findSettled: () => Effect.succeed(null),
+          }),
+          Layer.mock(ProjectionStore.ProjectionStoreV2)({
+            getMessagesById: () => Effect.succeed(new Map()),
+            getThread: () => Effect.succeed(data.thread),
+            getThreadRecords: () => Effect.succeed(data),
+          }),
+          Layer.mock(ServerSettings.ServerSettingsService)({
+            getSettings: Effect.succeed({
+              ...DEFAULT_SERVER_SETTINGS,
+              idleCompaction: "off",
+              providerInstanceAliases: {
+                [oldInstanceId]: newInstanceId,
+              },
+              providerInstances: {
+                [newInstanceId]: {
+                  driver: ProviderDriverKind.make("pi"),
+                  enabled: true,
+                  config: { idleCompaction: "beforeCacheExpires" },
                 },
               },
             }),

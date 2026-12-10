@@ -622,6 +622,7 @@ export const AntigravityDriver: ProviderDriver<
         readonly spawn: AcpSessionRuntime.AcpSpawnInput;
         /** The directory agy runs against: the instance profile, or a helper's trimmed copy of it. */
         readonly launchedProfileDirectory: string;
+        readonly profileMcpNames: ReadonlyArray<string>;
       },
       AcpErrors.AcpError | ProviderSetupError,
       Scope.Scope
@@ -665,21 +666,21 @@ export const AntigravityDriver: ProviderDriver<
             : cause,
         ),
       );
+      // Read after the profile is prepared: on Windows that copies the user's current mcp_config.json.
+      const profileMcpNames = yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      );
       const logFile =
-        profileMcpLogFile === undefined
+        profileMcpLogFile === undefined || profileMcpNames.length === 0
           ? undefined
-          : yield* readAntigravityProfileMcpNames(profileDirectory).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-              Effect.flatMap((names) =>
-                names.length === 0
-                  ? Effect.undefined
-                  : fileSystem
-                      .makeDirectory(path.dirname(profileMcpLogFile), { recursive: true })
-                      .pipe(Effect.as(profileMcpLogFile)),
-              ),
-              Effect.orElseSucceed(() => undefined),
-            );
+          : yield* fileSystem
+              .makeDirectory(path.dirname(profileMcpLogFile), { recursive: true })
+              .pipe(
+                Effect.as(profileMcpLogFile),
+                Effect.orElseSucceed(() => undefined),
+              );
       // A helper gets a trimmed copy of the instance profile in a folder removed when its process
       // ends; the next driver start sweeps any a force-kill left behind.
       const launchedProfile =
@@ -715,6 +716,7 @@ export const AntigravityDriver: ProviderDriver<
       return {
         executable,
         launchedProfileDirectory: launchedProfile.geminiHome,
+        profileMcpNames,
         spawn: buildAntigravityAcpSpawnInput({
           installation: executable,
           profile: launchedProfile,
@@ -796,7 +798,7 @@ export const AntigravityDriver: ProviderDriver<
         reportRunSetup,
         ...runtimeInput
       } = input;
-      const { executable, spawn, launchedProfileDirectory } = yield* prepareSpawn(
+      const { executable, spawn, launchedProfileDirectory, profileMcpNames } = yield* prepareSpawn(
         runtimeInput.cwd,
         threadEnvironment === undefined
           ? processEnvironment
@@ -811,6 +813,7 @@ export const AntigravityDriver: ProviderDriver<
         authMethod: auth.authMethod,
         childProcessSpawner: spawner,
         spawn,
+        profileMcpNames,
       }).pipe(Effect.provideService(SecureRandom.SecureRandom, random));
       const startCompatible = Effect.fn("AntigravityDriver.startCompatible")(function* () {
         // A launcher can select a different runtime based on the thread's environment.

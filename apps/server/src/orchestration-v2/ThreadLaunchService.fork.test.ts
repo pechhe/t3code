@@ -241,6 +241,7 @@ function makeHarness(options: HarnessOptions = {}) {
       isGitRepository: options.isGitRepository ?? (() => Effect.succeed(true)),
     }),
     Layer.succeed(ProjectService.ProjectService, {
+      finishClone: () => Effect.die("unused"),
       recordWeaveSync: () => Effect.die("unused"),
       recordWeaveUnregistered: () => Effect.die("unused"),
       create: () => Effect.die("unused"),
