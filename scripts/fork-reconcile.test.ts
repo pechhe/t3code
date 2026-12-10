@@ -9,6 +9,7 @@ import {
   dropUpstreamRemovals,
   prepareMerge,
   reconciliationFiles,
+  renumberMigrations,
   requireRepositoryNode,
 } from "./fork-reconcile.ts";
 import { globMatcher, removedPathFiles, removedUpstreamPaths } from "./lib/fork-removed-paths.ts";
@@ -36,6 +37,14 @@ function fixture() {
     NodeFS.mkdirSync(NodePath.dirname(NodePath.join(dir, file)), { recursive: true });
     NodeFS.writeFileSync(NodePath.join(dir, file), content);
   };
+  const read = (file: string) => NodeFS.readFileSync(NodePath.join(dir, file), "utf8");
+  const remove = (file: string) => NodeFS.rmSync(NodePath.join(dir, file));
+  const cli = (...args: string[]) =>
+    NodeChildProcess.spawnSync(
+      process.execPath,
+      [NodePath.join(import.meta.dirname, "fork-reconcile.ts"), args[0]!, dir, ...args.slice(1)],
+      { encoding: "utf8" },
+    );
   const commit = () => {
     git("add", ".");
     git("commit", "-m", "fixture");
@@ -55,6 +64,9 @@ function fixture() {
     dir,
     git,
     write,
+    read,
+    remove,
+    cli,
     commit,
     fork,
     upstream,
@@ -193,6 +205,10 @@ it("settles removed, vendored, lockfile and catalog conflicts mid-merge, leaving
     dropped: ["apps/web/test/render.tsx"],
     upstream,
     upstreamSide: [".repos/lib/a.ts", ".repos/lib/gone.ts", "pnpm-lock.yaml"],
+    generatedMobile: [],
+    unmergedShims: [],
+    renumberedMigrations: [],
+    migrationWarning: null,
     mergedCatalogs: [catalog],
     unmergedCatalogs: ["apps/mobile/src/i18n/translations/de.json"],
   });
@@ -214,6 +230,312 @@ it("settles removed, vendored, lockfile and catalog conflicts mid-merge, leaving
   expect(f.git("diff", "--cached", "--name-status", "--", ".repos", catalog)).toBe(
     ["M\t.repos/lib/a.ts", "D\t.repos/lib/gone.ts", `M\t${catalog}`].join("\n"),
   );
+});
+
+it.each(["modify", "delete", "clean"])(
+  "settles only the conflicted durations manifest (upstream %s)",
+  (change) => {
+    using f = fixture();
+    const path = "tests/durations.json";
+    const other = "tests/durations-copy.json";
+    f.write("fork/removed-upstream-paths.json", '{"paths": []}');
+    f.write(path, "base\n");
+    f.write(other, "base\n");
+    const base = f.commit();
+    if (change === "modify") f.write(path, "upstream\n");
+    else if (change === "delete") f.remove(path);
+    f.write(other, "upstream\n");
+    const upstream = f.commit();
+    f.git("checkout", "--detach", base);
+    f.write(path, "fork\n");
+    f.write(other, "fork\n");
+    f.commit();
+    expect(() => f.git("merge", "--no-edit", upstream)).toThrow();
+
+    expect(prepareMerge(f.dir).upstreamSide).toEqual(change === "clean" ? [] : [path]);
+    expect(f.git("diff", "--name-only", "--diff-filter=U")).toBe(other);
+    if (change === "delete") {
+      expect(f.git("diff", "--cached", "--name-status", "--", path)).toBe(`D\t${path}`);
+      expect(NodeFS.existsSync(NodePath.join(f.dir, path))).toBe(false);
+    } else {
+      const expected = change === "clean" ? "fork" : "upstream";
+      expect(f.git("show", `:0:${path}`)).toBe(expected);
+      expect(f.read(path)).toBe(`${expected}\n`);
+    }
+  },
+);
+
+it("takes upstream mobile conflicts except per-key catalogs and protected fork shims", () => {
+  using f = fixture();
+  const shims = [
+    "apps/mobile/src/components/ui/AppSymbol.android.tsx",
+    "apps/mobile/src/features/layout/workspace/workspace-selection-store.test.ts",
+    "apps/mobile/src/state/use-thread-composer-state.ts",
+    "apps/mobile/test/stubs/direct.ts",
+    "apps/mobile/test/stubs/nested/one.ts",
+    "apps/mobile/uniwind-types.d.ts",
+    "apps/mobile/vite.config.ts",
+  ];
+  const generated = [
+    "apps/mobile/clerk-theme.json",
+    "apps/mobile/generated-uniwind-default-theme-variables.json",
+    "apps/mobile/generated-uniwind-theme-names.json",
+    "apps/mobile/generated-uniwind-themes.css",
+  ];
+  const ordinary = "apps/mobile/src/[ordinary].ts";
+  const clean = "apps/mobile/src/clean.ts";
+  const catalog = "apps/mobile/src/i18n/translations/en.json";
+  const paths = [...shims, ...generated, ordinary];
+  f.write("fork/removed-upstream-paths.json", '{"paths": []}');
+  for (const path of [...paths, clean]) f.write(path, "base\n");
+  f.write(catalog, '{"a":"base","b":"base"}');
+  const base = f.commit();
+  for (const path of paths) f.write(path, "upstream\n");
+  f.remove(generated[0]!);
+  f.write(catalog, '{"a":"upstream","b":"base"}');
+  const upstream = f.commit();
+  f.git("checkout", "--detach", base);
+  for (const path of [...paths, clean]) f.write(path, "fork\n");
+  f.write(catalog, '{"a":"base","b":"fork"}');
+  f.commit();
+  const merge = () => expect(() => f.git("merge", "--no-edit", upstream)).toThrow();
+  merge();
+
+  expect(prepareMerge(f.dir)).toMatchObject({
+    generatedMobile: generated,
+    unmergedShims: shims,
+    upstreamSide: [ordinary],
+    mergedCatalogs: [catalog],
+  });
+  expect(f.git("diff", "--name-only", "--diff-filter=U").split("\n")).toEqual(shims);
+  expect(f.git("ls-files", "--", generated[0]!)).toBe("");
+  expect(NodeFS.existsSync(NodePath.join(f.dir, generated[0]!))).toBe(false);
+  for (const path of [...generated.slice(1), ordinary]) {
+    expect(f.git("show", `:0:${path}`)).toBe("upstream");
+    expect(f.read(path)).toBe("upstream\n");
+  }
+  expect(f.read(clean)).toBe("fork\n");
+  expect(JSON.parse(f.git("show", `:0:${catalog}`))).toEqual({ a: "upstream", b: "fork" });
+
+  f.git("merge", "--abort");
+  merge();
+  const result = f.cli("prepare-merge");
+  expect(result.status).toBe(0);
+  for (const path of generated)
+    expect(result.stdout).toContain(`generated mobile (upstream) ${path}`);
+  expect(result.stdout).toContain("vp run --filter @t3tools/mobile generate");
+  for (const path of shims)
+    expect(result.stderr).toContain(`Fork mobile shim left conflicted: ${path}`);
+});
+
+const MIGRATIONS = "apps/server/src/persistence/Migrations";
+const MANIFEST = `${MIGRATIONS}.ts`;
+
+function migrationFixture(options?: {
+  readonly loaderConflict?: boolean;
+  readonly duplicate?: boolean;
+  readonly rename?: boolean;
+  readonly alias?: boolean;
+}) {
+  const f = fixture();
+  const manifest = (names: string[], loader: string, alias = "") => {
+    const rows = names.map((name, i) => ({
+      id: i + 1,
+      name,
+      file: `00${i + 1}_${name === "ForkB" ? "B" : name}.ts`,
+      ident: `Migration000${i + 1}`,
+    }));
+    return [
+      ...rows.toReversed().map(({ ident, file }) => `import ${ident} from "./Migrations/${file}";`),
+      "",
+      "const migrationEntries = [",
+      "  // Keep the first schema stable.",
+      ...rows.map(({ id, name, ident }) => `  [${id}, "${name}", ${ident}],`),
+      "] as const;",
+      "",
+      alias,
+      `export const loader = "${loader}";`,
+      "",
+    ].join("\n");
+  };
+  f.write("fork/removed-upstream-paths.json", '{"paths": []}');
+  f.write(MANIFEST, manifest(["A", "B"], "base"));
+  f.write(`${MIGRATIONS}/001_A.ts`, "A\n");
+  f.write(`${MIGRATIONS}/002_B.ts`, "B\n");
+  const base = f.commit();
+  f.write(
+    MANIFEST,
+    manifest(
+      ["A", options?.rename ? "Renamed" : "B", "C", "D"],
+      options?.loaderConflict ? "upstream" : "base",
+    ),
+  );
+  if (options?.rename) {
+    f.remove(`${MIGRATIONS}/002_B.ts`);
+    f.write(`${MIGRATIONS}/002_Renamed.ts`, "B\n");
+  }
+  f.write(`${MIGRATIONS}/003_C.ts`, "upstream C\n");
+  f.write(`${MIGRATIONS}/004_D.ts`, "upstream D\n");
+  f.write(
+    `${MIGRATIONS}/003_C.test.ts`,
+    [
+      "run({ toMigrationInclusive: 2 });",
+      "run({ toMigrationInclusive: 3 });",
+      "run({ toMigrationInclusive: 1 });",
+      "run({ toMigrationInclusive: 23 });",
+      "run({ otherwiseToMigrationInclusive: 3 });",
+      "",
+    ].join("\n"),
+  );
+  const upstream = f.commit();
+  f.git("checkout", "--detach", base);
+  const forkNames = ["A", "Fork", options?.alias ? "ForkB" : "B"];
+  if (options?.duplicate) forkNames.push("C");
+  const forkManifest = manifest(
+    forkNames,
+    "fork",
+    options?.alias
+      ? 'const earlierMigrationNames: ReadonlyMap<number, readonly string[]> = new Map([\n  // Released name.\n  [3, ["B"]],\n]);\n'
+      : "",
+  );
+  f.write(MANIFEST, forkManifest);
+  f.remove(`${MIGRATIONS}/002_B.ts`);
+  f.write(`${MIGRATIONS}/002_Fork.ts`, "fork\n");
+  f.write(`${MIGRATIONS}/003_B.ts`, "B\n");
+  if (options?.duplicate) f.write(`${MIGRATIONS}/004_C.ts`, "fork C\n");
+  f.commit();
+  return { ...f, base, upstream, forkManifest };
+}
+
+const ADDED_MIGRATIONS = [
+  {
+    name: "C",
+    upstreamId: 3,
+    forkId: 4,
+    cutoffRewrites: [
+      { from: 2, to: 3 },
+      { from: 3, to: 4 },
+    ],
+    unrewrittenCutoffs: { file: `${MIGRATIONS}/004_C.test.ts`, values: [1, 23] },
+  },
+  { name: "D", upstreamId: 4, forkId: 5, cutoffRewrites: [], unrewrittenCutoffs: null },
+];
+
+it.each(["prepare", "prepare CLI", "standalone"])(
+  "appends and renumbers incoming migrations in manifest order (%s)",
+  (mode) => {
+    using f = migrationFixture({ alias: true });
+    if (mode !== "standalone") {
+      expect(() => f.git("merge", "--no-edit", f.upstream)).toThrow();
+      expect(f.git("diff", "--name-only", "--diff-filter=U")).toBe(MANIFEST);
+      expect(f.git("show", `:0:${MIGRATIONS}/003_C.ts`)).toBe("upstream C");
+    }
+    if (mode === "prepare") {
+      expect(prepareMerge(f.dir)).toMatchObject({
+        renumberedMigrations: ADDED_MIGRATIONS,
+        migrationWarning: null,
+      });
+    } else {
+      const result =
+        mode === "prepare CLI"
+          ? f.cli("prepare-merge")
+          : f.cli("renumber-migrations", "--upstream", f.upstream);
+      expect(result.stderr).toContain(
+        `${MIGRATIONS}/004_C.test.ts: left toMigrationInclusive cutoffs unchanged (1, 23); verify them manually.`,
+      );
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(
+        "migration C: upstream 3 → fork 4 (test cutoffs: 2 → 3, 3 → 4)",
+      );
+      expect(result.stdout).toContain("migration D: upstream 4 → fork 5");
+    }
+
+    const expected = f.forkManifest
+      .replace(
+        'import Migration0001 from "./Migrations/001_A.ts";\n',
+        'import Migration0001 from "./Migrations/001_A.ts";\nimport Migration0004 from "./Migrations/004_C.ts";\nimport Migration0005 from "./Migrations/005_D.ts";\n',
+      )
+      .replace(
+        "] as const;",
+        '  [4, "C", Migration0004],\n  [5, "D", Migration0005],\n] as const;',
+      );
+    expect(f.read(MANIFEST)).toBe(expected);
+    expect(f.git("show", `:0:${MANIFEST}`)).toBe(expected.trim());
+    expect(f.git("diff", "--name-only", "--diff-filter=U")).toBe("");
+    expect(f.git("diff", "--cached", "--name-status", "--", MIGRATIONS).split("\n")).toEqual([
+      `A\t${MIGRATIONS}/004_C.test.ts`,
+      `A\t${MIGRATIONS}/004_C.ts`,
+      `A\t${MIGRATIONS}/005_D.ts`,
+    ]);
+    for (const oldFile of ["003_C.ts", "003_C.test.ts", "004_D.ts"])
+      expect(NodeFS.existsSync(NodePath.join(f.dir, MIGRATIONS, oldFile))).toBe(false);
+    expect(f.git("show", `:0:${MIGRATIONS}/004_C.ts`)).toBe("upstream C");
+    expect(f.git("show", `:0:${MIGRATIONS}/005_D.ts`)).toBe("upstream D");
+    expect(f.git("show", `:0:${MIGRATIONS}/004_C.test.ts`).split("\n")).toEqual([
+      "run({ toMigrationInclusive: 3 });",
+      "run({ toMigrationInclusive: 4 });",
+      "run({ toMigrationInclusive: 1 });",
+      "run({ toMigrationInclusive: 23 });",
+      "run({ otherwiseToMigrationInclusive: 3 });",
+    ]);
+    expect(f.git("diff")).toBe("");
+    const staged = f.git("write-tree");
+    expect(renumberMigrations(f.dir, f.upstream)).toEqual([]);
+    expect(f.git("write-tree")).toBe(staged);
+    f.commit();
+    expect(renumberMigrations(f.dir, f.upstream)).toEqual([]);
+    expect(f.git("status", "--porcelain")).toBe("");
+  },
+);
+
+it.each([
+  ["non-entry edits", { loaderConflict: true }, "outside migration imports and entries"],
+  [
+    "same-name additions",
+    { duplicate: true },
+    "Both sides added migration C but their files are missing or have different contents",
+  ],
+  [
+    "unacknowledged upstream renames",
+    { rename: true },
+    "Upstream removed or renamed existing migration B",
+  ],
+] as const)("refuses %s without changing the tree or index", (_, options, diagnostic) => {
+  using f = migrationFixture(options);
+  expect(() => f.git("merge", "--no-edit", f.upstream)).toThrow();
+  expect(f.git("diff", "--name-only", "--diff-filter=U")).toContain(MANIFEST);
+  const state = () => [
+    f.git("ls-files", "--stage"),
+    f.git("status", "--porcelain"),
+    f.read(MANIFEST),
+  ];
+  const before = state();
+  const prepared = f.cli("prepare-merge");
+  expect(prepared.status).toBe(0);
+  expect(prepared.stderr).toContain(`Migrations manifest left conflicted:`);
+  expect(prepared.stderr).toContain(diagnostic);
+  expect(state()).toEqual(before);
+  const standalone = f.cli("renumber-migrations");
+  expect(standalone.status).toBe(1);
+  expect(standalone.stderr).toContain(diagnostic);
+  expect(state()).toEqual(before);
+});
+
+it("leaves a clean checkout unchanged when the fork already has all upstream migration names", () => {
+  using f = migrationFixture({ alias: true });
+  expect(renumberMigrations(f.dir, f.base)).toEqual([]);
+  expect(f.git("status", "--porcelain")).toBe("");
+});
+
+it("does not overwrite an untracked migration destination or stage a partial result", () => {
+  using f = migrationFixture();
+  const path = `${MIGRATIONS}/005_D.ts`;
+  f.write(path, "local D\n");
+  expect(() => renumberMigrations(f.dir, f.upstream)).toThrow(
+    `Migration path contains local or conflicting changes: ${path}`,
+  );
+  expect(f.read(path)).toBe("local D\n");
+  expect(f.git("status", "--porcelain")).toBe(`?? ${path}`);
 });
 
 it("drops removed paths but resets nothing outside a merge", () => {

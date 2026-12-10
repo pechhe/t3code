@@ -116,9 +116,23 @@ export function dropUpstreamRemovals(
   return files;
 }
 
-// Vendored references and the lockfile are regenerated (`vpr sync:repos`, `vp i`) after a merge,
-// so a conflict in them takes upstream's side.
-const UPSTREAM_SIDE_PATHS = [".repos/**/*", "pnpm-lock.yaml"].map(globMatcher);
+const UPSTREAM_SIDE_PATHS = [".repos/**/*", "pnpm-lock.yaml", "tests/durations.json"].map(
+  globMatcher,
+);
+const GENERATED_MOBILE = new Set([
+  "apps/mobile/generated-uniwind-themes.css",
+  "apps/mobile/generated-uniwind-theme-names.json",
+  "apps/mobile/generated-uniwind-default-theme-variables.json",
+  "apps/mobile/clerk-theme.json",
+]);
+const MOBILE_SHIMS = [
+  "apps/mobile/vite.config.ts",
+  "apps/mobile/test/stubs/**/*",
+  "apps/mobile/src/features/layout/workspace/workspace-selection-store.test.ts",
+  "apps/mobile/src/components/ui/AppSymbol.android.tsx",
+  "apps/mobile/uniwind-types.d.ts",
+  "apps/mobile/src/state/use-thread-composer-state.ts",
+].map(globMatcher);
 // `gt generate` writes these catalogs, but their non-English values are translated by hand, so a
 // conflicted catalog is merged per key rather than reset: a reset would lose the fork's translations.
 const CATALOG_PATHS = ["web", "mobile", "desktop"].map((app) =>
@@ -174,61 +188,390 @@ function readCatalog(repo: string, spec: string): { text: string; catalog: Catal
   }
 }
 
+const MIGRATION_DIR = "apps/server/src/persistence/Migrations";
+const MIGRATION_MANIFEST = `${MIGRATION_DIR}.ts`;
+
+// @effect-diagnostics-next-line extendsNativeError:off - The plain Node CLI handles this refusal directly.
+class ManualMigrationResolution extends Error {}
+
+function migrationFilename(id: number, name: string) {
+  return `${String(id).padStart(3, "0")}_${name}.ts`;
+}
+
+function migrationIdentifier(id: number) {
+  return `Migration${String(id).padStart(4, "0")}`;
+}
+
+function parseMigrations(text: string, ref: string) {
+  const invalid = (detail: string) =>
+    new ManualMigrationResolution(`Cannot read migrations at ${ref}: ${detail}.`);
+  const imports = /^import (Migration\d+) from "\.\/Migrations\/(\w+\.ts)";\r?\n/gm;
+  const block = /^const migrationEntries = \[\r?\n([\s\S]*?)^\] as const;$/m.exec(text);
+  if (!block) throw invalid("unrecognised migrationEntries block");
+  const importLines = [...text.matchAll(imports)];
+  const byIdentifier = new Map(importLines.map(([, ident, file]) => [ident, file]));
+  const lastImport = importLines.at(-1);
+  const importEnd = lastImport ? lastImport.index + lastImport[0].length : 0;
+  const entriesEnd = block.index + block[0].lastIndexOf("] as const;");
+  const entries = block[1]!
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "" && !line.trimStart().startsWith("//"))
+    .map((line, index) => {
+      const tuple = /^\s*\[(\d+), "(\w+)", (Migration\d+)\],\s*$/.exec(line);
+      if (!tuple) throw invalid(`unrecognised entry ${line.trim()}`);
+      const [, number, name, ident] = tuple;
+      const id = index + 1;
+      const file = byIdentifier.get(ident!);
+      if (Number(number) !== id || ident !== migrationIdentifier(id) || !file)
+        throw invalid(`expected contiguous ID and matching import for ${line.trim()}`);
+      return { id, name: name!, file, names: [name!] };
+    });
+  if (
+    importLines.length !== entries.length ||
+    byIdentifier.size !== entries.length ||
+    !lastImport ||
+    importEnd > block.index
+  )
+    throw invalid("imports do not match the registered entries");
+
+  const aliases = /^const earlierMigrationNames[^\n]* = new Map\(\[\r?\n([\s\S]*?)^\]\);$/m.exec(
+    text,
+  );
+  if (!aliases && /^const earlierMigrationNames\b/m.test(text))
+    throw invalid("unrecognised earlierMigrationNames block");
+  for (const line of aliases?.[1]?.split(/\r?\n/) ?? []) {
+    if (line.trim() === "" || line.trimStart().startsWith("//")) continue;
+    const match = /^\s*\[(\d+), \[("\w+"(?:, "\w+")*)\]\],\s*$/.exec(line);
+    const entry = match && entries[Number(match[1]) - 1];
+    if (!entry || !match) throw invalid(`unrecognised alias ${line.trim()}`);
+    for (const [, alias] of match[2]!.matchAll(/"(\w+)"/g)) entry.names.push(alias!);
+  }
+  const byName = new Map<string, (typeof entries)[number]>();
+  for (const entry of entries) {
+    if (!entry.names.some((name) => entry.file === migrationFilename(entry.id, name)))
+      throw invalid(`import ${entry.file} does not match migration ${entry.id} (${entry.name})`);
+    for (const name of entry.names) {
+      if (byName.has(name)) throw invalid(`ambiguous name or alias ${name}`);
+      byName.set(name, entry);
+    }
+  }
+
+  return {
+    entries,
+    byName,
+    importEnd,
+    entriesEnd,
+    outside: `${text.slice(0, block.index)}${text.slice(entriesEnd)}`.replace(imports, ""),
+  };
+}
+
+function migrationAt(repo: string, ref: string, path: string): string | null {
+  const entry = checkedGit(repo, ["ls-tree", ref, "--", path]);
+  if (!entry) return null;
+  if (!entry.startsWith("100644 blob "))
+    throw new ManualMigrationResolution(`Expected a regular migration file at ${ref}:${path}.`);
+  return checkedGit(repo, ["show", `${ref}:${path}`]);
+}
+
+function mergeBase(repo: string, upstream: string): string | null {
+  const result = git(repo, ["merge-base", "--all", "HEAD", upstream]);
+  if (result.error) throw result.error;
+  const base = result.stdout.trim();
+  if (result.status === 1 && !base) return null;
+  if (result.status !== 0 || base.includes("\n"))
+    throw new ManualMigrationResolution("Could not identify a single migration merge base.");
+  return base;
+}
+
+interface RenumberedMigration {
+  readonly name: string;
+  readonly upstreamId: number;
+  readonly forkId: number;
+  readonly cutoffRewrites: ReadonlyArray<{ readonly from: number; readonly to: number }>;
+  readonly unrewrittenCutoffs: {
+    readonly file: string;
+    readonly values: ReadonlyArray<number>;
+  } | null;
+}
+
+/** Append upstream migrations without changing anything already registered by the fork. */
+export function renumberMigrations(
+  repo: string,
+  upstreamRef: string,
+): ReadonlyArray<RenumberedMigration> {
+  if (sharedStoreWorkspace(repo))
+    throw new ManualMigrationResolution(
+      "Renumber migrations in a Git checkout, not a shared-store workspace.",
+    );
+  const upstream = checkedGit(repo, [
+    "rev-parse",
+    "--verify",
+    "--end-of-options",
+    `${upstreamRef}^{commit}`,
+  ]).trim();
+  const baseRef = mergeBase(repo, upstream);
+  const forkText = migrationAt(repo, "HEAD", MIGRATION_MANIFEST);
+  const upstreamText = migrationAt(repo, upstream, MIGRATION_MANIFEST);
+  if (forkText === null || upstreamText === null)
+    throw new ManualMigrationResolution(`${MIGRATION_MANIFEST} is missing on one side.`);
+  const fork = parseMigrations(forkText, "HEAD");
+  const theirs = parseMigrations(upstreamText, upstream);
+  const baseText = baseRef ? migrationAt(repo, baseRef, MIGRATION_MANIFEST) : null;
+  const base = baseText === null ? null : parseMigrations(baseText, baseRef!);
+  if (theirs.outside !== fork.outside && theirs.outside !== base?.outside)
+    throw new ManualMigrationResolution(
+      `${MIGRATION_MANIFEST} has upstream changes outside migration imports and entries.`,
+    );
+
+  const lookup = (registry: ReturnType<typeof parseMigrations>, names: ReadonlyArray<string>) => {
+    const matches = new Set(
+      names.map((name) => registry.byName.get(name)).filter((entry) => entry !== undefined),
+    );
+    if (matches.size > 1)
+      throw new ManualMigrationResolution(
+        `Migration aliases refer to different entries: ${names.join(", ")}.`,
+      );
+    return matches.values().next().value;
+  };
+  for (const entry of base?.entries ?? []) {
+    if (!lookup(theirs, entry.names))
+      throw new ManualMigrationResolution(
+        `Upstream removed or renamed existing migration ${entry.name}.`,
+      );
+  }
+
+  const additions: RenumberedMigration[] = [];
+  const writes = new Map<string, string>();
+  const oldPaths = new Map<string, string>();
+  let newImports = "";
+  let newEntries = "";
+  const newline = forkText.includes("\r\n") ? "\r\n" : "\n";
+  for (const migration of theirs.entries) {
+    const oldPath = `${MIGRATION_DIR}/${migration.file}`;
+    const baseEntry = base && lookup(base, migration.names);
+    const existing = lookup(fork, migration.names);
+    if (existing) {
+      if (!baseEntry) {
+        const forkFile = migrationAt(repo, "HEAD", `${MIGRATION_DIR}/${existing.file}`);
+        if (forkFile === null || forkFile !== migrationAt(repo, upstream, oldPath))
+          throw new ManualMigrationResolution(
+            `Both sides added migration ${migration.name} but their files are missing or have different contents.`,
+          );
+      }
+      continue;
+    }
+    if (baseEntry)
+      throw new ManualMigrationResolution(
+        `Existing upstream migration ${migration.name} is missing from fork HEAD.`,
+      );
+
+    const contents = migrationAt(repo, upstream, oldPath);
+    if (contents === null)
+      throw new ManualMigrationResolution(`Upstream migration file is missing: ${oldPath}.`);
+    const forkId = fork.entries.length + additions.length + 1;
+    const upstreamId = migration.id;
+    const cutoffRewrites: Array<{ from: number; to: number }> = [];
+    const newFile = migrationFilename(forkId, migration.name);
+    const newPath = `${MIGRATION_DIR}/${newFile}`;
+    writes.set(newPath, contents);
+    oldPaths.set(oldPath, contents);
+    const testPath = (path: string) => path.replace(/\.ts$/, ".test.ts");
+    const oldTestPath = testPath(oldPath);
+    const newTestPath = testPath(newPath);
+    const test = migrationAt(repo, upstream, oldTestPath);
+    const unrewritten = new Set<number>();
+    if (test !== null) {
+      oldPaths.set(oldTestPath, test);
+      writes.set(
+        newTestPath,
+        test.replace(
+          /\b(toMigrationInclusive:\s*)(\d+)\b/g,
+          (match, prefix: string, number: string) => {
+            const from = Number(number);
+            if (from !== upstreamId && from !== upstreamId - 1) {
+              unrewritten.add(from);
+              return match;
+            }
+            if (forkId === upstreamId) return match;
+            const to = from + forkId - upstreamId;
+            cutoffRewrites.push({ from, to });
+            return `${prefix}${to}`;
+          },
+        ),
+      );
+    }
+    const ident = migrationIdentifier(forkId);
+    newImports += `import ${ident} from "./Migrations/${newFile}";${newline}`;
+    newEntries += `  [${forkId}, "${migration.name}", ${ident}],${newline}`;
+    additions.push({
+      name: migration.name,
+      upstreamId,
+      forkId,
+      cutoffRewrites,
+      unrewrittenCutoffs: unrewritten.size ? { file: newTestPath, values: [...unrewritten] } : null,
+    });
+  }
+  if (additions.length === 0) return [];
+
+  const manifest = `${forkText.slice(0, fork.importEnd)}${newImports}${forkText.slice(fork.importEnd, fork.entriesEnd)}${newEntries}${forkText.slice(fork.entriesEnd)}`;
+  const workingFile = (path: string) => {
+    const absolute = NodePath.join(repo, path);
+    const stat = NodeFS.lstatSync(absolute, { throwIfNoEntry: false });
+    if (!stat) return null;
+    if (!stat.isFile() || (stat.mode & 0o111) !== 0)
+      throw new ManualMigrationResolution(`Expected a regular, non-executable file: ${path}.`);
+    return NodeFS.readFileSync(absolute, "utf8");
+  };
+  const indexFile = (path: string) => {
+    const entries = checkedGit(repo, ["ls-files", "--stage", "--", path]);
+    const blob = /^100644 ([a-f0-9]+) 0\t/.exec(entries)?.[1];
+    if (blob) return { contents: checkedGit(repo, ["cat-file", "blob", blob]), unmerged: false };
+    if (/^\d+ [a-f0-9]+ [123]\t/.test(entries)) return { contents: null, unmerged: true };
+    if (entries) throw new ManualMigrationResolution(`Unexpected index entry for ${path}.`);
+    return { contents: null, unmerged: false };
+  };
+  const stagedManifest = indexFile(MIGRATION_MANIFEST);
+  const workingManifest = workingFile(MIGRATION_MANIFEST);
+  if (stagedManifest.contents === manifest && workingManifest === manifest) return [];
+  if (
+    !stagedManifest.unmerged &&
+    (stagedManifest.contents !== forkText || workingManifest !== forkText)
+  )
+    throw new ManualMigrationResolution(`${MIGRATION_MANIFEST} contains local edits.`);
+
+  const directory = NodePath.join(repo, MIGRATION_DIR);
+  if (
+    !NodeFS.existsSync(directory) ||
+    NodeFS.realpathSync(directory) !== NodePath.join(NodeFS.realpathSync(repo), MIGRATION_DIR)
+  )
+    throw new ManualMigrationResolution(
+      `Migration directory is missing or redirected: ${MIGRATION_DIR}.`,
+    );
+  const removals: string[] = [];
+  // Validate every path before making any writes; only remove pristine incoming files.
+  for (const path of new Set([...writes.keys(), ...oldPaths.keys()])) {
+    if (migrationAt(repo, "HEAD", path) !== null) {
+      if (writes.has(path))
+        throw new ManualMigrationResolution(
+          `Migration destination already exists in fork HEAD: ${path}.`,
+        );
+      continue;
+    }
+    const staged = indexFile(path);
+    const incoming = oldPaths.get(path);
+    if (
+      staged.unmerged ||
+      workingFile(path) !== staged.contents ||
+      (staged.contents !== null && staged.contents !== incoming)
+    )
+      throw new ManualMigrationResolution(
+        `Migration path contains local or conflicting changes: ${path}.`,
+      );
+    if (!writes.has(path) && staged.contents !== null) removals.push(path);
+  }
+
+  for (const [path, contents] of writes) NodeFS.writeFileSync(NodePath.join(repo, path), contents);
+  NodeFS.writeFileSync(NodePath.join(repo, MIGRATION_MANIFEST), manifest);
+  if (removals.length > 0) checkedGit(repo, ["rm", "--quiet", "--force", "--", ...removals]);
+  checkedGit(repo, ["add", "--", MIGRATION_MANIFEST, ...writes.keys()]);
+  return additions;
+}
+
 export interface PreparedMerge {
   readonly dropped: ReadonlyArray<string>;
   /** Null outside a merge state, where only the removed upstream paths are dropped. */
   readonly upstream: string | null;
   readonly upstreamSide: ReadonlyArray<string>;
+  readonly generatedMobile: ReadonlyArray<string>;
+  readonly unmergedShims: ReadonlyArray<string>;
+  readonly renumberedMigrations: ReadonlyArray<RenumberedMigration>;
+  readonly migrationWarning: string | null;
   readonly mergedCatalogs: ReadonlyArray<string>;
   /** Catalogs left conflicted because a side was missing or unparseable. */
   readonly unmergedCatalogs: ReadonlyArray<string>;
 }
 
-/**
- * Settles the conflicts no one should resolve by hand, in a Git checkout mid-merge: drops the
- * removed upstream paths, takes upstream's side of conflicted vendored references and the
- * lockfile, and merges conflicted translation catalogs per key, staging each. Only unmerged paths
- * are touched, so the fork's cleanly merged vendored and catalog changes survive.
- */
+/** Settle mechanical conflicts without resetting paths that Git already merged cleanly. */
 export function prepareMerge(repo: string, upstreamRef?: string): PreparedMerge {
   const dropped = dropUpstreamRemovals(repo);
   const inMerge =
     NodeFS.existsSync(NodePath.join(repo, ".git")) &&
     git(repo, ["rev-parse", "-q", "--verify", "MERGE_HEAD"]).status === 0;
   if (!inMerge)
-    return { dropped, upstream: null, upstreamSide: [], mergedCatalogs: [], unmergedCatalogs: [] };
+    return {
+      dropped,
+      upstream: null,
+      upstreamSide: [],
+      generatedMobile: [],
+      unmergedShims: [],
+      renumberedMigrations: [],
+      migrationWarning: null,
+      mergedCatalogs: [],
+      unmergedCatalogs: [],
+    };
   const upstream = checkedGit(repo, [
     "rev-parse",
     "--verify",
+    "--end-of-options",
     `${upstreamRef ?? "MERGE_HEAD"}^{commit}`,
   ]).trim();
   const unmerged = checkedGit(repo, ["diff", "--name-only", "--diff-filter=U", "-z"])
     .split("\0")
     .filter(Boolean);
 
-  const upstreamSide = unmerged.filter((file) => UPSTREAM_SIDE_PATHS.some((match) => match(file)));
-  if (upstreamSide.length > 0) {
-    const presence = checkedGit(
-      repo,
-      ["cat-file", "--batch-check=%(objectname)"],
-      upstreamSide.map((file) => `${upstream}:${file}\n`).join(""),
-    )
-      .trimEnd()
-      .split("\n");
-    const present = upstreamSide.filter((_, index) => !presence[index]?.endsWith(" missing"));
-    const absent = upstreamSide.filter((_, index) => presence[index]?.endsWith(" missing"));
+  const catalogFiles: string[] = [];
+  const generatedMobile: string[] = [];
+  const unmergedShims: string[] = [];
+  const upstreamSide: string[] = [];
+  for (const file of unmerged) {
+    if (CATALOG_PATHS.some((match) => match(file))) catalogFiles.push(file);
+    else if (GENERATED_MOBILE.has(file)) generatedMobile.push(file);
+    else if (MOBILE_SHIMS.some((match) => match(file))) unmergedShims.push(file);
+    else if (file.startsWith("apps/mobile/") || UPSTREAM_SIDE_PATHS.some((match) => match(file)))
+      upstreamSide.push(file);
+  }
+  const takeUpstream = [...upstreamSide, ...generatedMobile];
+  if (takeUpstream.length > 0) {
     const nul = (files: ReadonlyArray<string>) => files.map((file) => `${file}\0`).join("");
+    const upstreamFiles = new Set(
+      checkedGit(repo, [
+        "--literal-pathspecs",
+        "ls-tree",
+        "-rz",
+        "--full-tree",
+        "--name-only",
+        upstream,
+        "--",
+        ...takeUpstream,
+      ]).split("\0"),
+    );
+    const present = takeUpstream.filter((file) => upstreamFiles.has(file));
+    const absent = takeUpstream.filter((file) => !upstreamFiles.has(file));
     if (present.length > 0)
       checkedGit(
         repo,
-        ["checkout", upstream, "--pathspec-from-file=-", "--pathspec-file-nul"],
+        [
+          "--literal-pathspecs",
+          "checkout",
+          upstream,
+          "--pathspec-from-file=-",
+          "--pathspec-file-nul",
+        ],
         nul(present),
       );
     if (absent.length > 0) {
       for (const file of absent) NodeFS.rmSync(NodePath.join(repo, file), { force: true });
       checkedGit(
         repo,
-        ["rm", "--quiet", "--force", "--cached", "--pathspec-from-file=-", "--pathspec-file-nul"],
+        [
+          "--literal-pathspecs",
+          "rm",
+          "--quiet",
+          "--force",
+          "--cached",
+          "--pathspec-from-file=-",
+          "--pathspec-file-nul",
+        ],
         nul(absent),
       );
     }
@@ -236,7 +579,7 @@ export function prepareMerge(repo: string, upstreamRef?: string): PreparedMerge 
 
   const mergedCatalogs: Array<string> = [];
   const unmergedCatalogs: Array<string> = [];
-  for (const file of unmerged.filter((path) => CATALOG_PATHS.some((match) => match(path)))) {
+  for (const file of catalogFiles) {
     const theirs = readCatalog(repo, `${upstream}:${file}`);
     const ours = readCatalog(repo, `:2:${file}`);
     if (theirs === null || ours === null) {
@@ -250,14 +593,77 @@ export function prepareMerge(repo: string, upstreamRef?: string): PreparedMerge 
       NodePath.join(repo, file),
       theirs.text.endsWith("\n") ? `${text}\n` : text,
     );
-    checkedGit(repo, ["add", "--", file]);
+    checkedGit(repo, ["--literal-pathspecs", "add", "--", file]);
     mergedCatalogs.push(file);
   }
-  return { dropped, upstream, upstreamSide, mergedCatalogs, unmergedCatalogs };
+
+  let renumberedMigrations: ReadonlyArray<RenumberedMigration> = [];
+  let migrationWarning: string | null = null;
+  if (unmerged.includes(MIGRATION_MANIFEST)) {
+    try {
+      renumberedMigrations = renumberMigrations(repo, upstream);
+      if (renumberedMigrations.length === 0)
+        migrationWarning = "No new upstream migrations to append; reconcile the manifest manually.";
+    } catch (error) {
+      if (!(error instanceof ManualMigrationResolution)) throw error;
+      migrationWarning = error.message;
+    }
+  }
+  return {
+    dropped,
+    upstream,
+    upstreamSide,
+    generatedMobile,
+    unmergedShims,
+    renumberedMigrations,
+    migrationWarning,
+    mergedCatalogs,
+    unmergedCatalogs,
+  };
+}
+
+function printMigrations(migrations: ReadonlyArray<RenumberedMigration>) {
+  for (const { name, upstreamId, forkId, cutoffRewrites, unrewrittenCutoffs } of migrations) {
+    const cutoffs = cutoffRewrites.map(({ from, to }) => `${from} → ${to}`).join(", ");
+    process.stdout.write(
+      `migration ${name}: upstream ${upstreamId} → fork ${forkId}${cutoffs ? ` (test cutoffs: ${cutoffs})` : ""}\n`,
+    );
+    if (unrewrittenCutoffs) {
+      const { file, values } = unrewrittenCutoffs;
+      process.stderr.write(
+        `Warning: ${file}: left toMigrationInclusive cutoffs unchanged (${values.join(", ")}); verify them manually.\n`,
+      );
+    }
+  }
+}
+
+function printPreparedMerge(prepared: PreparedMerge) {
+  const lines = [
+    ...prepared.dropped.map((file) => `dropped ${file}`),
+    ...prepared.upstreamSide.map((file) => `upstream ${file}`),
+    ...prepared.generatedMobile.map((file) => `generated mobile (upstream) ${file}`),
+    ...prepared.mergedCatalogs.map((file) => `catalog ${file}`),
+  ];
+  for (const line of lines) process.stdout.write(`${line}\n`);
+  if (prepared.generatedMobile.length > 0)
+    process.stdout.write(
+      "Regenerate mobile themes after reconciliation: vp run --filter @t3tools/mobile generate\n",
+    );
+  printMigrations(prepared.renumberedMigrations);
+  for (const file of prepared.unmergedShims)
+    process.stderr.write(`Fork mobile shim left conflicted: ${file}\n`);
+  if (prepared.migrationWarning)
+    process.stderr.write(`Migrations manifest left conflicted: ${prepared.migrationWarning}\n`);
+  if (prepared.upstream === null)
+    process.stderr.write(
+      "No Git merge in progress: dropped removed upstream paths only; nothing was reset.\n",
+    );
+  for (const file of prepared.unmergedCatalogs)
+    process.stderr.write(`Catalog left conflicted (a side is missing or not JSON): ${file}\n`);
 }
 
 const USAGE =
-  "usage: fork-reconcile.ts <fork commit> <upstream commit> [repository] | drop [repository] | prepare-merge [repository] [--upstream <ref>]";
+  "usage: fork-reconcile.ts <fork commit> <upstream commit> [repository] | drop [repository] | (prepare-merge | renumber-migrations) [repository] [--upstream <ref>]";
 
 if (import.meta.main) {
   try {
@@ -266,7 +672,7 @@ if (import.meta.main) {
       const repo = second ?? process.cwd();
       requireRepositoryNode(repo, true);
       for (const file of dropUpstreamRemovals(repo)) process.stdout.write(`${file}\n`);
-    } else if (first === "prepare-merge") {
+    } else if (first === "prepare-merge" || first === "renumber-migrations") {
       const rest = process.argv.slice(3);
       const flag = rest.indexOf("--upstream");
       const upstream = flag === -1 ? undefined : rest[flag + 1];
@@ -277,19 +683,9 @@ if (import.meta.main) {
       if (positional.length > 1) throw new Error(USAGE);
       const repo = positional[0] ?? process.cwd();
       requireRepositoryNode(repo, true);
-      const prepared = prepareMerge(repo, upstream);
-      const lines = [
-        ...prepared.dropped.map((file) => `dropped ${file}`),
-        ...prepared.upstreamSide.map((file) => `upstream ${file}`),
-        ...prepared.mergedCatalogs.map((file) => `catalog ${file}`),
-      ];
-      for (const line of lines) process.stdout.write(`${line}\n`);
-      if (prepared.upstream === null)
-        process.stderr.write(
-          "No Git merge in progress: dropped removed upstream paths only; nothing was reset.\n",
-        );
-      for (const file of prepared.unmergedCatalogs)
-        process.stderr.write(`Catalog left conflicted (a side is missing or not JSON): ${file}\n`);
+      if (first === "renumber-migrations")
+        printMigrations(renumberMigrations(repo, upstream ?? "MERGE_HEAD"));
+      else printPreparedMerge(prepareMerge(repo, upstream));
     } else {
       const [fork, upstream, repo = process.cwd()] = process.argv.slice(2);
       requireRepositoryNode(repo, true);
