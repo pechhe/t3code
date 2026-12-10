@@ -27,9 +27,9 @@ import { SessionControl } from "./SessionControl.ts";
 
 import { PHI_ANY_VISIBLE_MATCH } from "./PhiBrowserProtocol.ts";
 import { pinnedBrowser } from "../testUtils/pinnedBrowser.ts";
+import * as ServerBrowserPageTasks from "./ServerBrowserPageTasks.ts";
 
-// The page-level suites below launch a real browser, so they run only when T3's pinned shell
-// resolved; a host that cannot install it skips them instead of launching Playwright's copy.
+// The page-level suites skip if T3's pinned browser shell is unavailable.
 const browserPath = await pinnedBrowser();
 describe("snapshot deadline diagnostics", () => {
   const never = () => new Promise<never>(() => {});
@@ -249,7 +249,7 @@ describe.skipIf(browserPath === null)("server browser element refs", () => {
 
   it("marks a password field refusal as a secret field without typing", async () => {
     await page.setContent('<input type="password" aria-label="Password">');
-    const failure = await ServerBrowserPage.refuseSecretField(page, {
+    const failure = await ServerBrowserPageTasks.refuseSecretField(page, {
       locator: "input",
       text: "hunter2",
     }).then(
@@ -759,7 +759,7 @@ describe.skipIf(browserPath === null)("server browser snapshot screenshot", () =
   it("gives a task screenshot an inline copy no wider than the tab, keeping the capture", async () => {
     const page = await context.newPage();
     await page.setContent(halves(""));
-    const taken = await ServerBrowserPage.captureTaskScreenshot({
+    const taken = await ServerBrowserPageTasks.captureTaskScreenshot({
       page,
       cdp: await context.newCDPSession(page),
       framing: "viewport",
@@ -974,7 +974,7 @@ describe.skipIf(browserPath === null)("server browser saved logins", () => {
     await page.setContent(`<input type="password">`);
     const handle = (await page.$("input"))!;
     await page.goto(`data:text/html,<input type="password">`);
-    expect(await ServerBrowserPage.typeLogin(handle, SECRET, ["null"])).toBe("stale");
+    expect(await ServerBrowserPageTasks.typeLogin(handle, SECRET, ["null"])).toBe("stale");
     expect(await page.locator("input").inputValue()).toBe("");
   });
 });

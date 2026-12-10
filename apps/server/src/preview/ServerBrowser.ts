@@ -98,6 +98,12 @@ import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as PageTools from "./PageTools.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
+import { refuseSecretField } from "./ServerBrowserPageTasks.ts";
+import {
+  makeServerBrowserTaskOperations,
+  type ServerBrowserTaskApi,
+  type TaskFence,
+} from "./ServerBrowserTaskOperations.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as JourneyBrowserPolicy from "./JourneyBrowserPolicy.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
@@ -105,9 +111,8 @@ import * as ManagedBrowserTasks from "./ManagedBrowserTasks.ts";
 import { prepareAutoSignIn } from "./ManagedBrowserSignIn.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
-import { redactDeep, redactText, secretForms } from "./secretRedaction.ts";
+import { redactDeep, secretForms } from "./secretRedaction.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
-import { installTaskFence } from "./taskFence.ts";
 
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
 // Each client's report is capped, but the saved catalog is their union, so it has no cap.
@@ -395,30 +400,9 @@ export interface ServerBrowserViewer {
 
 export type ProfileReporter = (input: PreviewReportProfilesInput) => Effect.Effect<void>;
 
-export class ServerBrowserTaskError extends Schema.TaggedError<ServerBrowserTaskError>()(
-  "ServerBrowserTaskError",
-  { reason: Schema.String, tag: Schema.optional(Schema.String) },
-) {
-  override get message(): string {
-    return this.reason;
-  }
-}
-
-export interface TaskLeaseInput {
-  readonly threadId: string;
-  readonly tabId: string;
-  /** The broker's owner key for the calling session. */
-  readonly agentSessionId: string;
-  readonly lease: string;
-}
-
-/** Carries a refused key press through `recordAction`, so the timeline shows it failed. */
-const UNPRESSED_KEY = "TaskKeyNotPressed";
-const isOperationError = Schema.is(ServerBrowserPage.ServerBrowserOperationError);
-
 export class ServerBrowser extends Context.Service<
   ServerBrowser,
-  {
+  ServerBrowserTaskApi & {
     readonly attachViewer: (input: {
       readonly threadId: string;
       readonly tabId: string;
@@ -450,95 +434,6 @@ export class ServerBrowser extends Context.Service<
     }) => Effect.Effect<Option.Option<{ readonly path: string; readonly fileName: string }>>;
 
     readonly clearProfile: (profileId: string) => Effect.Effect<void, PreviewClearProfileError>;
-
-    /** Exclusive use of one owned tab for a bounded task; see SessionControl's lease. */
-    readonly acquireTaskLease: (
-      input: TaskLeaseInput,
-    ) => Effect.Effect<void, ServerBrowserTaskError>;
-    readonly abandonTaskLease: (input: TaskLeaseInput) => Effect.Effect<void>;
-    /** Completes after quiescence; `tab-lost` when the tab closed instead. */
-    readonly releaseTaskLease: (
-      input: TaskLeaseInput & { readonly inspectFirst: boolean },
-    ) => Effect.Effect<"released" | "tab-lost">;
-    readonly captureTaskTarget: (
-      input: TaskLeaseInput & { readonly locator: string; readonly timeoutMs: number },
-    ) => Effect.Effect<ServerBrowserPage.TaskTargetCapture, ServerBrowserTaskError>;
-    readonly settleTask: (
-      input: TaskLeaseInput & { readonly timeoutMs: number },
-    ) => Effect.Effect<void, ServerBrowserTaskError>;
-    readonly taskTargetCovered: (
-      input: TaskLeaseInput & { readonly locator: string; readonly timeoutMs: number },
-    ) => Effect.Effect<boolean, ServerBrowserTaskError>;
-    /** Page reach: holds the tab's navigations inside `origins` and refuses pop-ups until the lease ends. */
-    readonly fenceTask: (
-      input: TaskLeaseInput & { readonly origins: readonly string[]; readonly timeoutMs: number },
-    ) => Effect.Effect<void, ServerBrowserTaskError>;
-    /** What the lease's fence refused first, if anything. */
-    readonly taskFenceBreach: (input: TaskLeaseInput) => Effect.Effect<string | undefined>;
-    readonly taskPageFacts: (
-      input: TaskLeaseInput & {
-        readonly fixed: readonly string[];
-        readonly frames: readonly string[];
-        readonly timeoutMs: number;
-      },
-    ) => Effect.Effect<
-      { readonly fixed: readonly string[]; readonly frames: Readonly<Record<string, string>> },
-      ServerBrowserTaskError
-    >;
-    readonly pressTaskTarget: (
-      input: TaskLeaseInput & {
-        readonly locator?: string | undefined;
-        readonly key: string;
-        readonly timeoutMs: number;
-      },
-    ) => Effect.Effect<"pressed" | "not-focusable" | "stale", ServerBrowserTaskError>;
-    readonly dragTaskTarget: (
-      input: TaskLeaseInput & {
-        readonly fromLocator: string;
-        readonly toLocator: string;
-        readonly timeoutMs: number;
-      },
-    ) => Effect.Effect<"dragged" | "stale", ServerBrowserTaskError>;
-    /** Holds a saved login for the tab's later task steps; owned tabs only. */
-    readonly holdTaskLogin: (
-      input: Omit<TaskLeaseInput, "lease"> & {
-        readonly key: string;
-        readonly value: string;
-        readonly origins: ReadonlyArray<string>;
-      },
-    ) => Effect.Effect<void, ServerBrowserTaskError>;
-    readonly fillTaskLogin: (
-      input: TaskLeaseInput & {
-        readonly locator: string;
-        readonly key: string;
-        readonly timeoutMs: number;
-      },
-    ) => Effect.Effect<ServerBrowserPage.LoginFill, ServerBrowserTaskError>;
-    readonly taskLoginApplied: (
-      input: TaskLeaseInput & {
-        readonly locator: string;
-        readonly key: string;
-        readonly timeoutMs: number;
-      },
-    ) => Effect.Effect<boolean, ServerBrowserTaskError>;
-    readonly clearTaskLogins: (
-      input: TaskLeaseInput & { readonly timeoutMs: number },
-    ) => Effect.Effect<void, ServerBrowserTaskError>;
-    /** Page code a browser run installs before each load in its own context (`BrowserRunContexts`). */
-    readonly addRunInitScript: (input: {
-      readonly agentSessionId: string;
-      readonly script: string;
-    }) => Effect.Effect<void, ServerBrowserTaskError>;
-    /** Forgets a browser run's page code and login state once the run has ended. */
-    readonly endRun: (input: { readonly agentSessionId: string }) => Effect.Effect<void>;
-    readonly captureTaskScreenshot: (
-      input: TaskLeaseInput & {
-        readonly framing: "viewport" | "full-page" | "target";
-        readonly locator?: string | undefined;
-        readonly maxBytes: number;
-        readonly timeoutMs: number;
-      },
-    ) => Effect.Effect<ServerBrowserPage.TaskScreenshot, ServerBrowserTaskError>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
   }
@@ -941,10 +836,7 @@ const make = Effect.gen(function* () {
   >();
   const tabs = new Map<string, ServerTab>();
   /** Page-reach fences, by tab key; each lasts as long as its task's lease. */
-  const taskFences = new Map<
-    string,
-    { readonly lease: string; breach: string | undefined; readonly stop: () => Promise<void> }
-  >();
+  const taskFences = new Map<string, TaskFence>();
   const loginValues = (tab: ServerTab) => [...tab.logins.values()].map((login) => login.value);
   /** Every held login's forms: one tab's value is redacted wherever any tab's output shows it. */
   const heldLoginForms = () => secretForms([...tabs.values()].flatMap(loginValues));
@@ -3348,7 +3240,10 @@ const make = Effect.gen(function* () {
     try {
       return await opening;
     } catch (cause) {
-      if (isOperationError(cause) && cause.tag === "PreviewAutomationTimeoutError")
+      if (
+        ServerBrowserPage.isServerBrowserOperationError(cause) &&
+        cause.tag === "PreviewAutomationTimeoutError"
+      )
         throw new ServerBrowserPage.ServerBrowserOperationError({
           tag: "PreviewAutomationTimeoutError",
           message: BROWSER_NEVER_STARTED,
@@ -3868,7 +3763,7 @@ const make = Effect.gen(function* () {
         );
       case "type": {
         if (request.taskLease !== undefined)
-          await ServerBrowserPage.refuseSecretField(tab.page, input as PreviewAutomationTypeInput);
+          await refuseSecretField(tab.page, input as PreviewAutomationTypeInput);
         // As for click: typing stops at the broker's deadline instead of running on after the reply.
         const typeInput = {
           ...(input as PreviewAutomationTypeInput),
@@ -4812,361 +4707,25 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const leasedTab = (input: TaskLeaseInput) => {
-    const tab = tabs.get(tabKey(input.threadId, input.tabId));
-    return tab?.control.agentId === input.agentSessionId ? tab : undefined;
-  };
-  const taskError = (cause: unknown) => {
-    const error = ServerBrowserPage.toOperationError(cause);
-    return new ServerBrowserTaskError({
-      reason: redactText(error.message, heldLoginForms()),
-      tag: error.tag,
-    });
-  };
-  const acquireTaskLease = (input: TaskLeaseInput) =>
-    Effect.tryPromise({
-      try: async () => {
-        const tab = leasedTab(input);
-        if (!tab) throw new Error("This tab is not open under the calling session.");
-        await tab.control.acquireTaskLease(input.agentSessionId, input.lease);
-      },
-      catch: taskError,
-    });
-  const endTaskFence = async (input: TaskLeaseInput) => {
-    const key = tabKey(input.threadId, input.tabId);
-    const fence = taskFences.get(key);
-    if (fence?.lease !== input.lease) return;
-    taskFences.delete(key);
-    await fence.stop();
-  };
-  const abandonTaskLease = (input: TaskLeaseInput) =>
-    Effect.promise(async () => {
-      leasedTab(input)?.control.abandonTaskLease(input.lease);
-      await endTaskFence(input);
-    });
-  const releaseTaskLease = (input: TaskLeaseInput & { readonly inspectFirst: boolean }) =>
-    Effect.promise(async () => {
-      const tab = leasedTab(input);
-      if (!tab) {
-        await endTaskFence(input);
-        return "tab-lost" as const;
-      }
-      // The fence outlasts in-flight work, so a late navigation from it is still refused.
-      await tab.control.releaseTaskLease(input.lease, { inspectFirst: input.inspectFirst });
-      await endTaskFence(input);
-      return tabs.get(tabKey(input.threadId, input.tabId)) === tab
-        ? ("released" as const)
-        : ("tab-lost" as const);
-    });
-  /** Runs on the leased tab as the task's agent, bounded by its timeout. */
-  const onLeasedPage = <A>(
-    input: TaskLeaseInput & { readonly timeoutMs: number },
-    work: (tab: ServerTab) => Promise<A>,
-    paused: boolean,
-  ) =>
-    Effect.tryPromise({
-      try: async () => {
-        const tab = leasedTab(input);
-        if (!tab) throw new Error("This tab is not open under the calling session.");
-        return await tab.control.agent(
-          input.agentSessionId,
-          () => (paused ? withScreencastsPaused(tab, () => work(tab)) : work(tab)),
-          performance.now() + input.timeoutMs,
-          input.lease,
-        );
-      },
-      catch: taskError,
-    });
-  const captureTaskTarget = (
-    input: TaskLeaseInput & { readonly locator: string; readonly timeoutMs: number },
-  ) =>
-    onLeasedPage(
-      input,
-      async (tab) => {
-        const captured = await ServerBrowserPage.captureTaskTarget({
-          page: tab.page,
-          cdp: tab.cdp,
-          locator: input.locator,
-          timeoutMs: input.timeoutMs,
-          secrets: loginValues(tab),
-        });
-        return { ...captured, url: redactText(captured.url, heldLoginForms()) };
-      },
-      true,
-    );
-  const settleTask = (input: TaskLeaseInput & { readonly timeoutMs: number }) =>
-    onLeasedPage(
-      input,
-      ({ page }) => ServerBrowserPage.settleTaskPage({ page, timeoutMs: input.timeoutMs }),
-      false,
-    );
-  const taskTargetCovered = (
-    input: TaskLeaseInput & { readonly locator: string; readonly timeoutMs: number },
-  ) =>
-    onLeasedPage(
-      input,
-      ({ page }) =>
-        ServerBrowserPage.taskTargetCovered({
-          page,
-          locator: input.locator,
-          timeoutMs: input.timeoutMs,
-        }),
-      false,
-    );
-  const fenceTask = (
-    input: TaskLeaseInput & { readonly origins: readonly string[]; readonly timeoutMs: number },
-  ) =>
-    onLeasedPage(
-      input,
-      async (tab) => {
-        const key = tabKey(input.threadId, input.tabId);
-        // Leases are exclusive, so a fence still here belongs to a run whose lease is ending.
-        const earlier = taskFences.get(key);
-        if (earlier !== undefined) {
-          taskFences.delete(key);
-          await earlier.stop();
-        }
-        const fence = {
-          lease: input.lease,
-          breach: undefined as string | undefined,
-          stop: async () => {},
-        };
-        taskFences.set(key, fence);
-        try {
-          fence.stop = await installTaskFence({
-            page: tab.page,
-            origins: input.origins,
-            onBreach: (detail) => {
-              fence.breach ??= detail;
-            },
-          });
-        } catch (cause) {
-          taskFences.delete(key);
-          throw cause;
-        }
-      },
-      false,
-    );
-  const taskFenceBreach = (input: TaskLeaseInput) =>
-    Effect.sync(() => {
-      const fence = taskFences.get(tabKey(input.threadId, input.tabId));
-      return fence?.lease === input.lease ? fence.breach : undefined;
-    });
-  const taskPageFacts = (
-    input: TaskLeaseInput & {
-      readonly fixed: readonly string[];
-      readonly frames: readonly string[];
-      readonly timeoutMs: number;
-    },
-  ) =>
-    onLeasedPage(
-      input,
-      ({ page }) =>
-        ServerBrowserPage.taskPageFacts({
-          page,
-          fixed: input.fixed,
-          frames: input.frames,
-          timeoutMs: input.timeoutMs,
-        }),
-      false,
-    );
-  const pressTaskTarget = (
-    input: TaskLeaseInput & {
-      readonly locator?: string | undefined;
-      readonly key: string;
-      readonly timeoutMs: number;
-    },
-  ) =>
-    onLeasedPage(
-      input,
-      (tab) =>
-        recordAction(tab, "press", async () => {
-          const outcome = await ServerBrowserPage.pressTaskTarget({
-            page: tab.page,
-            locator: input.locator,
-            key: input.key,
-            timeoutMs: input.timeoutMs,
-          });
-          if (outcome !== "pressed")
-            throw new ServerBrowserPage.ServerBrowserOperationError({
-              tag: UNPRESSED_KEY,
-              message:
-                outcome === "stale"
-                  ? "The target is gone or ambiguous, so the key was not pressed."
-                  : "The target did not hold focus, so the key was not pressed.",
-              detail: outcome,
-            });
-          return outcome;
-        }).catch((cause: unknown) => {
-          if (isOperationError(cause) && cause.tag === UNPRESSED_KEY)
-            return cause.detail as "not-focusable" | "stale";
-          throw cause;
-        }),
-      false,
-    );
-  const dragTaskTarget = (
-    input: TaskLeaseInput & {
-      readonly fromLocator: string;
-      readonly toLocator: string;
-      readonly timeoutMs: number;
-    },
-  ) =>
-    onLeasedPage(
-      input,
-      (tab) =>
-        recordAction(tab, "drag", async () => {
-          const outcome = await ServerBrowserPage.dragTask({
-            page: tab.page,
-            fromLocator: input.fromLocator,
-            toLocator: input.toLocator,
-            timeoutMs: input.timeoutMs,
-          });
-          if (outcome !== "dragged")
-            throw new ServerBrowserPage.ServerBrowserOperationError({
-              tag: UNPRESSED_KEY,
-              message: "A drag target is gone or ambiguous, so it was not dragged.",
-              detail: outcome,
-            });
-          return outcome;
-        }).catch((cause: unknown): "stale" => {
-          if (isOperationError(cause) && cause.tag === UNPRESSED_KEY) return "stale";
-          throw cause;
-        }),
-      false,
-    );
-  const captureTaskScreenshot = (
-    input: TaskLeaseInput & {
-      readonly framing: "viewport" | "full-page" | "target";
-      readonly locator?: string | undefined;
-      readonly maxBytes: number;
-      readonly timeoutMs: number;
-    },
-  ) =>
-    onLeasedPage(
-      input,
-      async (tab) => {
-        const taken = await ServerBrowserPage.captureTaskScreenshot({
-          page: tab.page,
-          cdp: tab.cdp,
-          framing: input.framing,
-          locator: input.locator,
-          maxBytes: input.maxBytes,
-          timeoutMs: input.timeoutMs,
-          secrets: loginValues(tab),
-        });
-        const forms = heldLoginForms();
-        return {
-          ...taken,
-          url: redactText(taken.url, forms),
-          title: redactText(taken.title, forms),
-        };
-      },
-      true,
-    );
-
-  const holdTaskLogin = (
-    input: Omit<TaskLeaseInput, "lease"> & {
-      readonly key: string;
-      readonly value: string;
-      readonly origins: ReadonlyArray<string>;
-    },
-  ) =>
-    Effect.try({
-      try: () => {
-        const tab = tabs.get(tabKey(input.threadId, input.tabId));
-        if (tab?.control.agentId !== input.agentSessionId)
-          throw new Error("This tab is not open under the calling session.");
-        if (runContexts.holds(tab.page.context())) runContexts.useLogin(input.agentSessionId);
-        tab.logins.set(input.key, { value: input.value, origins: input.origins });
-      },
-      catch: taskError,
-    });
-  const heldLogin = (tab: ServerTab, key: string) => {
-    const login = tab.logins.get(key);
-    if (login === undefined) throw new Error(`Login ${key} is not held for this tab.`);
-    return login;
-  };
-  const fillTaskLogin = (
-    input: TaskLeaseInput & {
-      readonly locator: string;
-      readonly key: string;
-      readonly timeoutMs: number;
-    },
-  ) =>
-    onLeasedPage(
-      input,
-      (tab) =>
-        recordAction(tab, "login", () =>
-          ServerBrowserPage.fillLogin({
-            page: tab.page,
-            locator: input.locator,
-            ...heldLogin(tab, input.key),
-            timeoutMs: input.timeoutMs,
-          }),
-        ),
-      false,
-    );
-  const taskLoginApplied = (
-    input: TaskLeaseInput & {
-      readonly locator: string;
-      readonly key: string;
-      readonly timeoutMs: number;
-    },
-  ) =>
-    onLeasedPage(
-      input,
-      (tab) =>
-        ServerBrowserPage.loginApplied({
-          page: tab.page,
-          locator: input.locator,
-          ...heldLogin(tab, input.key),
-          timeoutMs: input.timeoutMs,
-        }),
-      false,
-    );
-  const clearTaskLogins = (input: TaskLeaseInput & { readonly timeoutMs: number }) =>
-    onLeasedPage(
-      input,
-      (tab) => ServerBrowserPage.clearLogins({ page: tab.page, logins: [...tab.logins.values()] }),
-      false,
-    );
-
   const clearProfile = (profileId: string) =>
     Effect.tryPromise({
       try: () => contexts.clearProfile(profileId),
       catch: (cause) => new PreviewClearProfileError({ profileId, cause }),
     });
 
-  const addRunInitScript = (input: { readonly agentSessionId: string; readonly script: string }) =>
-    Effect.tryPromise({
-      try: () => runContexts.addInitScript(input.agentSessionId, input.script),
-      catch: taskError,
-    });
-
-  const endRun = (input: { readonly agentSessionId: string }) =>
-    Effect.sync(() => runContexts.forget(input.agentSessionId));
-
   return ServerBrowser.of({
-    addRunInitScript,
-    endRun,
+    ...makeServerBrowserTaskOperations({
+      findTab: (threadId, tabId) => tabs.get(tabKey(threadId, tabId)),
+      tabKey,
+      taskFences,
+      runContexts,
+      loginValues,
+      heldLoginForms,
+      withScreencastsPaused,
+      recordAction,
+    }),
     attachViewer,
     clearProfile,
-    acquireTaskLease,
-    abandonTaskLease,
-    releaseTaskLease,
-    captureTaskTarget,
-    settleTask,
-    taskTargetCovered,
-    fenceTask,
-    taskFenceBreach,
-    taskPageFacts,
-    pressTaskTarget,
-    dragTaskTarget,
-    captureTaskScreenshot,
-    holdTaskLogin,
-    fillTaskLogin,
-    taskLoginApplied,
-    clearTaskLogins,
     profileReporter,
     openDownload,
     answerFileChooser,

@@ -44,7 +44,7 @@
     },
     {
       "path": "apps/server/src/preview/ServerBrowser.ts",
-      "maxChangedLines": 1223,
+      "maxChangedLines": 784,
       "reason": "Upstream server-side browser host; keep fork browser features in sibling preview modules."
     },
     {
@@ -59,7 +59,7 @@
     },
     {
       "path": "packages/shared/src/themePalettes.ts",
-      "maxChangedLines": 1082,
+      "maxChangedLines": 83,
       "reason": "Upstream theme palette table; add fork palettes in a fork-owned module the table spreads in."
     },
     {
@@ -69,7 +69,7 @@
     },
     {
       "path": "apps/server/src/preview/ServerBrowserPage.ts",
-      "maxChangedLines": 953,
+      "maxChangedLines": 402,
       "reason": "Upstream preview page driver; keep fork browser actions in sibling preview modules."
     },
     {
