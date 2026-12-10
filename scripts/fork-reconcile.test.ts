@@ -15,6 +15,14 @@ import {
 import { globMatcher, removedPathFiles, removedUpstreamPaths } from "./lib/fork-removed-paths.ts";
 
 const REPOSITORY_ROOT = NodePath.resolve(import.meta.dirname, "..");
+const lockfile = (version: string) => `lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      example:
+        specifier: ^1.0.0
+        version: ${version}
+`;
 
 function fixture() {
   const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "fork-reconcile-scratch"));
@@ -142,6 +150,24 @@ it("selects a parent's chosen resolution and later edits, not upstream-only file
     { encoding: "utf8" },
   );
   expect(printed.trim().split("\n")).toEqual(["adapted.ts", "conflict.ts", "working-copy.ts"]);
+  const audit = NodeChildProcess.execFileSync(
+    process.execPath,
+    [
+      NodePath.join(import.meta.dirname, "fork-reconcile.ts"),
+      "audit",
+      workspace,
+      "--json",
+      "--strict",
+    ],
+    { encoding: "utf8" },
+  );
+  expect(JSON.parse(audit)).toMatchObject({
+    merge,
+    rev: expect.not.stringMatching(`^${candidate}$`),
+    conflictedFiles: [{ path: "conflict.ts", droppedUpstreamChange: false }],
+    forkDeltaGrowth: [],
+    lockfileDowngrades: [],
+  });
 });
 
 it("names the exact repository Node version before checks can run on another version", () => {
@@ -177,8 +203,9 @@ it("settles removed, vendored, lockfile and catalog conflicts mid-merge, leaving
   const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
   const read = (file: string) => NodeFS.readFileSync(NodePath.join(f.dir, file), "utf8");
   const side = (name: string, catalogValue: unknown, brokenCatalog: string) => {
-    for (const file of ["conflict.ts", ".repos/lib/a.ts", "pnpm-lock.yaml"])
-      f.write(file, `${name}\n`);
+    for (const file of ["conflict.ts", ".repos/lib/a.ts"]) f.write(file, `${name}\n`);
+    const versions: Record<string, string> = { base: "1.0.0", upstream: "1.2.0", fork: "1.4.0" };
+    f.write("pnpm-lock.yaml", lockfile(versions[name]!));
     f.write("apps/marketing/src/i18n/de.ts", `export default "${name}";\n`);
     f.write(catalog, json(catalogValue));
     f.write("apps/mobile/src/i18n/translations/de.json", brokenCatalog);
@@ -201,17 +228,18 @@ it("settles removed, vendored, lockfile and catalog conflicts mid-merge, leaving
   f.commit();
   expect(() => f.git("merge", "--no-edit", upstream)).toThrow();
 
-  expect(prepareMerge(f.dir)).toEqual({
-    dropped: ["apps/web/test/render.tsx"],
-    upstream,
-    upstreamSide: [".repos/lib/a.ts", ".repos/lib/gone.ts", "pnpm-lock.yaml"],
-    generatedMobile: [],
-    unmergedShims: [],
-    renumberedMigrations: [],
-    migrationWarning: null,
-    mergedCatalogs: [catalog],
-    unmergedCatalogs: ["apps/mobile/src/i18n/translations/de.json"],
-  });
+  const prepared = f.cli("prepare-merge");
+  expect(prepared.status).toBe(0);
+  expect(prepared.stdout.trim().split("\n")).toEqual([
+    "dropped apps/web/test/render.tsx",
+    "upstream .repos/lib/a.ts",
+    "upstream .repos/lib/gone.ts",
+    "upstream pnpm-lock.yaml",
+    `catalog ${catalog}`,
+  ]);
+  expect(prepared.stderr).toContain("Decision #6796");
+  expect(prepared.stderr).toContain("importers/./dependencies: example 1.4.0 → 1.2.0");
+  expect(prepared.stderr).toContain("Catalog left conflicted");
   expect(f.git("diff", "--name-only", "--diff-filter=U").split("\n")).toEqual([
     "apps/marketing/src/i18n/de.ts",
     "apps/mobile/src/i18n/translations/de.json",
@@ -219,7 +247,7 @@ it("settles removed, vendored, lockfile and catalog conflicts mid-merge, leaving
   ]);
   expect([read(".repos/lib/a.ts"), read("pnpm-lock.yaml"), read(".repos/lib/clean.ts")]).toEqual([
     "upstream\n",
-    "upstream\n",
+    lockfile("1.2.0"),
     "fork\n",
   ]);
   expect(read(catalog)).toBe(json({ a: "A-up", b: "B-fork", d: "D-up", e: "E-up", f: "F-fork" }));
@@ -229,6 +257,114 @@ it("settles removed, vendored, lockfile and catalog conflicts mid-merge, leaving
   }
   expect(f.git("diff", "--cached", "--name-status", "--", ".repos", catalog)).toBe(
     ["M\t.repos/lib/a.ts", "D\t.repos/lib/gone.ts", `M\t${catalog}`].join("\n"),
+  );
+  for (const file of f.git("diff", "--name-only", "--diff-filter=U").split("\n"))
+    f.git("checkout", upstream, "--", file);
+  f.commit();
+  const audit = f.cli("audit", "--json");
+  expect(audit.status).toBe(1);
+  expect(JSON.parse(audit.stdout)).toMatchObject({
+    conflictedFiles: [{ path: "apps/marketing/src/i18n/de.ts" }, { path: "conflict.ts" }],
+    lockfileDowngrades: [{ name: "example", base: "1.0.0", theirs: "1.2.0" }],
+  });
+});
+
+it("audits a clean Git merge at an explicit revision, not at the checked-out head", () => {
+  using f = fixture();
+  const base = f.git("rev-parse", `${f.fork}^`);
+  f.git("checkout", "--detach", base);
+  f.write("unrelated.ts", "upstream addition\n");
+  const upstreamTarget = f.commit();
+  f.git("checkout", "--detach", f.fork);
+  f.git("merge", "--no-edit", upstreamTarget);
+  const merge = f.git("rev-parse", "HEAD");
+  f.git("checkout", "--detach", f.upstream);
+
+  const result = f.cli("audit", "--rev", merge, "--json", "--strict");
+  expect(result.status).toBe(0);
+  expect(result.stderr).toBe("");
+  expect(JSON.parse(result.stdout)).toEqual({
+    rev: merge,
+    merge,
+    forkBase: f.fork,
+    upstreamTarget,
+    upstreamBase: base,
+    conflictedFiles: [],
+    forkDeltaGrowth: [],
+    lockfileDowngrades: [],
+  });
+  expect(f.git("rev-parse", "HEAD")).toBe(f.upstream);
+});
+
+it.each(["dropped", "growth", "lockfile"])("audits %s in a reconciliation commit", (scenario) => {
+  using f = fixture();
+  const overThreshold = Array.from({ length: 16 }, (_, index) => `line ${index}\n`).join("");
+  const upstreamBase = f.git("rev-parse", `${f.fork}^`);
+  f.write("pnpm-lock.yaml", lockfile("1.4.0"));
+  f.write("fork/removed-upstream-paths.json", '{"paths":["removed.ts"]}');
+  f.write("existing.ts", "fork-only line\n");
+  const forkBase = f.commit();
+  f.git("merge", "--no-edit", "-X", scenario === "dropped" ? "ours" : "theirs", f.upstream);
+  const merge = f.git("rev-parse", "HEAD");
+  if (scenario === "growth") {
+    f.write("existing.ts", `fork-only line\n${overThreshold}`);
+    f.write("grew.test.ts", overThreshold);
+    f.write("threshold.ts", overThreshold.split("\n").slice(1).join("\n"));
+    f.write("fork/record.ts", overThreshold);
+    f.write(".repos/vendor.ts", overThreshold);
+    f.write("apps/web/src/i18n/translations/generated.ts", overThreshold);
+    f.write("removed.ts", overThreshold);
+  } else if (scenario === "lockfile") {
+    f.write("pnpm-lock.yaml", lockfile("1.2.0"));
+  }
+  const rev = scenario === "dropped" ? merge : f.commit();
+  const regular = f.cli("audit", "--json");
+  expect(regular.status).toBe(scenario === "lockfile" ? 1 : 0);
+  expect(regular.stderr).toBe("");
+  expect(JSON.parse(regular.stdout)).toEqual({
+    rev,
+    merge,
+    forkBase,
+    upstreamTarget: f.upstream,
+    upstreamBase,
+    conflictedFiles: [
+      {
+        path: "conflict.ts",
+        upstreamCommits: [{ commit: f.upstream, subject: "fixture" }],
+        upstreamDelta: 2,
+        candidateDelta: scenario === "dropped" ? 0 : 2,
+        droppedUpstreamChange: scenario === "dropped",
+      },
+    ],
+    forkDeltaGrowth:
+      scenario === "growth"
+        ? [
+            { path: "existing.ts", before: 1, after: 17, growth: 16 },
+            { path: "grew.test.ts", before: 0, after: 16, growth: 16 },
+          ]
+        : [],
+    lockfileDowngrades:
+      scenario === "lockfile"
+        ? [
+            {
+              path: "importers/./dependencies",
+              name: "example",
+              ours: "1.4.0",
+              candidate: "1.2.0",
+              theirs: null,
+              base: null,
+            },
+          ]
+        : [],
+  });
+  const strict = f.cli("audit", "--strict");
+  expect(strict.status).toBe(1);
+  expect(strict.stdout).toContain(
+    scenario === "dropped"
+      ? "potentially dropped upstream change"
+      : scenario === "growth"
+        ? "grew.test.ts: 0 → 16"
+        : "Lockfile downgrades (1)",
   );
 });
 

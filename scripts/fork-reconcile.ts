@@ -3,8 +3,10 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
-import { globMatcher, removedPathFiles } from "./lib/fork-removed-paths.ts";
+import { auditLockfile, type LockfileDowngrade } from "./lib/fork-lockfile-audit.ts";
+import { globMatcher, REMOVED_PATHS_FILE, removedPathFiles } from "./lib/fork-removed-paths.ts";
 import { requireRepositoryNode } from "./fork-upstream-receipt.ts";
 
 export { requireRepositoryNode };
@@ -83,15 +85,15 @@ export function conflictFiles(repo: string, fork: string, upstream: string): rea
       "--write-tree",
       "--name-only",
       "--no-messages",
+      "-z",
       fork,
       upstream,
     ],
     { encoding: "utf8" },
   );
-  if (result.error) throw result.error;
-  if ((result.status !== 0 && result.status !== 1) || !/^[a-f0-9]{40,64}\n?/.test(result.stdout))
-    throw new Error(result.stderr || "merge-tree failed");
-  return result.stdout.trim().split("\n").slice(1).filter(Boolean);
+  if ((result.status !== 0 && result.status !== 1) || !/^[a-f0-9]{40,64}\0/.test(result.stdout))
+    throw result.error ?? new Error(result.stderr || "merge-tree failed");
+  return result.stdout.split("\0").slice(1).filter(Boolean);
 }
 
 // Deletes the files the fork removed from upstream, which an upstream merge restores. In a Git
@@ -174,6 +176,112 @@ function checkedGit(repo: string, args: ReadonlyArray<string>, input?: string): 
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(result.stderr || `git ${args.join(" ")} failed`);
   return result.stdout;
+}
+
+function readTreeFile(repo: string, ref: string, path: string): string | null {
+  const entry = checkedGit(repo, ["--literal-pathspecs", "ls-tree", "-rz", ref, "--", path]);
+  if (!entry) return null;
+  return checkedGit(repo, ["show", `${ref}:${path}`]);
+}
+
+function lineDeltas(repo: string, from: string, to: string) {
+  const rows = checkedGit(repo, ["diff", "--numstat", "-z", "--no-renames", from, to, "--"]);
+  return new Map(
+    rows
+      .split("\0")
+      .filter(Boolean)
+      .map((row) => {
+        const [, added, deleted, path] = /^(\d+|-)\t(\d+|-)\t([\s\S]+)$/.exec(row)!;
+        return [path!, (Number(added) || 0) + (Number(deleted) || 0)] as const;
+      }),
+  );
+}
+
+const TRANSLATIONS = globMatcher("apps/*/src/i18n/translations/**/*");
+const SOURCE_OR_TEST =
+  /\.(?:[cm]?[jt]sx?|css|scss|html|vue|svelte|sh|bash|py|rs|go|swift|kt|kts|[mh]|mm|c|cc|cpp|sql|snap)$/i;
+
+export function auditMerge(repo: string, revision = workspaceRevision(repo)) {
+  const repository = gitRepository(repo);
+  const rev = checkedGit(repository, [
+    "rev-parse",
+    "--verify",
+    "--end-of-options",
+    `${revision}^{commit}`,
+  ]).trim();
+  const merge = repositoryGit(repo, ["rev-list", "--first-parent", "--merges", "-n1", rev]);
+  if (!merge) throw new Error("No upstream merge on the candidate's first-parent history.");
+  const [forkBase, upstreamTarget] = repositoryGit(repo, [
+    "show",
+    "-s",
+    "--format=%P",
+    merge,
+  ]).split(" ");
+  if (!forkBase || !upstreamTarget) throw new Error(`Could not identify both parents of ${merge}.`);
+  const upstreamBase = repositoryGit(repo, ["merge-base", forkBase, upstreamTarget]);
+  const readFile = (ref: string, path: string) => readTreeFile(repository, ref, path);
+  const removed = JSON.parse(readFile(rev, REMOVED_PATHS_FILE) ?? '{"paths":[]}') as {
+    paths: string[];
+  };
+  const removedMatchers = removed.paths.map(globMatcher);
+  const excluded = (path: string) =>
+    TRANSLATIONS(path) ||
+    GENERATED_MOBILE.has(path) ||
+    UPSTREAM_SIDE_PATHS.some((match) => match(path)) ||
+    removedMatchers.some((match) => match(path));
+  const upstreamLines = lineDeltas(repository, upstreamBase, upstreamTarget);
+  const candidateLines = lineDeltas(repository, forkBase, rev);
+  const conflictedFiles = [...new Set(conflictFiles(repo, forkBase, upstreamTarget))]
+    .filter((path) => !excluded(path))
+    .sort()
+    .map((path) => {
+      const upstreamDelta = upstreamLines.get(path) ?? 0;
+      const candidateDelta = candidateLines.get(path) ?? 0;
+      const log = repositoryGit(repo, [
+        "--literal-pathspecs",
+        "log",
+        "--format=%H%x09%s",
+        `${upstreamBase}..${upstreamTarget}`,
+        "--",
+        path,
+      ]);
+      return {
+        path,
+        upstreamCommits: log
+          ? log.split("\n").map((line) => ({
+              commit: line.slice(0, line.indexOf("\t")),
+              subject: line.slice(line.indexOf("\t") + 1),
+            }))
+          : [],
+        upstreamDelta,
+        candidateDelta,
+        droppedUpstreamChange: upstreamDelta > 0 && candidateDelta === 0,
+      };
+    });
+  const priorForkLines = lineDeltas(repository, upstreamBase, forkBase);
+  const forkDeltaGrowth = [...lineDeltas(repository, upstreamTarget, rev)]
+    .flatMap(([path, after]) => {
+      if (excluded(path) || path.startsWith("fork/") || !SOURCE_OR_TEST.test(path)) return [];
+      const before = priorForkLines.get(path) ?? 0;
+      return after - before > 15 ? [{ path, before, after, growth: after - before }] : [];
+    })
+    .sort((a, b) => b.growth - a.growth);
+  const lockfileDowngrades = auditLockfile(readFile, {
+    forkBase,
+    candidate: rev,
+    upstreamTarget,
+    upstreamBase,
+  });
+  return {
+    rev,
+    merge,
+    forkBase,
+    upstreamTarget,
+    upstreamBase,
+    conflictedFiles,
+    forkDeltaGrowth,
+    lockfileDowngrades,
+  };
 }
 
 function readCatalog(repo: string, spec: string): { text: string; catalog: Catalog } | null {
@@ -489,6 +597,7 @@ export interface PreparedMerge {
   readonly mergedCatalogs: ReadonlyArray<string>;
   /** Catalogs left conflicted because a side was missing or unparseable. */
   readonly unmergedCatalogs: ReadonlyArray<string>;
+  readonly lockfileDowngrades: ReadonlyArray<LockfileDowngrade>;
 }
 
 /** Settle mechanical conflicts without resetting paths that Git already merged cleanly. */
@@ -508,6 +617,7 @@ export function prepareMerge(repo: string, upstreamRef?: string): PreparedMerge 
       migrationWarning: null,
       mergedCatalogs: [],
       unmergedCatalogs: [],
+      lockfileDowngrades: [],
     };
   const upstream = checkedGit(repo, [
     "rev-parse",
@@ -577,6 +687,15 @@ export function prepareMerge(repo: string, upstreamRef?: string): PreparedMerge 
     }
   }
 
+  const lockfileDowngrades = takeUpstream.includes("pnpm-lock.yaml")
+    ? auditLockfile((ref, path) => readTreeFile(repo, ref, path), {
+        forkBase: "HEAD",
+        candidate: upstream,
+        upstreamTarget: upstream,
+        upstreamBase: mergeBase(repo, upstream),
+      })
+    : [];
+
   const mergedCatalogs: Array<string> = [];
   const unmergedCatalogs: Array<string> = [];
   for (const file of catalogFiles) {
@@ -619,6 +738,7 @@ export function prepareMerge(repo: string, upstreamRef?: string): PreparedMerge 
     migrationWarning,
     mergedCatalogs,
     unmergedCatalogs,
+    lockfileDowngrades,
   };
 }
 
@@ -637,7 +757,40 @@ function printMigrations(migrations: ReadonlyArray<RenumberedMigration>) {
   }
 }
 
+function formatDowngrade({ path, name, ours, candidate, theirs, base }: LockfileDowngrade) {
+  return `  ${path}: ${name} ${ours} → ${candidate} (upstream ${theirs ?? "absent"}, base ${base ?? "absent"})\n`;
+}
+
+function printAudit(audit: ReturnType<typeof auditMerge>) {
+  process.stdout.write(`Merge ${audit.merge} (candidate ${audit.rev})\n`);
+  process.stdout.write(
+    `\nConflicted files & upstream commit checklist (${audit.conflictedFiles.length})\n`,
+  );
+  for (const file of audit.conflictedFiles) {
+    process.stdout.write(
+      `  ${file.path}: upstream ${file.upstreamDelta}, candidate ${file.candidateDelta} changed lines${file.droppedUpstreamChange ? " — WARNING: potentially dropped upstream change" : ""}\n`,
+    );
+    for (const commit of file.upstreamCommits)
+      process.stdout.write(`    [ ] ${commit.commit.slice(0, 12)} ${commit.subject}\n`);
+  }
+  process.stdout.write(`\nUnexpected fork-delta growth (${audit.forkDeltaGrowth.length})\n`);
+  for (const file of audit.forkDeltaGrowth)
+    process.stdout.write(
+      `  ${file.path}: ${file.before} → ${file.after} changed lines (+${file.growth})\n`,
+    );
+  process.stdout.write(`\nLockfile downgrades (${audit.lockfileDowngrades.length})\n`);
+  for (const downgrade of audit.lockfileDowngrades)
+    process.stdout.write(formatDowngrade(downgrade));
+}
+
 function printPreparedMerge(prepared: PreparedMerge) {
+  if (prepared.lockfileDowngrades.length > 0) {
+    process.stderr.write(
+      "WARNING: Taking upstream's pnpm-lock.yaml downgraded dependencies. Preserve the newer-side versions (Decision #6796) before marking the lockfile resolved.\n",
+    );
+    for (const downgrade of prepared.lockfileDowngrades)
+      process.stderr.write(formatDowngrade(downgrade));
+  }
   const lines = [
     ...prepared.dropped.map((file) => `dropped ${file}`),
     ...prepared.upstreamSide.map((file) => `upstream ${file}`),
@@ -663,7 +816,7 @@ function printPreparedMerge(prepared: PreparedMerge) {
 }
 
 const USAGE =
-  "usage: fork-reconcile.ts <fork commit> <upstream commit> [repository] | drop [repository] | (prepare-merge | renumber-migrations) [repository] [--upstream <ref>]";
+  "usage: fork-reconcile.ts <fork commit> <upstream commit> [repository] | drop [repository] | (prepare-merge | renumber-migrations) [repository] [--upstream <ref>] | audit [repository] [--rev <rev>] [--json] [--strict]";
 
 if (import.meta.main) {
   try {
@@ -672,6 +825,29 @@ if (import.meta.main) {
       const repo = second ?? process.cwd();
       requireRepositoryNode(repo, true);
       for (const file of dropUpstreamRemovals(repo)) process.stdout.write(`${file}\n`);
+    } else if (first === "audit") {
+      const { values, positionals } = NodeUtil.parseArgs({
+        args: process.argv.slice(3),
+        allowPositionals: true,
+        options: {
+          rev: { type: "string" },
+          json: { type: "boolean" },
+          strict: { type: "boolean" },
+        },
+      });
+      if (positionals.length > 1) throw new Error(USAGE);
+      const repo = positionals[0] ?? process.cwd();
+      requireRepositoryNode(repo, true);
+      const audit = auditMerge(repo, values.rev);
+      if (values.json) process.stdout.write(`${JSON.stringify(audit, null, 2)}\n`);
+      else printAudit(audit);
+      if (
+        audit.lockfileDowngrades.length ||
+        (values.strict &&
+          (audit.forkDeltaGrowth.length ||
+            audit.conflictedFiles.some((file) => file.droppedUpstreamChange)))
+      )
+        process.exitCode = 1;
     } else if (first === "prepare-merge" || first === "renumber-migrations") {
       const rest = process.argv.slice(3);
       const flag = rest.indexOf("--upstream");
