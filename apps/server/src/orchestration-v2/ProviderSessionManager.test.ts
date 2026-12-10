@@ -1,4 +1,3 @@
-import * as AgentMcpServers from "@t3tools/provider-core/server/AgentMcpServers";
 import * as NetAddress from "effect/net/NetAddress";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -311,9 +310,7 @@ function makeThreadCreatedEvent(input: {
   readonly threadId: ThreadId;
   readonly now: DateTime.Utc;
   readonly projectId?: ProjectId;
-  readonly managedBrowser?: boolean;
   readonly delegatedBy?: ThreadId;
-  readonly agentTask?: Partial<NonNullable<OrchestrationV2AppThread["agentTask"]>>;
   readonly toolOverrides?: ThreadToolOverrides;
 }) {
   return Effect.gen(function* () {
@@ -355,29 +352,6 @@ function makeThreadCreatedEvent(input: {
       settledAt: null,
       lastVisitedAt: null,
       deletedAt: null,
-      ...(input.managedBrowser || input.agentTask !== undefined
-        ? {
-            agentTask: {
-              role: "browser" as const,
-              taskClass: "ui" as const,
-              browser: { backend: "phi" as const },
-              workId: "browser-work",
-              attemptId: "1",
-              workspacePath: "/fixture/browser",
-              sourceRevision: "revision-one",
-              requestFingerprint: "a".repeat(64),
-              policyHash: "b".repeat(64),
-              policyRevision: "test",
-              briefHash: "c".repeat(64),
-              sourceAccess: "read-only" as const,
-              toolProfile: "phi" as const,
-              requested: modelSelection,
-              assigned: null,
-              effective: modelSelection,
-              ...input.agentTask,
-            },
-          }
-        : {}),
       ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
     };
     return {
@@ -983,20 +957,14 @@ const unreadableSettings = (layer: ReturnType<typeof ServerSettings.layerTest>) 
 
 function runBrowserAccessScenario(input: {
   readonly enableAgentBrowserAccess: boolean;
-  readonly projectOverride?: boolean;
-  readonly otherProjectOverride?: boolean;
-  readonly projectServicePresent?: boolean;
-  readonly agentBrowserBackends?: import("@t3tools/contracts").AgentBrowserBackends;
+  readonly projectOverride: boolean;
   readonly deviceOverride?: boolean;
   readonly deviceConfigured?: boolean;
-  readonly managedBrowser?: boolean;
   readonly enableAgentDeviceAccess?: boolean;
   readonly enableDeviceSupport?: boolean;
   readonly createThread?: boolean;
   readonly projectExists?: boolean;
-  readonly projectReadFails?: boolean;
   readonly delegatedBy?: ThreadId;
-  readonly agentTask?: Partial<NonNullable<OrchestrationV2AppThread["agentTask"]>>;
   readonly toolOverrides?: ThreadToolOverrides;
   readonly settingsUnreadable?: boolean;
   readonly mcpServers?: ServerSettingsType["mcpServers"];
@@ -1011,22 +979,14 @@ function runBrowserAccessScenario(input: {
     const threadId = ThreadId.make("thread-provider-session-manager-browser-access");
     const layerProjectService = Layer.mock(ProjectService.ProjectService)({
       getById: (requestedProjectId) =>
-        input.projectReadFails === true
-          ? Effect.fail(
-              new ProjectService.ProjectOperationError({
-                operation: "read-project",
-                projectId: requestedProjectId,
-                cause: "project store unavailable",
-              }),
-            )
-          : Effect.succeed(
-              input.projectExists === false
-                ? Option.none()
-                : Option.some(makeBrowserAccessProject(requestedProjectId)),
-            ),
+        Effect.succeed(
+          input.projectExists === false
+            ? Option.none()
+            : Option.some(makeBrowserAccessProject(requestedProjectId)),
+        ),
     });
 
-    const resolved = yield* Effect.gen(function* () {
+    yield* Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
       const idAllocator = yield* IdAllocator.IdAllocatorV2;
       const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -1043,9 +1003,7 @@ function runBrowserAccessScenario(input: {
               threadId,
               now,
               projectId,
-              ...(input.managedBrowser ? { managedBrowser: true } : {}),
               ...(input.delegatedBy === undefined ? {} : { delegatedBy: input.delegatedBy }),
-              ...(input.agentTask === undefined ? {} : { agentTask: input.agentTask }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
             }),
           ],
@@ -1054,11 +1012,6 @@ function runBrowserAccessScenario(input: {
       yield* manager
         .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
         .pipe(Effect.ignore);
-      const captured = (yield* Ref.get(mcpConfigs))[0];
-      if (captured !== undefined) {
-        const registry = yield* McpSessionRegistry.McpSessionRegistry;
-        return yield* registry.resolve(captured.authorizationHeader.replace(/^Bearer\s+/, ""));
-      }
     }).pipe(
       Effect.provide(
         layerTest({
@@ -1090,18 +1043,13 @@ function runBrowserAccessScenario(input: {
               revision: 1,
             }),
           }),
-          ...(input.projectServicePresent === false
-            ? {}
-            : { projectServiceLayer: layerProjectService }),
+          projectServiceLayer: layerProjectService,
           serverSettingsLayer: (input.settingsUnreadable === true
             ? unreadableSettings
             : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer)(
             ServerSettings.layerTest({
               enableAgentBrowserAccess: input.enableAgentBrowserAccess,
               ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
-              ...(input.agentBrowserBackends === undefined
-                ? {}
-                : { agentBrowserBackends: input.agentBrowserBackends }),
               ...(input.enableAgentDeviceAccess === undefined
                 ? {}
                 : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
@@ -1109,15 +1057,8 @@ function runBrowserAccessScenario(input: {
                 ? {}
                 : { enableDeviceSupport: input.enableDeviceSupport }),
               projectSettingsOverrides: {
-                ...(input.otherProjectOverride === undefined
-                  ? {}
-                  : {
-                      "other-project": { enableAgentBrowserAccess: input.otherProjectOverride },
-                    }),
                 [projectId]: {
-                  ...(input.projectOverride === undefined
-                    ? {}
-                    : { enableAgentBrowserAccess: input.projectOverride }),
+                  enableAgentBrowserAccess: input.projectOverride,
                   ...(input.deviceOverride === undefined
                     ? {}
                     : { enableAgentDeviceAccess: input.deviceOverride }),
@@ -1132,16 +1073,7 @@ function runBrowserAccessScenario(input: {
       ),
     );
 
-    const captured = (yield* Ref.get(mcpConfigs))[0];
-    return captured === undefined
-      ? undefined
-      : {
-          ...captured,
-          browserBackends: resolved?.browserBackends,
-          resolvedManagedBrowser: resolved?.managedBrowser,
-          resolvedBoundedBrowser: resolved?.boundedBrowser,
-          resolvedEndpointKey: resolved?.endpointKey,
-        };
+    return (yield* Ref.get(mcpConfigs))[0];
   });
 }
 
@@ -2240,56 +2172,6 @@ it.effect("ProviderSessionManagerV2 interrupts event subscriptions on server shu
   }),
 );
 
-it.effect(
-  "ProviderSessionManagerV2 fails a live subscriber with a detach error when a thread detaches",
-  () =>
-    Effect.gen(function* () {
-      const state = yield* Ref.make(emptyState);
-      const effect = Effect.gen(function* () {
-        const eventSink = yield* EventSink.EventSinkV2;
-        const idAllocator = yield* IdAllocator.IdAllocatorV2;
-        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-        const now = yield* DateTime.now;
-        const threadId = ThreadId.make("thread-provider-session-manager-detach-subscriber");
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
-        });
-        yield* eventSink.write({
-          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-        });
-        const runtime = yield* manager.open({
-          threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy,
-        });
-        const subscription = yield* runtime.subscribeEvents!;
-        const collected = yield* subscription.events.pipe(
-          Stream.runCollect,
-          Effect.exit,
-          Effect.forkScoped,
-        );
-        yield* manager.detach({ providerSessionId, threadId, detail: "Workspace changed." });
-
-        const exit = yield* Fiber.join(collected);
-        assert.isTrue(Exit.isFailure(exit));
-        const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
-        assert.instanceOf(failure, ProviderAdapter.ProviderAdapterEventStreamError);
-        assert.equal(
-          (failure as ProviderAdapter.ProviderAdapterEventStreamError).detachedThreadId,
-          threadId,
-        );
-      });
-
-      yield* effect.pipe(
-        Effect.provide(
-          layerTest({ state, idleTimeoutMs: 60_000, capabilities: ExclusiveCapabilities }),
-        ),
-      );
-    }),
-);
-
 it.effect("ProviderSessionManagerV2 drains subscribers when the provider stops", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -2729,173 +2611,6 @@ it.effect(
     }),
 );
 
-it.effect("keeps a read-only task on the reader endpoint when its project can't be read", () =>
-  Effect.gen(function* () {
-    const captured = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: true,
-      projectOverride: true,
-      projectReadFails: true,
-      agentTask: { role: "reviewer", sourceAccess: "read-only", toolProfile: "source-reader" },
-    });
-    assert.equal(captured?.browserToolsAvailable, false);
-    assert.equal(captured?.resolvedEndpointKey, "reader");
-  }),
-);
-
-it.effect(
-  "keeps Phi-only browser settings when only a device override has an unresolved project",
-  () =>
-    Effect.gen(function* () {
-      const captured = yield* runBrowserAccessScenario({
-        enableAgentBrowserAccess: true,
-        agentBrowserBackends: { enabled: ["phi"], default: "phi" },
-        deviceOverride: true,
-        projectExists: false,
-      });
-      assert.isTrue(captured?.browserToolsAvailable);
-      assert.deepEqual(captured?.browserBackends, { enabled: ["phi"], default: "phi" });
-      assert.isFalse(captured?.capabilities?.has("device"));
-    }),
-);
-
-it.effect.each(
-  [true, false].flatMap((projectServicePresent) =>
-    [true, false].flatMap((backendEnabled) =>
-      (["none", "other-project", "current-allow", "current-deny"] as const).map((override) => ({
-        projectServicePresent,
-        backendEnabled,
-        override,
-      })),
-    ),
-  ),
-)(
-  "resolves integrated browser credentials with ProjectService=$projectServicePresent backend=$backendEnabled override=$override",
-  ({ projectServicePresent, backendEnabled, override }) =>
-    Effect.gen(function* () {
-      const captured = yield* runBrowserAccessScenario({
-        enableAgentBrowserAccess: true,
-        projectServicePresent,
-        agentBrowserBackends: backendEnabled
-          ? { enabled: ["integrated", "phi"], default: "phi" }
-          : { enabled: ["phi"], default: "phi" },
-        managedBrowser: true,
-        agentTask: { browser: { backend: "integrated" } },
-        ...(override === "other-project" ? { otherProjectOverride: false } : {}),
-        ...(override === "current-allow" ? { projectOverride: true } : {}),
-        ...(override === "current-deny" ? { projectOverride: false } : {}),
-      });
-      const granted =
-        backendEnabled &&
-        override !== "current-deny" &&
-        (projectServicePresent || override === "none");
-      if (granted) {
-        assert.isTrue(captured?.resolvedManagedBrowser);
-        assert.match(captured?.endpoint ?? "", /\/mcp\/browser$/);
-        assert.deepEqual(captured?.browserBackends, {
-          enabled: ["integrated"],
-          default: "integrated",
-        });
-      } else {
-        assert.isUndefined(captured);
-      }
-    }),
-);
-
-it.effect("mints a Phi-only managed browser credential for a Phi-pinned task", () =>
-  Effect.gen(function* () {
-    const captured = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: true,
-      agentBrowserBackends: { enabled: ["phi", "integrated"], default: "integrated" },
-      managedBrowser: true,
-    });
-    assert.isTrue(captured?.resolvedManagedBrowser);
-    assert.deepEqual(captured?.browserBackends, { enabled: ["phi"], default: "phi" });
-    assert.isFalse(captured?.capabilities?.has("orchestration"));
-  }),
-);
-
-it.effect("mints no credential for a managed browser task when access or Phi is off", () =>
-  Effect.gen(function* () {
-    const accessOff = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: false,
-      agentBrowserBackends: { enabled: ["phi"], default: "phi" },
-      managedBrowser: true,
-    });
-    assert.isUndefined(accessOff);
-    const phiOff = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: true,
-      agentBrowserBackends: { enabled: ["integrated"], default: "integrated" },
-      managedBrowser: true,
-    });
-    assert.isUndefined(phiOff);
-  }),
-);
-
-it.effect("grants bounded browsing to editors and to readers with a recorded grant", () =>
-  Effect.gen(function* () {
-    const integrated = { enabled: ["integrated"], default: "integrated" } as const;
-    const ordinary = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: true,
-      agentBrowserBackends: integrated,
-    });
-    assert.isTrue(ordinary?.boundedBrowser);
-    assert.isTrue(ordinary?.resolvedBoundedBrowser);
-    assert.match(ordinary?.endpoint ?? "", /\/mcp\/editor$/);
-
-    const parent = ThreadId.make("thread-bounded-parent");
-    const reviewer = {
-      role: "reviewer" as const,
-      taskClass: "non-ui" as const,
-      sourceAccess: "read-only" as const,
-      toolProfile: "source-reader" as const,
-    };
-    const granted = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: true,
-      agentBrowserBackends: integrated,
-      delegatedBy: parent,
-      agentTask: { ...reviewer, browserTasks: true },
-    });
-    assert.isTrue(granted?.boundedBrowser);
-    assert.match(granted?.endpoint ?? "", /\/mcp\/reader$/);
-
-    // Old behaviour without the recorded grant, with browsing off, or with integrated off.
-    const ungranted = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: true,
-      agentBrowserBackends: integrated,
-      delegatedBy: parent,
-      agentTask: reviewer,
-    });
-    assert.isUndefined(ungranted?.boundedBrowser);
-    assert.match(ungranted?.endpoint ?? "", /\/mcp\/reader$/);
-    for (const settings of [
-      { enableAgentBrowserAccess: false, agentBrowserBackends: integrated },
-      {
-        enableAgentBrowserAccess: true,
-        agentBrowserBackends: { enabled: ["phi"], default: "phi" } as const,
-      },
-      { enableAgentBrowserAccess: true, agentBrowserBackends: integrated, projectOverride: false },
-    ]) {
-      const withheld = yield* runBrowserAccessScenario({
-        ...settings,
-        delegatedBy: parent,
-        agentTask: { ...reviewer, browserTasks: true },
-      });
-      // Source work keeps its credential; only the bounded endpoint is withheld.
-      assert.isDefined(withheld);
-      assert.isUndefined(withheld?.boundedBrowser);
-      assert.match(withheld?.endpoint ?? "", /\/mcp\/reader$/);
-    }
-
-    // A subagent without a task record is not an ordinary thread.
-    const unrecorded = yield* runBrowserAccessScenario({
-      enableAgentBrowserAccess: true,
-      agentBrowserBackends: integrated,
-      delegatedBy: parent,
-    });
-    assert.isUndefined(unrecorded?.boundedBrowser);
-  }),
-);
-
 it.effect("ProviderSessionManagerV2 revokes MCP credentials when release persistence fails", () =>
   Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -3029,76 +2744,6 @@ it.effect("ProviderSessionManagerV2 duplicate detach preserves replacement MCP c
                 Effect.sync(() => void revokedRoutes.push(credentialId)),
             }),
           ),
-        ),
-      ),
-    );
-  }),
-);
-
-it.effect("keeps a granted leaf's bounded credential across re-attach with device access on", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    const settingsLayer = ServerSettings.layerTest({
-      enableAgentDeviceAccess: true,
-      agentBrowserBackends: { enabled: ["integrated"], default: "integrated" },
-    });
-    const mcpConfigs = yield* Ref.make<
-      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
-    >([]);
-    const effect = Effect.gen(function* () {
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const registry = yield* McpSessionRegistry.McpSessionRegistry;
-      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
-      const now = yield* DateTime.now;
-      const threadId = ThreadId.make("thread-provider-session-manager-bounded-reuse");
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId,
-      });
-      yield* eventSink.write({
-        events: [
-          yield* makeThreadCreatedEvent({
-            idAllocator,
-            threadId,
-            now,
-            delegatedBy: ThreadId.make("thread-bounded-reuse-parent"),
-            agentTask: {
-              role: "reviewer",
-              taskClass: "non-ui",
-              sourceAccess: "read-only",
-              toolProfile: "source-reader",
-              browserTasks: true,
-            },
-          }),
-        ],
-      });
-      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-      const original = (yield* Ref.get(mcpConfigs)).at(-1);
-      assert.isTrue(original?.boundedBrowser);
-      const token = original!.authorizationHeader.replace(/^Bearer\s+/, "");
-
-      yield* manager.detach({ providerSessionId, threadId, detail: "Workspace changed." });
-      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-      assert.equal(
-        (yield* mcpSessions.read(threadId))?.providerSessionId,
-        original?.providerSessionId,
-        "re-attach must reuse the bounded credential, not rotate it and close its tabs",
-      );
-      assert.isTrue((yield* registry.resolve(token))?.boundedBrowser);
-      yield* manager.close(providerSessionId);
-    });
-    yield* effect.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layerTest({
-            state,
-            idleTimeoutMs: 1_000,
-            mcpConfigs,
-            serverSettingsLayer: settingsLayer,
-          }),
-          settingsLayer,
         ),
       ),
     );
@@ -5558,122 +5203,6 @@ it.effect(
       });
       assert.isFalse(denied?.capabilities?.has("device"));
     }),
-);
-
-it("T3's web family goes to editors, and to a web-reading scout whose provider has no native search", () => {
-  const pi = { nativeWebResearch: false };
-  const claude = { nativeWebResearch: true };
-  const codex = { nativeWebResearch: true };
-  assert.isTrue(ProviderSessionManager.usesT3WebTools("web-research", true, pi));
-  assert.isFalse(ProviderSessionManager.usesT3WebTools("web-research", true, claude));
-  assert.isFalse(ProviderSessionManager.usesT3WebTools("web-research", true, codex));
-  // A provider the registry cannot name declares no native tools, so the role still researches.
-  assert.isTrue(ProviderSessionManager.usesT3WebTools("web-research", true, undefined));
-  assert.isTrue(ProviderSessionManager.usesT3WebTools("web-research", true, {}));
-  // Editors always use T3's tools, because their native ones are off; other readers get neither.
-  assert.isTrue(ProviderSessionManager.usesT3WebTools("implementation", false, claude));
-  assert.isTrue(ProviderSessionManager.usesT3WebTools(undefined, false, codex));
-  assert.isFalse(ProviderSessionManager.usesT3WebTools("source-reader", true, pi));
-});
-
-it.effect("exclusive runtimes reopen only when managed registration changes", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    const choices: AgentMcpServers.Registration[] = [];
-    yield* Effect.gen(function* () {
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const now = yield* DateTime.now;
-      const threadId = ThreadId.make("registration-transition");
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId,
-      });
-      yield* eventSink.write({
-        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-      });
-      const open = (agentMcpRegistration: AgentMcpServers.Registration) =>
-        manager.open({
-          threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy,
-          agentMcpRegistration,
-        });
-      const legacy = yield* open("legacy");
-      assert.strictEqual(yield* open("legacy"), legacy);
-      assert.deepStrictEqual(choices, ["legacy"]);
-      const canonical = yield* open("canonical");
-      assert.notStrictEqual(canonical, legacy);
-      assert.strictEqual(yield* open("canonical"), canonical);
-      assert.deepStrictEqual(choices, ["legacy", "canonical"]);
-      assert.equal((yield* Ref.get(state)).closeCount, 1);
-      assert.equal((yield* Ref.get(state)).openCount, 2);
-    }).pipe(
-      Effect.provide(
-        layerTest({
-          state,
-          idleTimeoutMs: 60000,
-          capabilities: ExclusiveCapabilities,
-          beforeOpen: () =>
-            Effect.flatMap(AgentMcpServers.CurrentRegistration, (registration) =>
-              Effect.sync(() => {
-                choices.push(registration);
-              }),
-            ),
-        }),
-      ),
-    );
-  }),
-);
-
-it.effect("registration transitions preserve pending native work", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    yield* Effect.gen(function* () {
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const now = yield* DateTime.now;
-      const threadId = ThreadId.make("registration-pending-work");
-      const providerSessionId = yield* idAllocator.allocate.providerSession({
-        providerInstanceId: modelSelection.instanceId,
-        threadId,
-      });
-      yield* eventSink.write({
-        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
-      });
-      const legacy = yield* manager.open({
-        threadId,
-        providerSessionId,
-        modelSelection,
-        runtimePolicy,
-        agentMcpRegistration: "legacy",
-      });
-      const error = yield* manager
-        .open({
-          threadId,
-          providerSessionId,
-          modelSelection,
-          runtimePolicy,
-          agentMcpRegistration: "canonical",
-        })
-        .pipe(Effect.flip);
-      assert.equal(error._tag, "ProviderSessionOpenError");
-      assert.equal((yield* Ref.get(state)).closeCount, 0);
-      assert.strictEqual(Option.getOrUndefined(yield* manager.get(providerSessionId)), legacy);
-    }).pipe(
-      Effect.provide(
-        layerTest({
-          state,
-          idleTimeoutMs: 60000,
-          capabilities: ExclusiveCapabilities,
-          hasPendingBackgroundWork: Effect.succeed(true),
-        }),
-      ),
-    );
-  }),
 );
 
 it.effect("ProviderSessionManagerV2 withholds device tools while device support is off", () =>

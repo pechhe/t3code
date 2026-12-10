@@ -1109,6 +1109,8 @@ const make = Effect.gen(function* () {
     readonly indexPath: string;
     readonly message: string;
     readonly extra?: boolean;
+    /** The user's index stages against another commit than `tip`, so it says nothing here. */
+    readonly ignoreStaged?: boolean;
     readonly env: NodeJS.ProcessEnv;
   }) {
     const { topLevel, tip, indexPath } = input;
@@ -1123,13 +1125,15 @@ const make = Effect.gen(function* () {
         "index",
       ]);
       let indexTree = tipTree;
-      const stat = yield* fileSystem.stat(userIndex).pipe(
-        Effect.catchIf(
-          (error) => error.reason._tag === "NotFound",
-          () => Effect.undefined,
-        ),
-        Effect.mapError((cause) => new HandoffGitStepError({ step: "index", cause })),
-      );
+      const stat = input.ignoreStaged
+        ? undefined
+        : yield* fileSystem.stat(userIndex).pipe(
+            Effect.catchIf(
+              (error) => error.reason._tag === "NotFound",
+              () => Effect.undefined,
+            ),
+            Effect.mapError((cause) => new HandoffGitStepError({ step: "index", cause })),
+          );
       yield* (
         stat
           ? fileSystem.copyFile(userIndex, indexPath)
@@ -1385,24 +1389,55 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  // Older jj leaves git HEAD behind when another workspace rewrote @-, so jj names the tip.
+  const jjTip = Effect.fn("HandoffGit.jjTip")(function* (topLevel: string) {
+    if (
+      !(yield* fileSystem
+        .exists(path.join(topLevel, ".jj"))
+        .pipe(Effect.orElseSucceed(() => false)))
+    )
+      return undefined;
+    const logged = yield* processes
+      .run({
+        operation: "HandoffGit.jjTip",
+        command: "jj",
+        cwd: topLevel,
+        args: ["log", "--no-graph", "-r", "@-", "-T", 'commit_id ++ "\\n"'],
+        timeoutMs: 60_000,
+        allowNonZeroExit: true,
+      })
+      .pipe(Effect.orElseSucceed(() => undefined));
+    if (logged?.exitCode !== 0) return undefined;
+    const ids = logged.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    const id = ids.length === 1 ? ids[0]! : "";
+    // jj's root commit is all zeros and is not a git commit.
+    if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(id) || /^0+$/.test(id)) return undefined;
+    return (yield* ok(topLevel, ["cat-file", "-e", `${id}^{commit}`])) ? id : undefined;
+  });
+
   const canPack: HandoffGit["Service"]["canPack"] = (cwd) =>
     ok(cwd, ["rev-parse", "--verify", "HEAD"]).pipe(Effect.orElseSucceed(() => false));
 
   const pack: HandoffGit["Service"]["pack"] = Effect.fn("HandoffGit.pack")(function* (input) {
-    yield* refreshJj(input.cwd);
     if (!(yield* canPack(input.cwd))) {
       return yield* new HandoffNotARepositoryError({ cwd: input.cwd });
     }
     // Resolve the repository root first so every whole-tree check covers sibling directories too.
     const topLevel = yield* outPath(input.cwd, ["rev-parse", "--show-toplevel"]);
-    const tip = yield* out(topLevel, ["rev-parse", "HEAD"]);
+    yield* refreshJj(topLevel);
+    const gitTip = yield* out(topLevel, ["rev-parse", "HEAD"]);
+    const tip = (yield* jjTip(topLevel)) ?? gitTip;
     for (const folder of input.trackedFolders ?? []) {
       yield* requireCleanTrackedRepository(folder, topLevel);
     }
     const branchName = yield* git(topLevel, ["symbolic-ref", "--quiet", "HEAD"], {
       allowNonZeroExit: true,
     });
-    const branch = branchName.exitCode === 0 ? branchNameFromHeadRef(branchName.stdout) : null;
+    const branch =
+      tip === gitTip && branchName.exitCode === 0 ? branchNameFromHeadRef(branchName.stdout) : null;
     const gitDir = yield* outPath(topLevel, ["rev-parse", "--path-format=absolute", "--git-dir"]);
     const packNoHooksEnv = yield* noHooksEnvFor(topLevel);
     const indexPath = path.join(gitDir, `t3-handoff-index-${input.handoffId}`);
@@ -1411,6 +1446,7 @@ const make = Effect.gen(function* () {
       tip,
       indexPath,
       message: `T3 Code handoff ${input.handoffId}`,
+      ignoreStaged: tip !== gitTip,
       env: packNoHooksEnv,
     });
     // `origin` first: the peer most likely has it. The branch's own remote covers a clone without one.

@@ -2,6 +2,7 @@ import {
   CommandId,
   type EnvironmentId,
   isDelegatedTaskThread,
+  isOrchestrationV2WorkActive,
   isMovedThreadId,
   linkOriginIsFenced,
   MessageId,
@@ -1057,14 +1058,29 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** Background subagents outlive their turn and still change the checkout a move would pack. */
-  const subagentsStillWork = (threadId: ThreadId) =>
-    threads.getThreadShell(threadId).pipe(
+  /**
+   * Background subagents outlive their turn and still change the checkout a move would pack. A
+   * finished delegated task stays pending until its result is delivered, which a move holds back.
+   */
+  const subagentsStillWork = (
+    threadId: ThreadId,
+    subagents: ReadonlyArray<OrchestrationV2Subagent>,
+  ) => {
+    const finished = new Set<string>(
+      subagents
+        .filter((task) => task.origin === "app_owned" && !isOrchestrationV2WorkActive(task.status))
+        .map((task) => task.id),
+    );
+    return threads.getThreadShell(threadId).pipe(
       Effect.map(
-        (shell) => shell?.pendingBackgroundTasks?.some((task) => task.kind === "subagent") ?? false,
+        (shell) =>
+          shell?.pendingBackgroundTasks?.some(
+            (task) => task.kind === "subagent" && !finished.has(task.taskId),
+          ) ?? false,
       ),
       Effect.orElseSucceed(() => false),
     );
+  };
 
   const blockerOf = (thread: OrchestrationV2AppThread) =>
     threads.getThreadShell(thread.id).pipe(
@@ -1443,7 +1459,7 @@ const make = Effect.gen(function* () {
           }
           return settled.thread.handoff;
         }
-        if (yield* subagentsStillWork(input.threadId)) {
+        if (yield* subagentsStillWork(input.threadId, records.subagents)) {
           return yield* new ThreadHandoffError({
             reason: "refused",
             message: SUBAGENTS_STILL_WORK,
@@ -1637,7 +1653,7 @@ const make = Effect.gen(function* () {
           );
           return;
         }
-        if (!stopped && (yield* subagentsStillWork(threadId))) {
+        if (!stopped && (yield* subagentsStillWork(threadId, records.subagents))) {
           const { acceptedAt: _a, projectId: _p, continuationPrompt: _c, ...failed } = handoff;
           yield* setHandoff(
             threadId,

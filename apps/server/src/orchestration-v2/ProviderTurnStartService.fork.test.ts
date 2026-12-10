@@ -67,6 +67,58 @@ import * as RunExecutionService from "./RunExecutionService.ts";
 import * as ProviderUsageAnalytics from "../telemetry/ProviderUsageAnalytics.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
 import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
+import { describe } from "vite-plus/test";
+import { ClaudeSettings, type AgentRole } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Fiber from "effect/Fiber";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as PlatformError from "effect/PlatformError";
+import type * as ClaudeAgentSdk from "@anthropic-ai/claude-agent-sdk";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as ClaudeAdapterV2 from "./Adapters/ClaudeAdapterV2.ts";
+import * as Cause from "effect/Cause";
+import * as Exit from "effect/Exit";
+import { withInlineContext } from "./ContextHandoffDelivery.ts";
+
+const CLAUDE_INSTANCE = "claudeAgent";
+
+const claudeCompactSettings = (
+  config: {
+    compactModel?: string;
+    compactModelInstanceId?: string;
+    compactOnlyWhenCold?: boolean;
+  },
+  expiresAtIso?: string,
+) => ({
+  settings: {
+    providerInstances: {
+      [CLAUDE_INSTANCE]: { driver: "claudeAgent", config },
+    },
+  } as never,
+  usages: [
+    {
+      usedTokens: 150_000,
+      updatedAt: "2026-09-04T10:00:00.000Z",
+      ...(expiresAtIso === undefined ? {} : { promptCacheExpiresAt: expiresAtIso }),
+    },
+  ],
+});
+
+// The cache either expired an hour before the test clock's 2026-09-04T12:00Z or has an hour left.
+const setClaudeClock = TestClock.setTime(Date.parse("2026-09-04T12:00:00Z"));
+
+const CACHE_EXPIRED = "2026-09-04T11:00:00.000Z";
+
+const CACHE_WARM = "2026-09-04T13:00:00.000Z";
+
+const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
+
+const claudeResumeLayer = Layer.mergeAll(
+  IdAllocator.layer,
+  McpProviderSessions.layer,
+  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+);
 
 const isDomainEvent = Schema.is(OrchestrationV2DomainEvent);
 
@@ -78,9 +130,11 @@ const layerWorktreeLocation = (
 ) =>
   Layer.mergeAll(
     Path.layer,
+    NodeCrypto.layer,
     Layer.mock(ServerConfig.ServerConfig)({
       worktreesDir,
       baseDir: "/tmp/provider-turn-start-data",
+      stateDir: "/tmp/provider-turn-start-state",
       ...config,
     } as ServerConfig.ServerConfig["Service"]),
     ServerSettings.layerTest(settings),
@@ -110,6 +164,8 @@ function makeLocalCommandHarness(input: {
   readonly workspaceRoot?: string;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
   readonly fileSystem?: FileSystem.FileSystem;
+  readonly runSetup?: ProjectSetupScriptRunner.ProjectSetupScriptRunner["Service"]["runForThread"];
+  readonly recreatedBeforeDispatch?: boolean;
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
   /** Runs the turn on a Claude conversation with these server settings and prior token usage. */
@@ -147,6 +203,8 @@ function makeLocalCommandHarness(input: {
   readonly backgroundTasks?: number;
   /** What the Forge cache holds for the thread's linked item; absent runs without Forge links. */
   readonly forgeSummary?: ForgeWorkItemSummary | null;
+  /** Delegated roles the thread saw unavailable that can start again. */
+  readonly recoveredRoles?: ReadonlyArray<AgentRole>;
   /** The Champion brief the store holds for this thread, when it is an escalation thread. */
   readonly escalationBrief?: string;
   /** Another account that can summarise this thread's compaction. */
@@ -197,6 +255,7 @@ function makeLocalCommandHarness(input: {
 }) {
   const settledRuns: Array<string> = [];
   const warmedForgeItems: Array<number> = [];
+  const pendingRecovery = new Set(input.recoveredRoles);
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
   const runId = RunId.make("run-native-account-command");
@@ -1076,6 +1135,9 @@ function makeLocalCommandHarness(input: {
         managedAgent: input.delegated === true,
       } as never),
   );
+  const updateWorktreeSubmodules = vi.fn<
+    GitWorkflow.GitWorkflowService["Service"]["updateWorktreeSubmodules"]
+  >(() => Effect.void);
   const createWorktree = vi.fn<GitWorkflow.GitWorkflowService["Service"]["createWorktree"]>(() =>
     Effect.succeed({} as never),
   );
@@ -1196,12 +1258,18 @@ function makeLocalCommandHarness(input: {
           }),
         ),
   );
+  const getThread = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getThread"]>(() =>
+    Effect.as(failReadIfRunning, projection.thread),
+  );
   const getRun = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getRun"]>((_threadId, id) =>
     Effect.as(
       failReadIfRunning,
       projection.runs.find((candidate) => candidate.id === id),
     ),
   );
+  const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
+  const markSetupPending = vi.fn(() => Effect.void);
+  const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
   let sawRegistryWithoutScan = false;
   const rankedTextModelProviders: Array<ReadonlyArray<ServerProvider>> = [];
   const layer = ProviderTurnStart.layer.pipe(
@@ -1245,15 +1313,24 @@ function makeLocalCommandHarness(input: {
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
         Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({
-          runForThread: () => Effect.succeed({ status: "no-script" }),
+          runForThread: input.runSetup ?? (() => Effect.succeed({ status: "no-script" })),
         }),
         Layer.mock(ThreadWorktreeRestore)({
-          markSetupPending: () => Effect.void,
-          pendingSetup: () => Effect.undefined,
-          setupDone: () => Effect.void,
+          markSetupPending,
+          setupDone,
           runSetupOnce: (_worktreePath, setup) => setup,
+          pendingSetup: () =>
+            Effect.sync(() => {
+              if (!recreatedBeforeDispatch.pending || input.worktreePath === undefined) return;
+              recreatedBeforeDispatch.pending = false;
+              return {
+                project: {
+                  workspaceRoot: input.workspaceRoot ?? "/tmp/native-account-project",
+                } as never,
+                worktreePath: input.worktreePath,
+              };
+            }),
         }),
-        layerNoTaskFolders,
         layerWorktreeLocation(
           input.worktreesDir,
           {
@@ -1262,6 +1339,7 @@ function makeLocalCommandHarness(input: {
           },
           input.serverSettings ?? input.claude?.settings,
         ),
+        layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
           : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
@@ -1270,6 +1348,7 @@ function makeLocalCommandHarness(input: {
               pruneWorktrees: () => Effect.void,
               listLocalBranchNames: () => Effect.succeed(["feature/restore"]),
               createWorktree,
+              updateWorktreeSubmodules,
             })
           : Layer.succeed(GitWorkflow.GitWorkflowService, input.gitWorkflow),
         Layer.mock(ProjectService.ProjectService)({
@@ -1280,13 +1359,16 @@ function makeLocalCommandHarness(input: {
             } as never),
         }),
         Layer.mock(ProjectionStore.ProjectionStoreV2)({
+          getForkSourceRunIds: () => Effect.succeed(parentRecords.runs.map((run) => run.id)),
           getThreadRecords,
           getTurnStartContext,
+          getTurnItem: () => Effect.succeed(null),
           getInheritedBackgroundTurnItems,
+          getThread,
           getRun,
           getChampionEscalationBrief: () => Effect.succeed(input.escalationBrief ?? ""),
           getTurnStartHistory: () =>
-            input.sideChat !== undefined
+            input.sideChat !== undefined || input.previousTurn !== undefined
               ? Effect.succeed([])
               : input.history !== undefined
                 ? Effect.succeed(input.history)
@@ -1348,7 +1430,11 @@ function makeLocalCommandHarness(input: {
                 ),
             }),
         Layer.mock(ManagedAgent.ManagedAgentService)({
-          recoveredRoles: () => Effect.succeed([]),
+          recoveredRoles: () => Effect.sync(() => [...pendingRecovery].toSorted()),
+          acknowledgeRecoveredRoles: (_threadId, roles) =>
+            Effect.sync(() => {
+              for (const role of roles) pendingRecovery.delete(role);
+            }),
           resolveStance: ({ thread }) =>
             Effect.succeed({
               stance: thread?.stanceChoice?.stance ?? "auto",
@@ -1375,18 +1461,23 @@ function makeLocalCommandHarness(input: {
     interruptRun,
     settledRuns,
     warmedForgeItems,
+    pendingRecovery,
     getThreadRecords,
     getTurnStartContext,
     generateCompactionSummary,
     rankedTextModelProviders,
     sawRegistryWithoutScan: () => sawRegistryWithoutScan,
     getInheritedBackgroundTurnItems,
+    getThread,
     getRun,
     setProjection: (next: OrchestrationV2ThreadProjection) => {
       projection = next;
     },
     resolveRuntimePolicy,
     createWorktree,
+    updateWorktreeSubmodules,
+    markSetupPending,
+    setupDone,
     open,
     fallbackEnsureThread,
     writeIfRunCurrent,
@@ -2023,3 +2114,1198 @@ effectIt.effect(
       expect(harness.rankedTextModelProviders).toEqual([[mergedAntigravity]]);
     }),
 );
+
+describe("Claude compaction model", () => {
+  effectIt.effect.each([
+    {
+      name: "cold, Haiku chosen: Haiku summarises while the run stays on the conversation's model",
+      config: { compactModel: "claude-haiku-4-5" },
+      expires: CACHE_EXPIRED,
+      expected: "claude-haiku-4-5",
+    },
+    {
+      name: "warm: the conversation's model summarises",
+      config: { compactModel: "claude-haiku-4-5" },
+      expires: CACHE_WARM,
+      expected: undefined,
+    },
+    {
+      name: "warm with the cold-only switch off: Haiku summarises",
+      config: { compactModel: "claude-haiku-4-5", compactOnlyWhenCold: false },
+      expires: CACHE_WARM,
+      expected: "claude-haiku-4-5",
+    },
+    {
+      name: "no model chosen: today's behaviour",
+      config: {},
+      expires: CACHE_EXPIRED,
+      expected: undefined,
+    },
+    {
+      name: "cache expiry unknown: the conversation's model summarises",
+      config: { compactModel: "claude-haiku-4-5" },
+      expires: undefined,
+      expected: undefined,
+    },
+  ] as const)("$name", ({ config, expires, expected }) =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Hello"],
+        failReadsAfterRunning: true,
+        claude: claudeCompactSettings(config, expires),
+      });
+
+      yield* harness.start;
+
+      const started = harness.startRootRun.mock.calls[0]?.[0];
+      // Neither the run nor the thread ever takes the summarising model.
+      expect(started?.run.modelSelection.model).toBe("claude-sonnet-5-5");
+      expect(started?.compaction?.modelSelection?.model).toBe(expected);
+      expect(harness.events.some((event) => event.type === "thread.model-selection-updated")).toBe(
+        false,
+      );
+    }),
+  );
+
+  effectIt.effect("leaves a Haiku-sized window out when the thread is bigger than it", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const claude = claudeCompactSettings({ compactModel: "claude-haiku-4-5" }, CACHE_EXPIRED);
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Hello"],
+        failReadsAfterRunning: true,
+        claude: { ...claude, usages: [{ ...claude.usages[0]!, usedTokens: 300_000 }] },
+      });
+
+      yield* harness.start;
+
+      const started = harness.startRootRun.mock.calls[0]?.[0];
+      expect(started?.compaction).toEqual({ windowTooSmall: true });
+    }),
+  );
+
+  effectIt.effect("treats a hand-typed /compact like any other", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "  /COMPACT ",
+        previousMessages: ["Hello"],
+        failReadsAfterRunning: true,
+        claude: claudeCompactSettings({ compactModel: "claude-haiku-4-5" }, CACHE_EXPIRED),
+      });
+
+      yield* harness.start;
+
+      expect(harness.startRootRun.mock.calls[0]?.[0].compaction?.modelSelection?.model).toBe(
+        "claude-haiku-4-5",
+      );
+    }),
+  );
+
+  effectIt.effect("ignores the setting for an ordinary message", () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        previousMessages: ["Hello"],
+        failReadsAfterRunning: true,
+        claude: claudeCompactSettings({ compactModel: "claude-haiku-4-5" }, CACHE_EXPIRED),
+      });
+
+      yield* harness.start;
+
+      expect(harness.startRootRun.mock.calls[0]?.[0].compaction).toBeUndefined();
+    }),
+  );
+});
+
+describe("Claude compaction on another account", () => {
+  const SUMMARISER_INSTANCE = ProviderInstanceId.make("pi-personal");
+  const historyItem = (
+    id: string,
+    runId: string,
+    fields: Record<string, unknown>,
+  ): OrchestrationV2TurnItem => {
+    const at = DateTime.makeUnsafe("2026-09-04T11:00:00Z");
+    return {
+      id: TurnItemId.make(id),
+      threadId: ThreadId.make("thread-native-account-command"),
+      runId: RunId.make(runId),
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: null,
+      startedAt: at,
+      completedAt: at,
+      updatedAt: at,
+      ...fields,
+    } as unknown as OrchestrationV2TurnItem;
+  };
+  // Earlier runs of the thread, as the projection store holds them, and this run's `/compact`.
+  const threadHistory = [
+    historyItem("earlier-request", "run-earlier-1", {
+      type: "user_message",
+      messageId: MessageId.make("message-earlier-request"),
+      text: "Fix the login redirect",
+      createdBy: "user",
+      creationSource: "web",
+      inputIntent: "turn_start",
+      attachments: [],
+    }),
+    historyItem("earlier-tool", "run-earlier-2", {
+      type: "dynamic_tool",
+      toolName: "mcp__t3-code__task_status",
+      input: { taskId: "review-task-42" },
+      output: "still running",
+    }),
+    historyItem("earlier-reply", "run-earlier-2", {
+      type: "assistant_message",
+      messageId: MessageId.make("message-earlier-reply"),
+      text: "The redirect fix is waiting on review.",
+      createdBy: "agent",
+      creationSource: "provider",
+    }),
+    historyItem("compact-request", "run-native-account-command", {
+      type: "user_message",
+      messageId: MessageId.make("message-compact-request"),
+      text: "/compact",
+      createdBy: "user",
+      creationSource: "web",
+      inputIntent: "turn_start",
+      attachments: [],
+    }),
+  ];
+  const otherAccountSettings = (
+    config: {
+      compactModel?: string;
+      compactModelInstanceId?: string;
+      compactOnlyWhenCold?: boolean;
+    },
+    expiresAtIso?: string,
+  ) => claudeCompactSettings(config, expiresAtIso);
+
+  effectIt.effect("the other account summarises and the conversation opens a fresh session", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Fix the login redirect"],
+        nativeSession: true,
+        claude: otherAccountSettings(
+          {
+            compactModel: "deepseek-v4.1-flash",
+            compactModelInstanceId: SUMMARISER_INSTANCE,
+          },
+          CACHE_EXPIRED,
+        ),
+        summariser: {
+          instanceId: SUMMARISER_INSTANCE,
+          model: "deepseek-v4.1-flash",
+          summary: "The user is fixing the login redirect.",
+        },
+        history: threadHistory,
+      });
+
+      yield* harness.start;
+
+      // The summariser reads every earlier run, tool calls included, but not the `/compact` itself.
+      const transcript = harness.generateCompactionSummary.mock.calls[0]?.[0].transcript ?? "";
+      expect(transcript).toContain("Fix the login redirect");
+      expect(transcript).toContain("review-task-42");
+      expect(transcript).toContain("The redirect fix is waiting on review.");
+      expect(transcript).not.toContain("/compact");
+      // The thread's own provider never sees this compaction: T3 wrote the summary.
+      expect(harness.open).not.toHaveBeenCalled();
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.projection().runs.at(-1)?.status).toBe("completed");
+      expect(harness.projection().turnItems).toMatchObject([
+        {
+          type: "compaction",
+          status: "completed",
+          model: "deepseek-v4.1-flash",
+          summary: "The user is fixing the login redirect.",
+          beforeTokenCount: 150_000,
+        },
+      ]);
+      // The summary is the next session's whole conversation, and the old session is dropped.
+      const [handoff] = harness.projection().contextHandoffs;
+      expect(handoff).toMatchObject({
+        strategy: "full_thread_summary",
+        summaryText: "The user is fixing the login redirect.",
+      });
+      const thread = harness
+        .projection()
+        .providerThreads.find((candidate) => candidate.nativeThreadRef === null);
+      expect(thread).toMatchObject({ nativeThreadRef: null, contextUsage: null });
+      expect(thread?.handoffIds).toEqual([handoff?.id]);
+    }),
+  );
+
+  effectIt.effect("fails the compaction, keeping the conversation's session, when it errors", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Fix the login redirect"],
+        nativeSession: true,
+        claude: otherAccountSettings(
+          {
+            compactModel: "deepseek-v4.1-flash",
+            compactModelInstanceId: SUMMARISER_INSTANCE,
+          },
+          CACHE_EXPIRED,
+        ),
+        summariser: {
+          instanceId: SUMMARISER_INSTANCE,
+          model: "deepseek-v4.1-flash",
+          failure: new Error("the summariser is offline"),
+        },
+        history: threadHistory,
+      });
+
+      yield* harness.start;
+
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(harness.projection().turnItems).toMatchObject([
+        { type: "error", title: "Compacting context with deepseek-v4.1-flash failed" },
+      ]);
+      expect(harness.projection().contextHandoffs).toEqual([]);
+      expect(harness.projection().providerThreads[0]?.nativeThreadRef).not.toBeNull();
+    }),
+  );
+
+  effectIt.effect(
+    "the chore worker's next model writes the summary when the chosen one fails",
+    () =>
+      Effect.gen(function* () {
+        yield* setClaudeClock;
+        const FALLBACK_INSTANCE = ProviderInstanceId.make("pi-spare");
+        const harness = makeLocalCommandHarness({
+          text: "/compact",
+          previousMessages: ["Fix the login redirect"],
+          nativeSession: true,
+          history: threadHistory,
+          claude: otherAccountSettings(
+            {
+              compactModel: "deepseek-v4.1-flash",
+              compactModelInstanceId: SUMMARISER_INSTANCE,
+            },
+            CACHE_EXPIRED,
+          ),
+          summariser: {
+            instanceId: SUMMARISER_INSTANCE,
+            model: "deepseek-v4.1-flash",
+            failure: new Error("out of allowance"),
+          },
+          fallbackSummariser: {
+            instanceId: FALLBACK_INSTANCE,
+            model: "gpt-5.5-mini",
+            summary: "Fallback summary.",
+          },
+        });
+
+        yield* harness.start;
+
+        expect(harness.projection().runs.at(-1)?.status).toBe("completed");
+        expect(harness.projection().turnItems).toMatchObject([
+          { type: "compaction", model: "gpt-5.5-mini", summary: "Fallback summary." },
+        ]);
+      }),
+  );
+
+  effectIt.effect(
+    "refuses when another turn replaced the session while the summary was written",
+    () =>
+      Effect.gen(function* () {
+        yield* setClaudeClock;
+        const harness = makeLocalCommandHarness({
+          text: "/compact",
+          previousMessages: ["Fix the login redirect"],
+          nativeSession: true,
+          sessionMovedDuringSummary: true,
+          claude: otherAccountSettings(
+            {
+              compactModel: "deepseek-v4.1-flash",
+              compactModelInstanceId: SUMMARISER_INSTANCE,
+            },
+            CACHE_EXPIRED,
+          ),
+          summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
+          history: threadHistory,
+        });
+
+        yield* harness.start;
+
+        expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+        expect(harness.projection().turnItems).toMatchObject([
+          { type: "error", failure: { class: "validation_error" } },
+        ]);
+        expect(harness.projection().contextHandoffs).toEqual([]);
+      }),
+  );
+
+  effectIt.effect("keeps the session when the thread has nothing to summarise", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Fix the login redirect"],
+        nativeSession: true,
+        claude: otherAccountSettings(
+          {
+            compactModel: "deepseek-v4.1-flash",
+            compactModelInstanceId: SUMMARISER_INSTANCE,
+          },
+          CACHE_EXPIRED,
+        ),
+        summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
+        history: threadHistory.filter((item) => item.runId === "run-native-account-command"),
+      });
+
+      yield* harness.start;
+
+      expect(harness.generateCompactionSummary).not.toHaveBeenCalled();
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(harness.projection().turnItems).toMatchObject([
+        { type: "error", title: "Compacting context with deepseek-v4.1-flash failed" },
+      ]);
+      expect(harness.projection().contextHandoffs).toEqual([]);
+      expect(harness.projection().providerThreads[0]?.nativeThreadRef).not.toBeNull();
+    }),
+  );
+
+  effectIt.effect("refuses while the thread's own work is still running", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Fix the login redirect"],
+        nativeSession: true,
+        backgroundTasks: 1,
+        claude: otherAccountSettings(
+          {
+            compactModel: "deepseek-v4.1-flash",
+            compactModelInstanceId: SUMMARISER_INSTANCE,
+          },
+          CACHE_EXPIRED,
+        ),
+        summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
+      });
+
+      yield* harness.start;
+
+      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+      expect(harness.projection().turnItems).toMatchObject([
+        { type: "error", failure: { class: "validation_error" } },
+      ]);
+      expect(harness.projection().providerThreads[0]?.nativeThreadRef).not.toBeNull();
+    }),
+  );
+
+  effectIt.effect(
+    "with no model set, a cold compaction goes to the chore worker's first model",
+    () =>
+      Effect.gen(function* () {
+        yield* setClaudeClock;
+        const harness = makeLocalCommandHarness({
+          text: "/compact",
+          previousMessages: ["Fix the login redirect"],
+          nativeSession: true,
+          history: threadHistory,
+          claude: otherAccountSettings({}, CACHE_EXPIRED),
+          fallbackSummariser: {
+            instanceId: ProviderInstanceId.make("pi-spare"),
+            model: "gpt-5.5-mini",
+            summary: "Chore worker summary.",
+          },
+        });
+
+        yield* harness.start;
+
+        expect(harness.startRootRun).not.toHaveBeenCalled();
+        expect(harness.projection().turnItems).toMatchObject([
+          { type: "compaction", model: "gpt-5.5-mini", summary: "Chore worker summary." },
+        ]);
+      }),
+  );
+
+  effectIt.effect("with no model set and no chore worker model, the conversation compacts", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Fix the login redirect"],
+        nativeSession: true,
+        failReadsAfterRunning: true,
+        claude: otherAccountSettings({}, CACHE_EXPIRED),
+      });
+
+      yield* harness.start;
+
+      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+      expect(harness.startRootRun.mock.calls[0]?.[0].compaction).toBeUndefined();
+    }),
+  );
+
+  effectIt.effect("the conversation's own account still compacts in place while warm", () =>
+    Effect.gen(function* () {
+      yield* setClaudeClock;
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Fix the login redirect"],
+        nativeSession: true,
+        failReadsAfterRunning: true,
+        claude: otherAccountSettings(
+          {
+            compactModel: "deepseek-v4.1-flash",
+            compactModelInstanceId: SUMMARISER_INSTANCE,
+          },
+          CACHE_WARM,
+        ),
+        summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
+      });
+
+      yield* harness.start;
+
+      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+      expect(harness.startRootRun.mock.calls[0]?.[0].compaction).toBeUndefined();
+      expect(harness.projection().contextHandoffs).toEqual([]);
+    }),
+  );
+});
+
+describe("Claude resume without a transcript", () => {
+  const earlierTurn = (text: string): OrchestrationV2TurnItem => {
+    const now = DateTime.makeUnsafe("2026-09-04T11:00:00Z");
+    return {
+      id: TurnItemId.make("turn-item-earlier"),
+      threadId: ThreadId.make("thread-native-account-command"),
+      runId: null,
+      nodeId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      nativeItemRef: null,
+      parentItemId: null,
+      ordinal: 1,
+      status: "completed",
+      title: null,
+      startedAt: now,
+      completedAt: now,
+      updatedAt: now,
+      messageId: MessageId.make("message-earlier"),
+      text,
+      createdBy: "user",
+      creationSource: "server",
+      type: "user_message",
+      inputIntent: "turn_start",
+      attachments: [],
+    };
+  };
+
+  /** Starts the next turn of a Claude thread whose native session is `existing-session`. */
+  const startClaudeContinuation = Effect.fn("test.startClaudeContinuation")(function* (
+    prepareConfigDir: (
+      configDir: string,
+    ) => Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>,
+  ) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-pruned-" });
+    // The CLI behind whichever native session the turn opens: what it was sent, and its replies.
+    const prompts: Array<string> = [];
+    const replies = yield* Queue.unbounded<ClaudeAgentSdk.SDKMessage>();
+    yield* prepareConfigDir(configDir);
+    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+      instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+      settings: DEFAULT_CLAUDE_SETTINGS,
+      environment: { CLAUDE_CONFIG_DIR: configDir },
+      attachmentsDir: configDir,
+      fileSystem,
+      path: yield* Path.Path,
+      random: yield* SecureRandom.SecureRandom,
+      idAllocator: yield* IdAllocator.IdAllocatorV2,
+      queryRunner: {
+        allocateSessionId: Effect.succeed("replacement-session"),
+        open: () =>
+          Effect.succeed({
+            messages: Stream.fromQueue(replies),
+            offer: (message) =>
+              Effect.sync(() => {
+                prompts.push(JSON.stringify(message.message.content));
+              }),
+            setModel: () => Effect.void,
+            mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+            mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+            reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+            applyFlagSettings: () => Effect.void,
+            setPermissionMode: () => Effect.void,
+            renameSession: () => Effect.void,
+            backgroundTasks: () => Effect.succeed(false),
+            mcpServerStatus: Effect.succeed([]),
+            readMcpResource: () => Effect.die("unexpected MCP resource read"),
+            callMcpTool: () => Effect.die("unexpected MCP tool call"),
+            listPermissionRules: Effect.die("unexpected permission rules read"),
+            stopTask: () => Effect.void,
+            interrupt: Effect.void,
+            close: Queue.shutdown(replies),
+          }),
+        forkSession: () => Effect.die("unused"),
+        subagentLaunchToolUseId: () => Effect.succeed(null),
+        subagentModel: () => Effect.succeed(null),
+        assertComplete: Effect.void,
+      },
+    });
+    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: "/tmp/native-account-command",
+    });
+    const resumeSession = yield* adapter.openSession({
+      threadId: ThreadId.make("thread-native-account-command"),
+      providerSessionId: ProviderSessionId.make("new-provider-session"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-5-5",
+      },
+      runtimePolicy,
+    });
+    const terminal = yield* resumeSession.events.pipe(
+      Stream.filter((event) => event.type === "turn.terminal"),
+      Stream.runHead,
+      Effect.forkScoped,
+    );
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      claude: { usages: [] },
+      nativeSession: true,
+      deliverTurn: true,
+      resumeSession,
+      history: [earlierTurn("Remember the launch codename is Bluebird.")],
+    });
+    yield* harness.start;
+    // The CLI answers the turn it was sent.
+    const nativeSessionId =
+      harness.startRootRun.mock.calls[0]?.[0].providerThread.nativeThreadRef?.nativeId;
+    yield* Queue.offer(replies, {
+      type: "result",
+      subtype: "success",
+      duration_ms: 10,
+      duration_api_ms: 10,
+      is_error: false,
+      num_turns: 1,
+      result: "Bluebird.",
+      stop_reason: "end_turn",
+      total_cost_usd: 0,
+      usage: {
+        input_tokens: 1,
+        output_tokens: 1,
+        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: 0,
+      },
+      modelUsage: {},
+      permission_denials: [],
+      uuid: "00000000-0000-4000-8000-000000000308",
+      session_id: nativeSessionId,
+      terminal_reason: "completed",
+    } as unknown as ClaudeAgentSdk.SDKMessage);
+    return { harness, prompts, terminal: Option.getOrUndefined(yield* Fiber.join(terminal)) };
+  });
+
+  const writeTranscript = (configDir: string, sessionId: string) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const projectDir = path.join(configDir, "projects", "-tmp-native-account-command");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(projectDir, `${sessionId}.jsonl`),
+        `{"type":"user","message":{"role":"user","content":"hello"},"sessionId":"${sessionId}"}\n`,
+      );
+    });
+
+  for (const [name, prepare] of [
+    // Claude's cleanup removed this session's transcript; other sessions' remain.
+    ["the transcript is gone", (dir: string) => writeTranscript(dir, "another-session")],
+    ["the account has no projects folder", () => Effect.void],
+  ] as const) {
+    effectIt.effect(`starts a fresh session with the thread's history when ${name}`, () =>
+      Effect.gen(function* () {
+        const { harness, prompts, terminal } = yield* startClaudeContinuation(prepare);
+
+        const transfer = harness.events.find((event) => event.type === "context-transfer.updated");
+        expect(transfer?.payload).toMatchObject({
+          type: "provider_handoff",
+          status: "resolved_portable",
+        });
+        expect(String(transfer?.payload.id)).toContain("provider_resume_fallback");
+        const handoff = harness.projection().contextHandoffs[0];
+        expect(handoff).toMatchObject({
+          strategy: "full_thread_summary",
+          transferId: transfer?.payload.id,
+        });
+        expect(JSON.stringify(handoff)).toContain("Bluebird");
+        expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+        const started = harness.startRootRun.mock.calls[0]![0];
+        expect(started.providerThread.nativeThreadRef?.nativeId).toBe("replacement-session");
+        // The replacement session's first prompt carries the earlier turn, and the turn completes.
+        expect(prompts).toHaveLength(1);
+        expect(prompts[0]).toContain("Bluebird");
+        expect(prompts[0]).toContain("Continue");
+        expect(terminal).toMatchObject({ status: "completed", failure: null });
+      }).pipe(Effect.scoped, Effect.provide(claudeResumeLayer)),
+    );
+  }
+
+  effectIt.effect("resumes the native session with no handoff while its transcript remains", () =>
+    Effect.gen(function* () {
+      const { harness, prompts, terminal } = yield* startClaudeContinuation((dir) =>
+        writeTranscript(dir, "existing-session"),
+      );
+
+      expect(harness.events.some((event) => event.type === "context-transfer.updated")).toBe(false);
+      expect(harness.projection().contextHandoffs).toEqual([]);
+      const started = harness.startRootRun.mock.calls[0]![0];
+      expect(started.providerThread.nativeThreadRef?.nativeId).toBe("existing-session");
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).not.toContain("Bluebird");
+      expect(terminal).toMatchObject({ status: "completed", failure: null });
+    }).pipe(Effect.scoped, Effect.provide(claudeResumeLayer)),
+  );
+});
+
+effectIt.effect.each([
+  {
+    name: "a linked item T3 has read",
+    linked: true,
+    forgeSummary: {
+      kind: "spec",
+      ref: "T3-712",
+      title: "Role policy hides tools",
+      status: "in_progress",
+      holds: [],
+      waits: [],
+    },
+    line: 'This thread is linked to Spec T3-712 "Role policy hides tools" (In progress).',
+  },
+  {
+    name: "a linked item without a ref",
+    linked: true,
+    forgeSummary: { kind: "arc", title: "Roles", status: "open", holds: [], waits: [] },
+    line: 'This thread is linked to Arc #1000712 "Roles" (Open).',
+  },
+  {
+    name: "a linked item T3 holds no read of",
+    linked: true,
+    forgeSummary: null,
+    line: "This thread is linked to Forge item #1000712.",
+    warmed: [1_000_712],
+  },
+  {
+    name: "a linked item without Forge links",
+    linked: true,
+    line: "This thread is linked to Forge item #1000712.",
+  },
+  { name: "no linked item", linked: false, forgeSummary: null, line: null },
+] as const satisfies ReadonlyArray<{
+  name: string;
+  linked: boolean;
+  forgeSummary?: ForgeWorkItemSummary | null;
+  line: string | null;
+  warmed?: ReadonlyArray<number>;
+}>)("states the linked Forge item after the stance: $name", ({ linked, line, warmed, ...forge }) =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({ text: "Continue", deliverTurn: true, ...forge });
+    const initial = harness.projection();
+    const workItem = {
+      itemId: "item-712",
+      number: 1_000_712,
+      origin: "https://weave.example.test",
+    };
+    harness.setProjection({
+      ...initial,
+      thread: { ...initial.thread, ...(linked ? { workItem } : {}) },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
+      [delegationStanceNote("auto"), line, "User message:\nContinue"]
+        .filter((part) => part !== null)
+        .join("\n\n"),
+    );
+    // Only a cold cache starts a background read, and its failure leaves the short form.
+    expect(harness.warmedForgeItems).toEqual(warmed ?? []);
+  }),
+);
+
+effectIt.effect("leaves the linked Forge item out of a native slash command", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "/review the diff",
+      deliverTurn: true,
+      forgeSummary: null,
+    });
+    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+    const initial = harness.projection();
+    harness.setProjection({
+      ...initial,
+      thread: {
+        ...initial.thread,
+        workItem: { itemId: "item-712", number: 1_000_712, origin: "https://weave.example.test" },
+      },
+    });
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("/review the diff");
+  }),
+);
+
+effectIt.effect("tells a thread once that a role it saw unavailable is back", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Carry on",
+      deliverTurn: true,
+      recoveredRoles: ["scout", "browser"],
+    });
+    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+    yield* harness.start;
+    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain(
+      "Roles available again: browser, scout",
+    );
+    expect(harness.pendingRecovery.size).toBe(0);
+  }),
+);
+
+effectIt.effect.each(["/review the diff", "/compact"])(
+  "keeps the role-recovery note for %s",
+  (text) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text,
+        deliverTurn: true,
+        recoveredRoles: ["scout"],
+      });
+      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+      yield* harness.start;
+      expect(harness.startTurn.mock.calls[0]?.[0].message.text ?? text).toBe(text);
+      expect([...harness.pendingRecovery]).toEqual(["scout"]);
+    }),
+);
+
+effectIt.effect("keeps the role-recovery note when the turn does not start", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Carry on",
+      deliverTurn: true,
+      recoveredRoles: ["scout"],
+    });
+    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+    harness.startTurn.mockImplementationOnce(() => Effect.die("provider refused"));
+    yield* Effect.exit(harness.start);
+    expect([...harness.pendingRecovery]).toEqual(["scout"]);
+  }),
+);
+
+effectIt.effect(
+  "sends a continuation message instead of failing when native resume is unavailable",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue where you left off.",
+        manualContinuation: true,
+        nativeResumeUnsupported: true,
+        sideChat: { contextRun: "delivered" },
+      });
+      yield* harness.start;
+      expect(harness.settledRuns).toEqual([]);
+      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+      expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
+      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
+        withInlineContext(delegationStanceNote("auto"), "Continue where you left off."),
+      );
+    }),
+);
+
+effectIt.effect.each(["failure", "preparation", "interruption", "stale"] as const)(
+  "settles a post-transition startup %s without resending the prompt",
+  (scenario) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        failReadsAfterRunning: true,
+        failFramePreparation: scenario === "preparation",
+      });
+      harness.startRootRun.mockImplementation(() =>
+        Effect.gen(function* () {
+          if (scenario === "interruption") return yield* Effect.interrupt;
+          if (scenario === "stale") {
+            const projection = harness.projection();
+            harness.setProjection({
+              ...projection,
+              runs: projection.runs.map((run) => ({ ...run, status: "interrupted" })),
+            });
+          }
+          return yield* Effect.die(new Error("execution subscription unavailable"));
+        }),
+      );
+      const result = yield* Effect.exit(harness.startWithRetry);
+      if (scenario === "interruption") {
+        expect(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)).toBe(true);
+        expect(harness.projection().runs.at(-1)?.status).toBe("running");
+        expect(harness.settledRuns).toEqual([]);
+        return;
+      }
+      expect(Exit.isSuccess(result)).toBe(true);
+      expect(harness.projection().runs.at(-1)?.status).toBe(
+        scenario === "stale" ? "interrupted" : "failed",
+      );
+      expect(harness.settledRuns).toEqual(scenario === "stale" ? [] : ["failed"]);
+      yield* harness.startWithRetry;
+      expect(harness.startRootRun).toHaveBeenCalledTimes(scenario === "preparation" ? 0 : 1);
+      if (scenario === "failure" || scenario === "preparation") {
+        const projection = harness.projection();
+        expect(projection.runs.at(-1)?.startedAt).not.toBeNull();
+        expect(projection.attempts[0]?.status).toBe("failed");
+        expect(projection.nodes[0]?.status).toBe("failed");
+        expect(projection.turnItems).toMatchObject([{ type: "error", status: "failed" }]);
+      }
+    }),
+);
+
+effectIt.effect("fails a run whose workspace is gone without starting a provider", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      worktreePath: "/tmp/released-slipjay-workspace",
+      branch: null,
+      fileSystem: FileSystem.makeNoop({ exists: () => Effect.succeed(false) }),
+    });
+
+    yield* harness.start;
+
+    expect(harness.open).not.toHaveBeenCalled();
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
+    expect(harness.projection().turnItems).toMatchObject([
+      {
+        type: "error",
+        title: "Workspace missing",
+        failure: {
+          class: "validation_error",
+          message: "The thread's workspace /tmp/released-slipjay-workspace no longer exists.",
+        },
+      },
+    ]);
+  }),
+);
+
+effectIt.effect.each(["legacy", "canonical"] as const)(
+  "resume failure replaces a %s native session with canonical registration",
+  (registration) =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        claude: { usages: [] },
+        nativeSession: true,
+        deliverTurn: true,
+        nativeResumeFails: true,
+        agentMcpRegistration: registration,
+        history: [],
+      });
+      yield* harness.start;
+      expect(harness.open.mock.calls.map(([input]) => input.agentMcpRegistration)).toEqual(
+        registration === "legacy" ? ["legacy", "canonical"] : ["canonical"],
+      );
+      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+      expect(harness.startRootRun.mock.calls[0]![0].providerThread).toMatchObject({
+        nativeThreadRef: { nativeId: "fresh-session" },
+        nativeMetadata: { agentMcpRegistration: "canonical" },
+      });
+      if (registration === "legacy")
+        expect(harness.open.mock.calls[1]![0]).not.toHaveProperty("initialNativeThreadId");
+    }),
+);
+
+effectIt.effect("same-choice native resume opens once without creating a replacement", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      claude: { usages: [] },
+      nativeSession: true,
+      deliverTurn: true,
+      agentMcpRegistration: "legacy",
+    });
+    yield* harness.start;
+    expect(harness.open).toHaveBeenCalledTimes(1);
+    expect(harness.open.mock.calls[0]![0].agentMcpRegistration).toBe("legacy");
+    expect(harness.startRootRun.mock.calls[0]![0].providerThread.nativeThreadRef?.nativeId).toBe(
+      "existing-session",
+    );
+  }),
+);
+
+effectIt.effect("a native fork resolves legacy source registration before runtime launch", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      claude: { usages: [] },
+      deliverTurn: true,
+    });
+    const projection = harness.projection();
+    const sourceThreadId = ThreadId.make("legacy-fork-source");
+    const sourceRunId = RunId.make("legacy-source-run");
+    const source = {
+      ...projection.providerThreads[0]!,
+      id: ProviderThreadId.make("legacy-source-provider"),
+      appThreadId: sourceThreadId,
+      nativeThreadRef: {
+        driver: projection.providerThreads[0]!.driver,
+        nativeId: "legacy-source",
+        strength: "strong" as const,
+      },
+    };
+    const target = projection.providerThreads[0]!;
+    harness.setProjection({
+      ...projection,
+      providerThreads: [...projection.providerThreads, source],
+      runs: [
+        ...projection.runs,
+        {
+          ...projection.runs[0]!,
+          id: sourceRunId,
+          threadId: sourceThreadId,
+          providerThreadId: source.id,
+          status: "completed",
+          completedAt: projection.updatedAt,
+        },
+      ],
+      contextTransfers: [
+        {
+          id: ContextTransferId.make("legacy-fork"),
+          type: "fork",
+          sourceThreadId,
+          targetThreadId: projection.thread.id,
+          sourcePoint: { threadId: sourceThreadId, runId: sourceRunId },
+          basePoint: null,
+          sourceProviderInstanceId: source.providerInstanceId,
+          targetProviderInstanceId: target.providerInstanceId,
+          targetRunId: projection.runs[0]!.id,
+          status: "pending",
+          resolution: null,
+          createdBy: "user",
+          error: null,
+          createdAt: projection.updatedAt,
+          updatedAt: projection.updatedAt,
+          consumedAt: null,
+        },
+      ],
+    });
+    const open = harness.open.getMockImplementation()!;
+    harness.open.mockImplementation((input) =>
+      open(input).pipe(
+        Effect.map((runtime) => ({
+          ...runtime,
+          forkThread: () =>
+            Effect.succeed({
+              ...target,
+              nativeThreadRef: {
+                driver: target.driver,
+                nativeId: "forked-native",
+                strength: "strong" as const,
+              },
+              nativeMetadata: { agentMcpRegistration: input.agentMcpRegistration },
+            }),
+        })),
+      ),
+    );
+    yield* harness.start;
+    expect(harness.open.mock.calls[0]![0].agentMcpRegistration).toBe("legacy");
+    expect(harness.open.mock.calls[0]![0]).not.toHaveProperty("initialNativeThreadId");
+    expect(
+      harness.startRootRun.mock.calls[0]![0].providerThread.nativeMetadata?.agentMcpRegistration,
+    ).toBe("legacy");
+  }),
+);
+
+effectIt.effect(
+  "cancellation during canonical reopening keeps queued input and does not start the replacement",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "Continue",
+        claude: { usages: [] },
+        nativeSession: true,
+        deliverTurn: true,
+        nativeResumeFails: true,
+        agentMcpRegistration: "legacy",
+        history: [],
+      });
+      const projection = harness.projection();
+      const queued = {
+        ...projection.runs[0]!,
+        id: RunId.make("queued-after-registration-transition"),
+        status: "queued" as const,
+      };
+      const queuedMessage = {
+        ...projection.messages[0]!,
+        id: MessageId.make("queued-input-after-transition"),
+        runId: queued.id,
+        text: "Keep this queued input",
+      };
+      harness.setProjection({
+        ...projection,
+        runs: [...projection.runs, queued],
+        messages: [...projection.messages, queuedMessage],
+      });
+      const open = harness.open.getMockImplementation()!;
+      let opened = 0;
+      harness.open.mockImplementation((input) =>
+        open(input).pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              if (++opened !== 2) return;
+              const current = harness.projection();
+              harness.setProjection({
+                ...current,
+                runs: current.runs.map((run) =>
+                  run.id === projection.runs[0]!.id
+                    ? { ...run, status: "interrupted", completedAt: projection.updatedAt }
+                    : run,
+                ),
+              });
+            }),
+          ),
+        ),
+      );
+      yield* harness.start;
+      expect(harness.open).toHaveBeenCalledTimes(2);
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      expect(harness.projection().runs.find((run) => run.id === queued.id)).toEqual(queued);
+      expect(
+        harness.projection().messages.find((message) => message.id === queuedMessage.id),
+      ).toEqual(queuedMessage);
+    }),
+);
+
+effectIt.effect.each([true, false])(
+  "samples video at turn start when ffmpeg availability is %s",
+  (available) =>
+    Effect.gen(function* () {
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const runner = yield* ProcessRunner.ProcessRunner;
+      if (available && !(yield* VideoFrames.ffmpegAvailable)) {
+        yield* Effect.logWarning("Skipping real turn video fixture: ffmpeg is absent from PATH");
+        return;
+      }
+      const attachment: ChatAttachment = {
+        type: "file",
+        id: "thread-00000000-0000-4000-8000-000000000001-mp4",
+        name: "clip.mp4",
+        mimeType: "video/mp4",
+        sizeBytes: 10,
+      };
+      if (available) {
+        const generated = yield* runner.run({
+          command: "ffmpeg",
+          args: [
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=red:s=32x32:r=25:d=1",
+            "-c:v",
+            "mpeg4",
+            "-y",
+            path.join(config.attachmentsDir, `${attachment.id}.mp4`),
+          ],
+        });
+        expect(generated.code).toBe(0);
+      }
+      const worktree = yield* fs.makeTempDirectoryScoped();
+      const harness = makeLocalCommandHarness({
+        text: "Describe this video",
+        worktreePath: worktree,
+        fileSystem: fs,
+        attachments: [attachment],
+        attachmentsDir: config.attachmentsDir,
+        failReadsAfterRunning: true,
+        ...(available ? {} : { processEnvironment: { PATH: "" } }),
+      });
+      yield* harness.start;
+      const message = harness.startRootRun.mock.calls[0]?.[0].message;
+      expect(message?.attachments).toEqual([attachment]);
+      if (available) expect(message?.videoFrames).toHaveLength(12);
+      else expect(message).not.toHaveProperty("videoFrames");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        ProcessRunner.layer.pipe(
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "turn-video-test-" })),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        ),
+      ),
+    ),
+);
+
+for (const kind of ["ordinary", "wake", "compact", "goal"] as const) {
+  effectIt.effect(`Arc run context is delivered only on ordinary provider turns: ${kind}`, () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text:
+          kind === "compact" ? "/compact" : kind === "goal" ? "/goal Finish the Arc" : "Continue",
+        deliverTurn: true,
+        previousMessages: ["Earlier work"],
+        ...(kind === "compact" ? { nativeSession: true } : {}),
+      });
+      const projection = harness.projection();
+      const messageId =
+        kind === "wake"
+          ? MessageId.make("message:arc-run-wake:continue:earlier-run")
+          : projection.runs.at(-1)!.userMessageId;
+      harness.setProjection({
+        ...projection,
+        thread: {
+          ...projection.thread,
+          arcRun: {
+            arc: { number: 12, ref: "T3-ARC-12" },
+            plan: [102, 101],
+            current: 102,
+            state: "active",
+            startedAt: "2026-09-04T10:00:00.000Z",
+            progressAt: "2026-09-04T10:00:00.000Z",
+            ceilingSince: "2026-09-04T10:00:00.000Z",
+            checkpoint: { phase: "Implementing", at: "2026-09-04T10:00:00.000Z" },
+          },
+        },
+        messages: projection.messages.map((message) =>
+          message.id === projection.runs.at(-1)!.userMessageId
+            ? { ...message, id: messageId }
+            : message,
+        ),
+        runs: projection.runs.map((run) =>
+          run.id === projection.runs.at(-1)!.id ? { ...run, userMessageId: messageId } : run,
+        ),
+      });
+      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+      yield* harness.start;
+      expect(harness.startTurn).toHaveBeenCalledOnce();
+      const text = harness.startTurn.mock.calls[0]![0].message.text;
+      if (kind === "ordinary") {
+        expect(text).toContain("Arc lead for T3-ARC-12");
+        expect(text).toContain("#102 → #101");
+        expect(text).toContain("current Spec: #102");
+        expect(text).toContain("last checkpoint: Implementing");
+      } else {
+        expect(text).not.toContain("Arc lead for T3-ARC-12");
+        expect(text).not.toContain("Your plan, in order");
+      }
+    }),
+  );
+}

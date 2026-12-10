@@ -9,7 +9,7 @@
     },
     {
       "path": "apps/server/src/ws.ts",
-      "maxChangedLines": 3864,
+      "maxChangedLines": 3858,
       "reason": "Core upstream WebSocket RPC router; keep fork RPC implementations in dedicated server modules."
     },
     {
@@ -29,12 +29,12 @@
     },
     {
       "path": "apps/web/src/components/ChatView.tsx",
-      "maxChangedLines": 907,
+      "maxChangedLines": 883,
       "reason": "Busiest upstream chat UI component; keep fork UI in sibling components and logic modules."
     },
     {
       "path": "apps/web/src/components/Sidebar.tsx",
-      "maxChangedLines": 438,
+      "maxChangedLines": 436,
       "reason": "Busiest upstream sidebar component; keep fork status/layout helpers in sidebar/ fork modules."
     },
     {
@@ -54,7 +54,7 @@
     },
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
-      "maxChangedLines": 1094,
+      "maxChangedLines": 1078,
       "reason": "Upstream thread launch service; keep fork launch options in fork-owned helpers."
     },
     {
@@ -109,7 +109,7 @@
     },
     {
       "path": "apps/web/src/components/chat/DraftHeroHeadline.tsx",
-      "maxChangedLines": 658,
+      "maxChangedLines": 649,
       "reason": "Upstream draft hero component; keep fork headline UI in sibling components."
     },
     {

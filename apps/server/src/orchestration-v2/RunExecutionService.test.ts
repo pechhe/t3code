@@ -1,10 +1,3 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import * as FileSystem from "effect/FileSystem";
-import * as Journal from "../persistence/WorkspaceCustody.ts";
-import * as Workspaces from "../project/WorkspaceProvider.ts";
-import * as Custody from "../workspace/WorkspaceCustody.ts";
-import * as RunCustody from "./RunWorkspaceCustody.ts";
-import { fixture as custodyFixture } from "../workspace/workspaceCustody.testkit.ts";
 import { layerNonSlipJay } from "./testkit/runWorkspaceCustody.ts";
 import { assert, it } from "@effect/vitest";
 import {
@@ -896,169 +889,6 @@ it.effect("passes the thread's MCP app context to the provider under a safe key"
   ),
 );
 
-it.effect("fails the run when its ownership check cannot be read before calling the provider", () =>
-  Effect.gen(function* () {
-    const f = yield* custodyFixture;
-    yield* Effect.gen(function* () {
-      const custody = yield* RunCustody.RunWorkspaceCustody;
-      const journal = yield* Journal.WorkspaceCustody;
-      const fs = yield* FileSystem.FileSystem;
-      const cwd = yield* fs.realPath(yield* fs.makeTempDirectoryScoped());
-      const lostRunId = "run:before-restart";
-      yield* Effect.gen(function* () {
-        const previous = yield* RunCustody.RunWorkspaceCustody;
-        yield* previous.admit({ runId: lostRunId, projectRoot: cwd, workspacePath: cwd });
-        yield* previous.register(lostRunId, {
-          id: "provider",
-          kind: "provider-turn",
-          processIds: [{ pid: 456 }],
-        });
-        yield* previous.register(lostRunId, {
-          id: "checkpoint",
-          kind: "checkpoint",
-          processIds: [{ pid: 123 }],
-        });
-        yield* previous.acknowledge(lostRunId, "admission", "provider-started");
-      }).pipe(Effect.provide(Layer.fresh(RunCustody.layer.pipe(Layer.provide(Custody.layer)))));
-      yield* Ref.set(f.controllerStart, "after-restart");
-      yield* Ref.set(f.processStarts, new Map([[456, "first-start"]]));
-      const guardCalls = yield* Ref.make(0);
-      const providerStarts = yield* Ref.make(0);
-      const writes = yield* Ref.make<ReadonlyArray<OrchestrationV2DomainEvent>>([]);
-      const threadId = ThreadId.make("thread:run-execution-start-guard-read");
-      const runId = RunId.make("run:run-execution-start-guard-read");
-      const attemptId = RunAttemptId.make("attempt:run-execution-start-guard-read");
-      const providerInstanceId = ProviderInstanceId.make("codex");
-      const layerTest = RunExecutionService.layer.pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            Layer.succeed(RunCustody.RunWorkspaceCustody, custody),
-            McpAppModelContext.layerEmpty,
-            PreviewAgentActivity.layer,
-            Layer.mock(CheckpointService.CheckpointServiceV2)({
-              captureBaseline: () => Effect.void,
-            }),
-            layerTurnItemPositionsTest,
-            mockEventSink({
-              writeIfRunCurrent: (input) =>
-                Ref.update(writes, (current) => [...current, ...input.events]).pipe(
-                  Effect.as({ committed: true, storedEvents: [] }),
-                ),
-            }),
-            IdAllocator.layer,
-            ThreadCommandExecutor.layer,
-            Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
-              ingestNormalized: () => Effect.succeed([]),
-            }),
-            ServerSettings.layerTest(),
-          ),
-        ),
-      );
-
-      yield* Effect.gen(function* () {
-        const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-        yield* runExecution.startRootRun({
-          commandId: CommandId.make("command:run-execution-start-guard-read"),
-          appThread: rootAppThread(threadId),
-          providerSessionId: ProviderSessionId.make("session:run-execution-start-guard-read"),
-          session: {
-            events: Stream.never,
-            startTurn: () => Ref.update(providerStarts, (count) => count + 1),
-          } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime,
-          run: { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run,
-          rootNode: {
-            id: NodeId.make("node:run-execution-start-guard-read"),
-          } as OrchestrationV2ExecutionNode,
-          checkpointScope: {
-            id: CheckpointScopeId.make("checkpoint-scope:run-execution-start-guard-read"),
-            cwd,
-          } as OrchestrationV2CheckpointScope,
-          providerThread: {
-            id: ProviderThreadId.make("provider-thread:run-execution-start-guard-read"),
-            driver,
-          } as OrchestrationV2ProviderThread,
-          attempt: { id: attemptId, providerTurnId: null } as OrchestrationV2RunAttempt,
-          attemptId,
-          providerTurnOrdinal: 1,
-          shouldStartProviderTurn: () =>
-            Ref.getAndUpdate(guardCalls, (calls) => calls + 1).pipe(
-              Effect.flatMap((calls) =>
-                calls === 0
-                  ? Effect.succeed(true)
-                  : Effect.fail(
-                      new ProjectionStore.ProjectionStoreReadError({
-                        threadId,
-                        cause: "database unavailable",
-                      }),
-                    ),
-              ),
-            ),
-          shouldFinalizeRun: () =>
-            Effect.fail(
-              new ProjectionStore.ProjectionStoreReadError({
-                threadId,
-                cause: "database unavailable",
-              }),
-            ),
-          message: {
-            messageId: MessageId.make("message:run-execution-start-guard-read"),
-            text: "Start while the store is down.",
-            attachments: [],
-            createdBy: "user",
-            creationSource: "web",
-          },
-          modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-          runtimePolicy: {
-            runtimeMode: "full-access",
-            interactionMode: "default",
-            cwd: process.cwd(),
-            approvalPolicy: "never",
-            sandboxPolicy: {
-              type: "readOnly",
-              access: { type: "fullAccess" },
-              networkAccess: false,
-            },
-          },
-        });
-      }).pipe(Effect.provide(layerTest));
-
-      assert.equal(yield* Ref.get(guardCalls), 2);
-      assert.equal(yield* Ref.get(providerStarts), 0);
-      const runUpdate = (yield* Ref.get(writes)).find((event) => event.type === "run.updated");
-      assert.equal(
-        runUpdate?.type === "run.updated" ? runUpdate.payload.status : undefined,
-        "failed",
-      );
-      const claims = yield* journal.forScope(`run:${runId}:workspace:`);
-      assert.isTrue(claims.length > 0);
-      assert.isTrue(claims.every((epoch) => epoch.phase === "released"));
-      const workspaceCustody = yield* Custody.WorkspaceCustody;
-      yield* workspaceCustody.reconcile;
-      assert.deepEqual(
-        (yield* journal.forScope(`run:${lostRunId}:workspace:`)).map((epoch) => epoch.phase),
-        ["recovery-required"],
-      );
-      yield* Ref.set(f.processStarts, new Map([[456, null]]));
-      yield* workspaceCustody.reconcile;
-      assert.isTrue((yield* journal.list).every((epoch) => epoch.phase === "released"));
-    }).pipe(
-      Effect.provide(
-        RunCustody.layer.pipe(
-          Layer.provideMerge(f.layer),
-          Layer.provideMerge(
-            Layer.mergeAll(
-              NodeServices.layer,
-              Layer.mock(Workspaces.WorkspaceProvider)({
-                resolve: () => Effect.succeed("slipjay"),
-              }),
-            ),
-          ),
-        ),
-      ),
-    );
-  }),
-);
-
 it.effect(
   "dispatches only attachment-free compact commands through the native compaction path",
   () =>
@@ -1836,141 +1666,6 @@ it.effect("ingests new member threads of an owned child after the root turn term
       `started:${runId}`,
       `settled:${runId}:completed:children-running=true`,
     ]);
-  }),
-);
-
-it.effect("ends a nested native subagent and its thread when the root run is interrupted", () =>
-  Effect.gen(function* () {
-    const key = "run-execution-nested-native";
-    const threadId = ThreadId.make(`thread:${key}`);
-    const childThreadId = ThreadId.make(`thread:${key}:child`);
-    const grandchildThreadId = ThreadId.make(`thread:${key}:grandchild`);
-    const runId = RunId.make(`run:${key}`);
-    const attemptId = RunAttemptId.make(`attempt:${key}`);
-    const providerInstanceId = ProviderInstanceId.make("codex");
-    const providerThreadId = ProviderThreadId.make(`provider-thread:${key}`);
-    const rootProviderTurnId = ProviderTurnId.make(`provider-turn:${key}`);
-    const nestedId = NodeId.make(`node:${key}:nested`);
-    const grandchildRootId = NodeId.make(`node:${key}:grandchild-root`);
-    const finalized = yield* Deferred.make<ReadonlyArray<OrchestrationV2DomainEvent>>();
-    const layerTest = RunExecutionService.layer.pipe(
-      Layer.provide(layerNonSlipJay),
-      Layer.provide(
-        Layer.mergeAll(
-          McpAppModelContext.layerEmpty,
-          PreviewAgentActivity.layer,
-          Layer.mock(CheckpointService.CheckpointServiceV2)({ captureBaseline: () => Effect.void }),
-          layerTurnItemPositionsTest,
-          mockEventSink({
-            write: () => Effect.succeed([]),
-            writeWithEffects: (input) =>
-              Effect.as(
-                input.events.some((event) => event.type === "run.updated")
-                  ? Deferred.succeed(finalized, input.events)
-                  : Effect.void,
-                [],
-              ),
-          }),
-          IdAllocator.layer,
-          ThreadCommandExecutor.layer,
-          Layer.mock(ProviderEventIngestor.ProviderEventIngestorV2)({
-            ingestNormalized: () => Effect.succeed([]),
-          }),
-          ServerSettings.layerTest(),
-        ),
-      ),
-    );
-    const subagentThread = (id: ThreadId, parentThreadId: ThreadId) =>
-      ({
-        type: "app_thread.created",
-        driver,
-        appThread: {
-          id,
-          lineage: { parentThreadId, relationshipToParent: "subagent", rootThreadId: threadId },
-        },
-      }) as ProviderAdapter.ProviderAdapterV2Event;
-    const events: ReadonlyArray<ProviderAdapter.ProviderAdapterV2Event> = [
-      subagentThread(childThreadId, threadId),
-      subagentThread(grandchildThreadId, childThreadId),
-      {
-        type: "subagent.updated",
-        driver,
-        subagent: {
-          id: nestedId,
-          threadId: childThreadId,
-          runId: null,
-          origin: "provider_native",
-          childThreadId: grandchildThreadId,
-          status: "running",
-        },
-      } as ProviderAdapter.ProviderAdapterV2Event,
-      {
-        type: "node.updated",
-        driver,
-        node: {
-          id: grandchildRootId,
-          threadId: grandchildThreadId,
-          runId: null,
-          kind: "root_turn",
-          status: "running",
-        },
-      } as ProviderAdapter.ProviderAdapterV2Event,
-      {
-        type: "turn.terminal",
-        driver,
-        providerThreadId,
-        providerTurnId: rootProviderTurnId,
-        runOrdinal: 1,
-        status: "interrupted",
-        failure: null,
-        threadDisposition: "reusable",
-      },
-    ];
-
-    yield* Effect.gen(function* () {
-      const runExecution = yield* RunExecutionService.RunExecutionServiceV2;
-      yield* runExecution.startRootRun({
-        commandId: CommandId.make(`command:${key}`),
-        appThread: rootAppThread(threadId),
-        providerSessionId: ProviderSessionId.make(`session:${key}`),
-        session: {
-          events: Stream.fromIterable(events),
-          startTurn: () => Effect.void,
-        } as unknown as ProviderAdapter.ProviderAdapterV2SessionRuntime,
-        run: { id: runId, threadId, ordinal: 1, providerInstanceId } as OrchestrationV2Run,
-        rootNode: { id: NodeId.make(`node:${key}`) } as OrchestrationV2ExecutionNode,
-        checkpointScope: {
-          id: CheckpointScopeId.make(`checkpoint-scope:${key}`),
-        } as OrchestrationV2CheckpointScope,
-        providerThread: { id: providerThreadId, driver } as OrchestrationV2ProviderThread,
-        attempt: { id: attemptId, providerTurnId: rootProviderTurnId } as OrchestrationV2RunAttempt,
-        attemptId,
-        providerTurnOrdinal: 1,
-        message: {
-          messageId: MessageId.make(`message:${key}:user`),
-          text: "Spawn a nested subagent.",
-          attachments: [],
-          createdBy: "user",
-          creationSource: "web",
-        },
-        modelSelection: { instanceId: providerInstanceId, model: "gpt-5.4" },
-        runtimePolicy: {
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          cwd: process.cwd(),
-          approvalPolicy: "never",
-          sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" }, networkAccess: false },
-        },
-      });
-    }).pipe(Effect.provide(layerTest));
-
-    const ended = (yield* Deferred.await(finalized)).flatMap((event) =>
-      event.type === "subagent.updated" || event.type === "node.updated"
-        ? [[event.type, event.payload.id, event.payload.status]]
-        : [],
-    );
-    assert.deepInclude(ended, ["subagent.updated", nestedId, "interrupted"]);
-    assert.deepInclude(ended, ["node.updated", grandchildRootId, "interrupted"]);
   }),
 );
 
@@ -2979,97 +2674,6 @@ it.effect("does not refresh pull requests for auxiliary or stale provider termin
   }),
 );
 
-it.effect("says where a moved thread went instead of blaming the user", () =>
-  Effect.gen(function* () {
-    const { written } = yield* captureRootRunTermination({
-      key: "moved",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      movedTo: () => Effect.succeed("Moved to project YardSmith"),
-    });
-    assert.deepInclude(written[0], {
-      type: "run_interrupt_result",
-      title: "Moved",
-      message: "Moved to project YardSmith",
-      cause: "move",
-    });
-  }),
-);
-
-it.effect(
-  "records a provider abort (an aborted_tools result, or a run later continued by a limit-pool switch) without blaming the user when no Stop was requested",
-  () =>
-    Effect.gen(function* () {
-      const { written } = yield* captureRootRunTermination({
-        key: "provider-abort",
-        shouldFinalizeRun: () => Effect.succeed(true),
-        hasUnpairedRunInterruptRequest: () => Effect.succeed(false),
-      });
-      assert.deepInclude(written[0], {
-        type: "run_interrupt_result",
-        cause: "provider-abort",
-      });
-      assert.notInclude(
-        written[0]?.type === "run_interrupt_result" ? written[0].message : "",
-        "user",
-      );
-    }),
-);
-
-it.effect("records a server-closed query as its own cause", () =>
-  Effect.gen(function* () {
-    const { written } = yield* captureRootRunTermination({
-      key: "server-close",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      hasUnpairedRunInterruptRequest: () => Effect.succeed(false),
-      events: (ids) =>
-        Stream.make({
-          ...rootTerminalEvent(ids, "interrupted"),
-          interruptCause: "server-close",
-        } as ProviderAdapter.ProviderAdapterV2Event),
-    });
-    assert.deepInclude(written[0], {
-      type: "run_interrupt_result",
-      cause: "server-close",
-    });
-  }),
-);
-
-it.effect("keeps the user's Stop as the cause when the provider ends the run after it", () =>
-  Effect.gen(function* () {
-    const { written } = yield* captureRootRunTermination({
-      key: "user-stop",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      hasUnpairedRunInterruptRequest: () => Effect.succeed(true),
-      events: (ids) =>
-        Stream.make({
-          ...rootTerminalEvent(ids, "interrupted"),
-          interruptCause: "server-close",
-        } as ProviderAdapter.ProviderAdapterV2Event),
-    });
-    assert.deepInclude(written[0], {
-      type: "run_interrupt_result",
-      cause: "user",
-      message: "Run interrupted by user",
-    });
-  }),
-);
-
-it.effect("writes the Stop's own reason, so an agent's Stop is not the user's", () =>
-  Effect.gen(function* () {
-    const { written } = yield* captureRootRunTermination({
-      key: "agent-stop",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      hasUnpairedRunInterruptRequest: () => Effect.succeed(true),
-      loadRunInterruptReason: () => Effect.succeed("Stopped by an agent: cancel the task"),
-    });
-    assert.deepInclude(written[0], {
-      type: "run_interrupt_result",
-      cause: "user",
-      message: "Stopped by an agent: cancel the task",
-    });
-  }),
-);
-
 it.effect("refreshes pull requests after a provider stream exits with an error", () =>
   Effect.gen(function* () {
     const { written, observed } = yield* captureRootRunTermination({
@@ -3094,78 +2698,32 @@ it.effect("refreshes pull requests after a provider stream exits with an error",
   }),
 );
 
-it.effect("settles the run as interrupted when its session is detached on purpose", () =>
+it.effect("records a provider's input rejection at turn start in the terminal error", () =>
   Effect.gen(function* () {
+    const rejection = "goal objective must be at most 4000 characters";
     const { written, observed } = yield* captureRootRunTermination({
-      key: "stream-error:detached",
+      key: "start-failure:input-rejected",
       shouldFinalizeRun: () => Effect.succeed(true),
-      events: () =>
-        Stream.fail(
-          new ProviderAdapter.ProviderAdapterEventStreamError({
+      events: () => Stream.never,
+      afterStart: (closed) => Deferred.succeed(closed, undefined),
+      startTurn: (turnInput) =>
+        Effect.fail(
+          new ProviderAdapter.ProviderAdapterTurnStartError({
             driver,
-            providerSessionId: ProviderSessionId.make("session:detached"),
-            detachedThreadId: ThreadId.make("thread:stream-error:detached"),
-            cause: "Workspace changed.",
+            threadId: turnInput.threadId,
+            providerThreadId: turnInput.providerThread.id,
+            runId: turnInput.runId,
+            cause: new CodexAppServerRequestError({
+              code: -32600,
+              errorMessage: rejection,
+              method: "thread/goal/set",
+            }),
           }),
         ),
     });
-    assert.deepEqual(observed, ["run:interrupted", "pull-requests-refreshed"]);
-    assert.isUndefined(written.find((item) => item.type === "error"));
-  }),
-);
-
-it.effect("interrupts open background items when the session is detached on purpose", () =>
-  Effect.gen(function* () {
-    const { written, observed } = yield* captureRootRunTermination({
-      key: "stream-error:detached-open-item",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      events: (ids) =>
-        Stream.make(backgroundTurnItemEvent(ids, "dynamic_tool", "running", 1)).pipe(
-          Stream.concat(
-            Stream.fail(
-              new ProviderAdapter.ProviderAdapterEventStreamError({
-                driver,
-                providerSessionId: ProviderSessionId.make("session:detached-open-item"),
-                detachedThreadId: ThreadId.make("thread:stream-error:detached-open-item"),
-                cause: "Workspace changed.",
-              }),
-            ),
-          ),
-        ),
-    });
-    assert.deepEqual(observed, ["run:interrupted", "pull-requests-refreshed"]);
-    const tool = written.filter((item) => item.type === "dynamic_tool");
-    assert.deepEqual(
-      tool.map((item) => item.status),
-      ["interrupted"],
-    );
-    assert.isNotNull(tool[0]?.completedAt);
-  }),
-);
-
-it.effect("interrupts open background items when provider event ingestion fails", () =>
-  Effect.gen(function* () {
-    const { written, observed } = yield* captureRootRunTermination({
-      key: "stream-error:failed-open-item",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      events: (ids) =>
-        Stream.make(backgroundTurnItemEvent(ids, "command_execution", "running", 1)).pipe(
-          Stream.concat(
-            Stream.fail(
-              new ProviderAdapter.ProviderAdapterEventStreamError({
-                driver,
-                providerSessionId: ProviderSessionId.make("session:failed-open-item"),
-                cause: "provider process exited",
-              }),
-            ),
-          ),
-        ),
-    });
     assert.deepEqual(observed, ["run:failed", "pull-requests-refreshed"]);
-    assert.deepEqual(
-      written.filter((item) => item.type === "command_execution").map((item) => item.status),
-      ["interrupted"],
-    );
+    const error = written.find((item) => item.type === "error");
+    assert.include(error?.failure.message ?? "", rejection);
   }),
 );
 
@@ -3705,7 +3263,6 @@ function captureRootRunTermination(input: {
   readonly shouldFinalizeRun: () => Effect.Effect<boolean, ProjectionStore.ProjectionStoreV2Error>;
   readonly rejectTerminalWrite?: boolean;
   readonly hasUnpairedRunInterruptRequest?: () => Effect.Effect<boolean, never>;
-  readonly movedTo?: () => Effect.Effect<string | undefined, never>;
   readonly hasWorkspaceMoved?: () => Effect.Effect<boolean, never>;
   readonly loadRunInterruptReason?: () => Effect.Effect<string | undefined, never>;
   readonly loadDroppedInlineHandoffs?: RunExecutionService.RunExecutionServiceV2StartRootRunInput["loadDroppedInlineHandoffs"];
@@ -3954,10 +3511,6 @@ function captureRootRunTermination(input: {
           : {
               hasUnpairedRunInterruptRequest: input.hasUnpairedRunInterruptRequest,
             }),
-        ...(input.movedTo === undefined ? {} : { movedTo: input.movedTo }),
-        ...(input.loadRunInterruptReason === undefined
-          ? {}
-          : { loadRunInterruptReason: input.loadRunInterruptReason }),
         ...(input.hasWorkspaceMoved === undefined
           ? {}
           : { hasWorkspaceMoved: input.hasWorkspaceMoved }),
@@ -4595,35 +4148,6 @@ it.effect("keeps a failed root's still-running native children live while the ru
       written.some((event) => event.type === "subagent.updated"),
       "a child that outlives the failed root must not be settled with it",
     );
-  }),
-);
-
-it.effect("records a provider's input rejection at turn start in the terminal error", () =>
-  Effect.gen(function* () {
-    const rejection = "goal objective must be at most 4000 characters";
-    const { written, observed } = yield* captureRootRunTermination({
-      key: "start-failure:input-rejected",
-      shouldFinalizeRun: () => Effect.succeed(true),
-      events: () => Stream.never,
-      afterStart: (closed) => Deferred.succeed(closed, undefined),
-      startTurn: (turnInput) =>
-        Effect.fail(
-          new ProviderAdapter.ProviderAdapterTurnStartError({
-            driver,
-            threadId: turnInput.threadId,
-            providerThreadId: turnInput.providerThread.id,
-            runId: turnInput.runId,
-            cause: new CodexAppServerRequestError({
-              code: -32600,
-              errorMessage: rejection,
-              method: "thread/goal/set",
-            }),
-          }),
-        ),
-    });
-    assert.deepEqual(observed, ["run:failed", "pull-requests-refreshed"]);
-    const error = written.find((item) => item.type === "error");
-    assert.include(error?.failure.message ?? "", rejection);
   }),
 );
 

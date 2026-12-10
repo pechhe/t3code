@@ -1,13 +1,11 @@
 import * as ContextSlipJayLandings from "../project/SlipJayLandings.ts";
 import * as ContextWorkspaceProvider from "../project/WorkspaceProvider.ts";
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { ChatAttachment, ForgeWorkItemSummary } from "@t3tools/contracts";
-import * as ProcessRunner from "../processRunner.ts";
+import type { ChatAttachment } from "@t3tools/contracts";
 import * as VideoFrames from "../videoFrames/VideoFrames.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { it as effectIt } from "@effect/vitest";
 import {
   CheckpointScopeId,
@@ -28,10 +26,6 @@ import {
   ScheduledTaskId,
   ThreadId,
   ProjectId,
-  ClaudeSettings,
-  TurnItemId,
-  type OrchestrationV2ProviderTurnTokenUsage,
-  type AgentRole,
   WORKSPACE_MISSING_ERROR_CODE,
   missingWorkspaceMessage,
   type OrchestrationV2Checkpoint,
@@ -40,16 +34,12 @@ import {
   OrchestrationV2DomainEvent,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import * as Exit from "effect/Exit";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
-import * as Queue from "effect/Queue";
-import * as Stream from "effect/Stream";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -72,15 +62,11 @@ import { layerNoTaskFolders, layerRealGit } from "./ProviderTurnStartService.tes
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ManagedAgent from "../agents/ManagedAgentService.ts";
 import { delegationStanceNote } from "../agents/delegationStanceNote.ts";
-import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import type * as ClaudeAgentSdk from "@anthropic-ai/claude-agent-sdk";
-import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
-import * as ClaudeAdapterV2 from "./Adapters/ClaudeAdapterV2.ts";
 import { withInlineContext } from "./ContextHandoffDelivery.ts";
 import * as EventSink from "./EventSink.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -116,11 +102,7 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (
-  worktreesDir = managedWorktreesDir,
-  config: Partial<ServerConfig.ServerConfig["Service"]> = {},
-  settings: Parameters<typeof ServerSettings.layerTest>[0] = {},
-) =>
+const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
   Layer.mergeAll(
     Path.layer,
     NodeCrypto.layer,
@@ -128,9 +110,8 @@ const layerWorktreeLocation = (
       worktreesDir,
       baseDir: "/tmp/provider-turn-start-data",
       stateDir: "/tmp/provider-turn-start-state",
-      ...config,
     } as ServerConfig.ServerConfig["Service"]),
-    ServerSettings.layerTest(settings),
+    ServerSettings.layerTest(),
   );
 
 function startWithMissingWorktree(
@@ -570,8 +551,6 @@ it.each([
 function makeLocalCommandHarness(input: {
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
-  readonly attachmentsDir?: string;
-  readonly processEnvironment?: NodeJS.ProcessEnv;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -582,7 +561,6 @@ function makeLocalCommandHarness(input: {
   readonly worktreePath?: string;
   /** Defaults to a git branch whenever a worktree is bound; null is a SlipJay workspace. */
   readonly branch?: string | null;
-  readonly deliverTurn?: boolean;
   readonly worktreesDir?: string;
   readonly workspaceRoot?: string;
   readonly gitWorkflow?: GitWorkflow.GitWorkflowService["Service"];
@@ -591,56 +569,17 @@ function makeLocalCommandHarness(input: {
   readonly recreatedBeforeDispatch?: boolean;
   readonly previousNativeSession?: boolean;
   readonly previousMessages?: ReadonlyArray<string>;
-  /** Runs the turn on a Claude conversation with these server settings and prior token usage. */
-  readonly claude?: {
-    readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
-    readonly usages: ReadonlyArray<OrchestrationV2ProviderTurnTokenUsage>;
-    /** The Claude instance the thread is routed to; defaults to the built-in default instance. */
-    readonly instanceId?: string;
-  };
   readonly createdBy?: "agent" | "system";
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly logoutFailure?: string;
   readonly openFailure?: unknown;
   readonly ensureThreadFailure?: unknown;
   readonly historyReadFailureAfterFallback?: unknown;
-  /** Runs the turn on Pi with this model slug, whose prefix names the account. */
-  readonly piModel?: string;
-  /** The opened provider session, whose resume decides between native resume and a fallback. */
-  readonly resumeSession?: ProviderAdapter.ProviderAdapterV2SessionRuntime;
-  /** The thread's stored history; a resume fallback summarises it into a handoff. */
-  readonly history?: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly resumeFailure?: ProviderAdapter.ProviderAdapterV2Error;
   readonly interruptOpen?: boolean;
   readonly interruptRunBeforeOpenFailure?: boolean;
   readonly writeFailure?: unknown;
   readonly failReadsAfterRunning?: boolean;
-  readonly failFramePreparation?: boolean;
-  /** The conversation already has a native session, which a compaction can replace. */
-  readonly nativeSession?: boolean;
-  readonly nativeResumeFails?: boolean;
-  readonly agentMcpRegistration?: "canonical" | "legacy";
-  /** The thread's session is replaced by another turn while the summariser writes. */
-  readonly sessionMovedDuringSummary?: boolean;
-  readonly backgroundTasks?: number;
-  /** What the Forge cache holds for the thread's linked item; absent runs without Forge links. */
-  readonly forgeSummary?: ForgeWorkItemSummary | null;
-  /** Delegated roles the thread saw unavailable that can start again. */
-  readonly recoveredRoles?: ReadonlyArray<AgentRole>;
-  /** Another account that can summarise this thread's compaction. */
-  readonly summariser?: {
-    readonly instanceId: ProviderInstanceId;
-    readonly model: string;
-    readonly summary?: string;
-    readonly failure?: unknown;
-    readonly contextWindowTokens?: number;
-  };
-  /** The chore worker's next model, which writes the summary when `summariser` fails. */
-  readonly fallbackSummariser?: {
-    readonly instanceId: ProviderInstanceId;
-    readonly model: string;
-    readonly summary: string;
-  };
   readonly missingProviderSession?: boolean;
   readonly recoveryReadFailure?: string;
   readonly previousTurn?: {
@@ -672,8 +611,6 @@ function makeLocalCommandHarness(input: {
   };
 }) {
   const settledRuns: Array<string> = [];
-  const warmedForgeItems: Array<number> = [];
-  const pendingRecovery = new Set(input.recoveredRoles);
   const now = DateTime.makeUnsafe("2026-09-04T12:00:00Z");
   const threadId = ThreadId.make("thread-native-account-command");
   const runId = RunId.make("run-native-account-command");
@@ -683,13 +620,7 @@ function makeLocalCommandHarness(input: {
   const providerSessionId = ProviderSessionId.make("new-provider-session");
   const oldProviderThreadId = ProviderThreadId.make("existing-native-provider-thread");
   const oldInstanceId = ProviderInstanceId.make("antigravity-personal");
-  const newInstanceId = ProviderInstanceId.make(
-    input.piModel !== undefined
-      ? "pi"
-      : input.claude
-        ? (input.claude.instanceId ?? "claudeAgent")
-        : "codex-personal",
-  );
+  const newInstanceId = ProviderInstanceId.make("codex-personal");
   const checkpointScopeId = CheckpointScopeId.make("scope-native-account-command");
   const messageId = MessageId.make("message-native-account-command");
   const run: OrchestrationV2ThreadProjection["runs"][number] = {
@@ -698,10 +629,7 @@ function makeLocalCommandHarness(input: {
     threadId,
     ordinal: 2,
     providerInstanceId: newInstanceId,
-    modelSelection: {
-      instanceId: newInstanceId,
-      model: input.piModel ?? (input.claude ? "claude-sonnet-5-5" : "gpt-5.4"),
-    },
+    modelSelection: { instanceId: newInstanceId, model: "gpt-5.4" },
     providerThreadId,
     userMessageId: messageId,
     rootNodeId,
@@ -716,42 +644,19 @@ function makeLocalCommandHarness(input: {
   const providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] = {
     id: providerThreadId,
     driver: ProviderDriverKind.make(
-      input.claude
-        ? "claudeAgent"
-        : input.nativeGoals === undefined
-          ? "codex"
-          : (input.goalDriver ?? "opencode"),
+      input.nativeGoals === undefined ? "codex" : (input.goalDriver ?? "opencode"),
     ),
     providerInstanceId: newInstanceId,
     providerSessionId: input.missingProviderSession === true ? null : providerSessionId,
     appThreadId: threadId,
     ownerNodeId: null,
-    nativeThreadRef:
-      input.nativeSession === true
-        ? {
-            driver: ProviderDriverKind.make("claudeAgent"),
-            nativeId: "existing-session",
-            strength: "strong",
-          }
-        : null,
+    nativeThreadRef: null,
     nativeConversationHeadRef: null,
-    ...(input.backgroundTasks === undefined
-      ? {}
-      : {
-          pendingBackgroundTasks: Array.from({ length: input.backgroundTasks }, (_, index) => ({
-            kind: "command" as const,
-            taskId: `background-${index}`,
-            description: `Background ${index}`,
-          })),
-        }),
-    status: input.nativeSession === true ? ("idle" as const) : ("not_loaded" as const),
+    status: "not_loaded",
     firstRunOrdinal: 2,
     lastRunOrdinal: 2,
     handoffIds: [],
     forkedFrom: null,
-    ...(input.agentMcpRegistration === undefined
-      ? {}
-      : { nativeMetadata: { agentMcpRegistration: input.agentMcpRegistration } }),
     createdAt: now,
     updatedAt: now,
   };
@@ -878,18 +783,7 @@ function makeLocalCommandHarness(input: {
       },
     ],
     providerSessions: [],
-    providerTurns: (input.claude?.usages ?? []).map((tokenUsage, index) => ({
-      id: ProviderTurnId.make(`claude-usage-turn-${index}`),
-      providerThreadId,
-      nodeId: NodeId.make(`claude-usage-node-${index}`),
-      runAttemptId: RunAttemptId.make(`claude-usage-attempt-${index}`),
-      ordinal: index + 1,
-      nativeTurnRef: null,
-      status: "completed" as const,
-      startedAt: now,
-      completedAt: now,
-      tokenUsage,
-    })),
+    providerTurns: [],
     contextHandoffs: [],
     contextTransfers: [],
     turnItems: [],
@@ -1345,9 +1239,6 @@ function makeLocalCommandHarness(input: {
     updatedAt: now,
     lastError: null,
   };
-  const startTurn = vi.fn<ProviderAdapter.ProviderAdapterV2SessionRuntime["startTurn"]>(
-    () => Effect.void,
-  );
   const resumeFallbackSession = {
     driver: providerThread.driver,
     providerSession,
@@ -1362,6 +1253,7 @@ function makeLocalCommandHarness(input: {
       ),
     ensureThread: fallbackEnsureThread,
   };
+  const startTurn = vi.fn((_turn: ProviderAdapter.ProviderAdapterV2TurnInput) => Effect.void);
   const sideChatThread = {
     ...providerThread,
     nativeThreadRef: {
@@ -1385,119 +1277,56 @@ function makeLocalCommandHarness(input: {
       : (input: ProviderAdapter.ProviderAdapterV2ResumeTurnInput) =>
           startTurn(ProviderAdapter.resumeTurnInput(input)),
   };
-
-  const open = vi.fn<ProviderSessionManager.ProviderSessionManagerV2Shape["open"]>((openInput) =>
+  const open = vi.fn(() =>
     input.sideChat !== undefined
       ? Effect.succeed(sideChatSession as never)
       : input.interruptOpen === true
         ? Effect.interrupt
-        : input.resumeSession !== undefined
-          ? Effect.succeed(input.resumeSession as never)
-          : "historyReadFailureAfterFallback" in input || "resumeFailure" in input
-            ? Effect.succeed(resumeFallbackSession as never)
-            : "ensureThreadFailure" in input
-              ? Effect.succeed({ driver: providerThread.driver, ensureThread } as never)
-              : "openFailure" in input
-                ? Effect.sync(() => {
-                    if (input.interruptRunBeforeOpenFailure === true) interruptRun();
-                  }).pipe(
-                    Effect.andThen(
-                      Effect.fail(
-                        new ProviderSessionManager.ProviderSessionOpenError({
-                          instanceId: newInstanceId,
-                          providerSessionId,
-                          cause: input.openFailure,
-                        }),
-                      ),
+        : "historyReadFailureAfterFallback" in input || "resumeFailure" in input
+          ? Effect.succeed(resumeFallbackSession as never)
+          : "ensureThreadFailure" in input
+            ? Effect.succeed({ driver: providerThread.driver, ensureThread } as never)
+            : "openFailure" in input
+              ? Effect.sync(() => {
+                  if (input.interruptRunBeforeOpenFailure === true) interruptRun();
+                }).pipe(
+                  Effect.andThen(
+                    Effect.fail(
+                      new ProviderSessionManager.ProviderSessionOpenError({
+                        instanceId: newInstanceId,
+                        providerSessionId,
+                        cause: input.openFailure,
+                      }),
                     ),
-                  )
-                : input.deliverTurn === true ||
-                    input.failReadsAfterRunning === true ||
-                    input.previousTurn !== undefined
-                  ? Effect.succeed({
-                      driver: providerThread.driver,
-                      startTurn,
-                      compactThread: startTurn,
-                      providerSession: {
-                        id: providerSessionId,
-                        driver: providerThread.driver,
-                        providerInstanceId: newInstanceId,
-                        status: "ready",
-                        cwd: "/tmp/native-account-command",
-                        model: null,
-                        capabilities: CodexProviderCapabilitiesV2,
-                        createdAt: now,
-                        updatedAt: now,
-                        lastError: null,
-                      },
-                      ensureThread: () =>
-                        Effect.succeed(
-                          input.nativeResumeFails !== true
-                            ? providerThread
-                            : {
-                                ...providerThread,
-                                nativeThreadRef: {
-                                  driver: providerThread.driver,
-                                  nativeId: "fresh-session",
-                                  strength: "strong" as const,
-                                },
-                                nativeMetadata: {
-                                  agentMcpRegistration:
-                                    openInput.agentMcpRegistration ?? "canonical",
-                                },
-                              },
-                        ),
-                      resumeThread: () =>
-                        input.nativeResumeFails === true
-                          ? Effect.fail(
-                              new ProviderAdapter.ProviderAdapterResumeThreadError({
-                                driver: providerThread.driver,
-                                providerSessionId,
-                                providerThreadId,
-                                cause: "missing native session",
-                              }),
-                            )
-                          : Effect.succeed(projection.providerThreads[0]),
-                    } as never)
-                  : Effect.die("A local command must not open a native session."),
+                  ),
+                )
+              : input.failReadsAfterRunning === true || input.previousTurn !== undefined
+                ? Effect.succeed({
+                    driver: providerThread.driver,
+                    providerSession,
+                    ensureThread: () => Effect.succeed(providerThread),
+                    resumeThread: () => Effect.succeed(projection.providerThreads[0]),
+                  } as never)
+                : Effect.die("A local command must not open a native session."),
   );
   const startRootRun = vi.fn<
     (
       input: RunExecutionService.RunExecutionServiceV2StartRootRunInput,
     ) => Effect.Effect<void, RunExecutionService.RunExecutionServiceV2Error>
-  >((started) =>
+  >((runInput) =>
     input.sideChat !== undefined
-      ? (started.resume
-          ? started.session.resumeTurn!({
-              ...started,
-              messageId: started.message.messageId,
+      ? (runInput.resume
+          ? runInput.session.resumeTurn!({
+              ...runInput,
+              messageId: runInput.message.messageId,
             } as never)
-          : started.session.startTurn(started as never)
+          : runInput.session.startTurn(runInput as never)
         ).pipe(Effect.orDie)
-      : input.deliverTurn === true
-        ? (started.message.attachments.length === 0 &&
-            started.message.text.trim().toLowerCase() === "/compact"
-            ? started.session.compactThread!
-            : started.session.startTurn)({
-            appThread: started.appThread,
-            threadId: started.run.threadId,
-            runId: started.run.id,
-            runOrdinal: started.run.ordinal,
-            providerTurnOrdinal: started.providerTurnOrdinal,
-            attemptId: started.attemptId,
-            rootNodeId: started.rootNode.id,
-            providerThread: started.providerThread,
-            message: started.message,
-            modelSelection: started.modelSelection,
-            runtimePolicy: started.runtimePolicy,
-          }).pipe(Effect.orDie)
-        : input.failReadsAfterRunning === true || input.previousTurn !== undefined
-          ? Effect.suspend(() =>
-              providerBusy
-                ? Effect.die("The previous provider turn is still running.")
-                : Effect.void,
-            )
-          : Effect.die("A local command must not start a native turn."),
+      : input.failReadsAfterRunning === true || input.previousTurn !== undefined
+        ? Effect.suspend(() =>
+            providerBusy ? Effect.die("The previous provider turn is still running.") : Effect.void,
+          )
+        : Effect.die("A local command must not start a native turn."),
   );
   const failReadIfRunning = Effect.suspend(() =>
     input.failReadsAfterRunning === true &&
@@ -1509,8 +1338,7 @@ function makeLocalCommandHarness(input: {
   );
   const tryHandlePromptCommand = vi.fn(() =>
     input.logoutFailure === undefined
-      ? // A Claude conversation's /compact is no account command; the provider runs it.
-        Effect.succeed(input.claude === undefined)
+      ? Effect.succeed(true)
       : Effect.fail(
           new ProviderSetupError({
             instanceId: oldInstanceId,
@@ -1558,67 +1386,7 @@ function makeLocalCommandHarness(input: {
     Effect.succeed({} as never),
   );
   const getThreadRecords = vi.fn<ProjectionStore.ProjectionStoreV2Shape["getThreadRecords"]>((id) =>
-    Effect.succeed(
-      id === parentThreadId
-        ? parentRecords
-        : input.sessionMovedDuringSummary === true
-          ? {
-              ...projection,
-              providerThreads: projection.providerThreads.map((candidate) =>
-                candidate.id === providerThreadId
-                  ? {
-                      ...candidate,
-                      nativeThreadRef: {
-                        driver: candidate.driver,
-                        nativeId: "another-session",
-                        strength: "strong" as const,
-                      },
-                    }
-                  : candidate,
-              ),
-            }
-          : projection,
-    ),
-  );
-  const generateCompactionSummary = vi.fn((_request: { readonly transcript: string }) =>
-    input.summariser?.failure === undefined
-      ? Effect.succeed({
-          summary: input.summariser?.summary ?? "Summarised conversation.",
-        })
-      : Effect.fail(input.summariser.failure),
-  );
-  const summariserInstances = new Map(
-    [input.summariser, input.fallbackSummariser].flatMap((account) =>
-      account === undefined
-        ? []
-        : [
-            [
-              account.instanceId,
-              {
-                instanceId: account.instanceId,
-                snapshot: {
-                  getSnapshot: Effect.succeed({
-                    models: [
-                      {
-                        slug: account.model,
-                        ...(!("contextWindowTokens" in account) ||
-                        account.contextWindowTokens === undefined
-                          ? {}
-                          : { contextWindowTokens: account.contextWindowTokens }),
-                      },
-                    ],
-                  }),
-                },
-                textGeneration: {
-                  generateCompactionSummary:
-                    account === input.summariser
-                      ? generateCompactionSummary
-                      : () => Effect.succeed({ summary: account.summary ?? "Summarised." }),
-                },
-              } as never,
-            ] as const,
-          ],
-    ),
+    Effect.succeed(id === parentThreadId ? parentRecords : projection),
   );
   const prepareProviderHandoff = vi.fn<
     ContextHandoffService.ContextHandoffServiceV2["Service"]["prepareProviderHandoff"]
@@ -1687,28 +1455,14 @@ function makeLocalCommandHarness(input: {
   const markSetupPending = vi.fn(() => Effect.void);
   const setupDone = vi.fn<ThreadWorktreeRestore["Service"]["setupDone"]>(() => Effect.void);
   const layer = ProviderTurnStart.layer.pipe(
-    Layer.provide(
-      input.failFramePreparation === true
-        ? Layer.mock(VideoFrames.VideoFrames)({
-            framesForMessage: () => Effect.die(new Error("frame preparation unavailable")),
-          })
-        : VideoFrames.layerLive,
-    ),
+    Layer.provide(VideoFrames.layerLive),
     Layer.provide(
       Layer.mergeAll(
-        input.sideChat?.nativeForkFrom !== undefined
-          ? Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
-              prepareProviderHandoff,
-            })
-          : // A cross-account compaction writes a real handoff; the other scenarios never do.
-            input.summariser === undefined && input.history === undefined
-            ? Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
-                prepareProviderHandoff,
-              })
-            : ContextHandoffService.layer.pipe(Layer.provide(IdAllocator.layer)),
+        Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
+          prepareProviderHandoff,
+        }),
         Layer.mock(EventSink.EventSinkV2)({
           writeIfRunCurrent,
-          // A resume fallback records its handoff unconditionally.
           write: ({ events: incoming }) =>
             Effect.sync(() => {
               for (const event of incoming) {
@@ -1719,10 +1473,7 @@ function makeLocalCommandHarness(input: {
             }),
         }),
         IdAllocator.layer,
-        Layer.succeed(HostProcess.Environment, input.processEnvironment ?? process.env),
-        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({
-          allocate: () => Effect.succeed(0),
-        }),
+        Layer.mock(TurnItemPositionStore.TurnItemPositionStoreV2)({}),
         NodeChildProcessSpawner.layer.pipe(
           Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
         ),
@@ -1745,11 +1496,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(
-          input.worktreesDir,
-          input.attachmentsDir === undefined ? {} : { attachmentsDir: input.attachmentsDir },
-          input.claude?.settings,
-        ),
+        layerWorktreeLocation(input.worktreesDir),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -1779,18 +1526,15 @@ function makeLocalCommandHarness(input: {
           getTurnStartHistory: () =>
             input.sideChat !== undefined || input.previousTurn !== undefined
               ? Effect.succeed([])
-              : input.history !== undefined
-                ? Effect.succeed(input.history)
-                : Effect.fail(
-                    new ProjectionStore.ProjectionStoreReadError({
-                      threadId,
-                      cause: input.historyReadFailureAfterFallback,
-                    }),
-                  ),
+              : Effect.fail(
+                  new ProjectionStore.ProjectionStoreReadError({
+                    threadId,
+                    cause: input.historyReadFailureAfterFallback,
+                  }),
+                ),
         }),
         Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({
           open,
-          forgetLoadedProviderThread: () => Effect.void,
           get: () =>
             Effect.succeed(
               input.previousTurn?.liveSession === false
@@ -1815,42 +1559,14 @@ function makeLocalCommandHarness(input: {
         Layer.mock(RuntimePolicy.RuntimePolicyV2)({
           resolve: resolveRuntimePolicy,
         }),
-        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-          getInstance: (requested) => Effect.succeed(summariserInstances.get(requested)),
-          listInstances: Effect.succeed([...summariserInstances.values()]),
-        }),
-        input.forgeSummary === undefined
-          ? Layer.empty
-          : Layer.mock(ForgeWorkItems.ForgeWorkItems)({
-              cachedSummary: () => Effect.succeed(Option.fromNullishOr(input.forgeSummary)),
-              // The background read fails; the turn must neither wait on it nor fail with it.
-              warmSummary: (workItem) =>
-                Effect.sync(() => warmedForgeItems.push(workItem.number)).pipe(
-                  Effect.andThen(Effect.die("Weave unreachable")),
-                ),
-            }),
+        Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
         Layer.mock(ManagedAgent.ManagedAgentService)({
-          recoveredRoles: () => Effect.sync(() => [...pendingRecovery].toSorted()),
-          acknowledgeRecoveredRoles: (_threadId, roles) =>
-            Effect.sync(() => {
-              for (const role of roles) pendingRecovery.delete(role);
-            }),
+          recoveredRoles: () => Effect.succeed([]),
           resolveStance: ({ thread }) =>
             Effect.succeed({
               stance: thread?.stanceChoice?.stance ?? "auto",
               source: thread?.stanceChoice?.chosenBy ?? "fallback",
             }),
-          rankedTextModels: () =>
-            Effect.succeed(
-              input.fallbackSummariser === undefined
-                ? []
-                : [
-                    {
-                      instanceId: input.fallbackSummariser.instanceId,
-                      model: input.fallbackSummariser.model,
-                    },
-                  ],
-            ),
         }),
       ),
     ),
@@ -1859,11 +1575,8 @@ function makeLocalCommandHarness(input: {
     layer,
     interruptRun,
     settledRuns,
-    warmedForgeItems,
-    pendingRecovery,
     getThreadRecords,
     getTurnStartContext,
-    generateCompactionSummary,
     getInheritedBackgroundTurnItems,
     getThread,
     getRun,
@@ -1901,136 +1614,6 @@ function makeLocalCommandHarness(input: {
     }).pipe(Effect.provide(layer)),
   };
 }
-
-effectIt.effect.each([
-  {
-    name: "a linked item T3 has read",
-    linked: true,
-    forgeSummary: {
-      kind: "spec",
-      ref: "T3-712",
-      title: "Role policy hides tools",
-      status: "in_progress",
-      holds: [],
-      waits: [],
-    },
-    line: 'This thread is linked to Spec T3-712 "Role policy hides tools" (In progress).',
-  },
-  {
-    name: "a linked item without a ref",
-    linked: true,
-    forgeSummary: { kind: "arc", title: "Roles", status: "open", holds: [], waits: [] },
-    line: 'This thread is linked to Arc #1000712 "Roles" (Open).',
-  },
-  {
-    name: "a linked item T3 holds no read of",
-    linked: true,
-    forgeSummary: null,
-    line: "This thread is linked to Forge item #1000712.",
-    warmed: [1_000_712],
-  },
-  {
-    name: "a linked item without Forge links",
-    linked: true,
-    line: "This thread is linked to Forge item #1000712.",
-  },
-  { name: "no linked item", linked: false, forgeSummary: null, line: null },
-] as const satisfies ReadonlyArray<{
-  name: string;
-  linked: boolean;
-  forgeSummary?: ForgeWorkItemSummary | null;
-  line: string | null;
-  warmed?: ReadonlyArray<number>;
-}>)("states the linked Forge item after the stance: $name", ({ linked, line, warmed, ...forge }) =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({ text: "Continue", deliverTurn: true, ...forge });
-    const initial = harness.projection();
-    const workItem = {
-      itemId: "item-712",
-      number: 1_000_712,
-      origin: "https://weave.example.test",
-    };
-    harness.setProjection({
-      ...initial,
-      thread: { ...initial.thread, ...(linked ? { workItem } : {}) },
-    });
-    yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
-      [delegationStanceNote("auto"), line, "User message:\nContinue"]
-        .filter((part) => part !== null)
-        .join("\n\n"),
-    );
-    // Only a cold cache starts a background read, and its failure leaves the short form.
-    expect(harness.warmedForgeItems).toEqual(warmed ?? []);
-  }),
-);
-
-effectIt.effect("leaves the linked Forge item out of a native slash command", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "/review the diff",
-      deliverTurn: true,
-      forgeSummary: null,
-    });
-    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-    const initial = harness.projection();
-    harness.setProjection({
-      ...initial,
-      thread: {
-        ...initial.thread,
-        workItem: { itemId: "item-712", number: 1_000_712, origin: "https://weave.example.test" },
-      },
-    });
-    yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe("/review the diff");
-  }),
-);
-
-effectIt.effect("tells a thread once that a role it saw unavailable is back", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Carry on",
-      deliverTurn: true,
-      recoveredRoles: ["scout", "browser"],
-    });
-    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-    yield* harness.start;
-    expect(harness.startTurn.mock.calls[0]?.[0].message.text).toContain(
-      "Roles available again: browser, scout",
-    );
-    expect(harness.pendingRecovery.size).toBe(0);
-  }),
-);
-
-effectIt.effect.each(["/review the diff", "/compact"])(
-  "keeps the role-recovery note for %s",
-  (text) =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text,
-        deliverTurn: true,
-        recoveredRoles: ["scout"],
-      });
-      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-      yield* harness.start;
-      expect(harness.startTurn.mock.calls[0]?.[0].message.text ?? text).toBe(text);
-      expect([...harness.pendingRecovery]).toEqual(["scout"]);
-    }),
-);
-
-effectIt.effect("keeps the role-recovery note when the turn does not start", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Carry on",
-      deliverTurn: true,
-      recoveredRoles: ["scout"],
-    });
-    harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-    harness.startTurn.mockImplementationOnce(() => Effect.die("provider refused"));
-    yield* Effect.exit(harness.start);
-    expect([...harness.pendingRecovery]).toEqual(["scout"]);
-  }),
-);
 
 function layerStartEffectWorker(
   harness: ReturnType<typeof makeLocalCommandHarness>,
@@ -2329,7 +1912,7 @@ effectIt.effect(
               ).toBe(expected.upstream);
             }
             expect(yield* branchConfig("t3-merge-base")).toBe(expected.base);
-            return yield* open({} as Parameters<typeof open>[0]);
+            return yield* open();
           }).pipe(Effect.orDie),
         );
 
@@ -2707,26 +2290,6 @@ effectIt.effect("sends new steering text when restarting a manual continuation",
   }),
 );
 
-effectIt.effect(
-  "sends a continuation message instead of failing when native resume is unavailable",
-  () =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text: "Continue where you left off.",
-        manualContinuation: true,
-        nativeResumeUnsupported: true,
-        sideChat: { contextRun: "delivered" },
-      });
-      yield* harness.start;
-      expect(harness.settledRuns).toEqual([]);
-      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
-      expect(harness.startRootRun.mock.calls[0]?.[0].resume).toBe(false);
-      expect(harness.startTurn.mock.calls[0]?.[0].message.text).toBe(
-        withInlineContext(delegationStanceNote("auto"), "Continue where you left off."),
-      );
-    }),
-);
-
 effectIt.effect("refuses unsupported resume instead of manufacturing a user prompt", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({
@@ -2973,12 +2536,12 @@ effectIt.effect.each(["cleanup-first", "startup-first"])(
           .pipe(Effect.as({} as never), Effect.orDie),
       );
       const open = harness.open.getMockImplementation()!;
-      harness.open.mockImplementation((input) =>
+      harness.open.mockImplementation(() =>
         Effect.gen(function* () {
           expect(yield* fileSystem.exists(worktreePath).pipe(Effect.orDie)).toBe(true);
           yield* Deferred.succeed(openEntered, undefined);
           if (order === "startup-first") yield* Deferred.await(release);
-          return yield* open(input);
+          return yield* open();
         }),
       );
       let cleanupEntered = false;
@@ -3081,8 +2644,8 @@ effectIt.effect.each([
         failReadsAfterRunning: true,
       });
       const open = harness.open.getMockImplementation()!;
-      harness.open.mockImplementation((input) =>
-        Effect.sync(() => order.push("provider session opened")).pipe(Effect.andThen(open(input))),
+      harness.open.mockImplementation(() =>
+        Effect.sync(() => order.push("provider session opened")).pipe(Effect.andThen(open())),
       );
       // The reservation CheckpointRollbackServiceV2.execute holds around its
       // isolation check, provider rollback, and git restore of `restorePath`.
@@ -3261,52 +2824,6 @@ effectIt.effect("terminalizes a starting run when its provider session cannot op
   }),
 );
 
-effectIt.effect.each(["failure", "preparation", "interruption", "stale"] as const)(
-  "settles a post-transition startup %s without resending the prompt",
-  (scenario) =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text: "Continue",
-        failReadsAfterRunning: true,
-        failFramePreparation: scenario === "preparation",
-      });
-      harness.startRootRun.mockImplementation(() =>
-        Effect.gen(function* () {
-          if (scenario === "interruption") return yield* Effect.interrupt;
-          if (scenario === "stale") {
-            const projection = harness.projection();
-            harness.setProjection({
-              ...projection,
-              runs: projection.runs.map((run) => ({ ...run, status: "interrupted" })),
-            });
-          }
-          return yield* Effect.die(new Error("execution subscription unavailable"));
-        }),
-      );
-      const result = yield* Effect.exit(harness.startWithRetry);
-      if (scenario === "interruption") {
-        expect(Exit.isFailure(result) && Cause.hasInterruptsOnly(result.cause)).toBe(true);
-        expect(harness.projection().runs.at(-1)?.status).toBe("running");
-        expect(harness.settledRuns).toEqual([]);
-        return;
-      }
-      expect(Exit.isSuccess(result)).toBe(true);
-      expect(harness.projection().runs.at(-1)?.status).toBe(
-        scenario === "stale" ? "interrupted" : "failed",
-      );
-      expect(harness.settledRuns).toEqual(scenario === "stale" ? [] : ["failed"]);
-      yield* harness.startWithRetry;
-      expect(harness.startRootRun).toHaveBeenCalledTimes(scenario === "preparation" ? 0 : 1);
-      if (scenario === "failure" || scenario === "preparation") {
-        const projection = harness.projection();
-        expect(projection.runs.at(-1)?.startedAt).not.toBeNull();
-        expect(projection.attempts[0]?.status).toBe("failed");
-        expect(projection.nodes[0]?.status).toBe("failed");
-        expect(projection.turnItems).toMatchObject([{ type: "error", status: "failed" }]);
-      }
-    }),
-);
-
 effectIt.effect("leaves the run starting when a session-open failure will be retried", () =>
   Effect.gen(function* () {
     const harness = makeLocalCommandHarness({
@@ -3345,6 +2862,40 @@ effectIt.effect("fails the run without a retry when the provider needs sign-in",
           class: "provider_error",
           message: "Failed to open antigravity provider session new-provider-session.",
         },
+      },
+    ]);
+  }),
+);
+
+effectIt.effect("fails the run instead of replacing a native thread another client holds", () =>
+  Effect.gen(function* () {
+    const detail = "This conversation is open in another Codex client.";
+    const harness = makeLocalCommandHarness({
+      text: "Continue",
+      resumeFailure: new ProviderAdapter.ProviderAdapterThreadInUseError({
+        driver: ProviderDriverKind.make("codex"),
+        providerThreadId: ProviderThreadId.make("new-provider-thread"),
+        detail,
+        cause: new Error("thread native-resume-thread already has an active writer"),
+      }),
+    });
+
+    const exit = yield* Effect.exit(harness.start);
+
+    expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
+    expect(exit._tag).toBe("Success");
+    expect(harness.startRootRun).not.toHaveBeenCalled();
+    const projection = harness.projection();
+    expect(projection.providerThreads.at(-1)?.nativeThreadRef?.nativeId).toBe(
+      "native-resume-thread",
+    );
+    expect(projection.contextHandoffs).toEqual([]);
+    expect(projection.runs.at(-1)).toMatchObject({ status: "failed", startedAt: null });
+    expect(projection.turnItems).toMatchObject([
+      {
+        type: "error",
+        title: "Provider turn failed to start",
+        failure: { class: "provider_error", message: detail },
       },
     ]);
   }),
@@ -3396,525 +2947,6 @@ effectIt.effect.each(["not_loaded"] as const)(
     }),
 );
 
-effectIt.effect("fails a run whose workspace is gone without starting a provider", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      worktreePath: "/tmp/released-slipjay-workspace",
-      branch: null,
-      fileSystem: FileSystem.makeNoop({ exists: () => Effect.succeed(false) }),
-    });
-
-    yield* harness.start;
-
-    expect(harness.open).not.toHaveBeenCalled();
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-    expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-    expect(harness.projection().turnItems).toMatchObject([
-      {
-        type: "error",
-        title: "Workspace missing",
-        failure: {
-          class: "validation_error",
-          message: "The thread's workspace /tmp/released-slipjay-workspace no longer exists.",
-        },
-      },
-    ]);
-  }),
-);
-
-const CLAUDE_INSTANCE = "claudeAgent";
-const claudeCompactSettings = (
-  config: {
-    compactModel?: string;
-    compactModelInstanceId?: string;
-    compactOnlyWhenCold?: boolean;
-  },
-  expiresAtIso?: string,
-) => ({
-  settings: {
-    providerInstances: {
-      [CLAUDE_INSTANCE]: { driver: "claudeAgent", config },
-    },
-  } as never,
-  usages: [
-    {
-      usedTokens: 150_000,
-      updatedAt: "2026-09-04T10:00:00.000Z",
-      ...(expiresAtIso === undefined ? {} : { promptCacheExpiresAt: expiresAtIso }),
-    },
-  ],
-});
-// The cache either expired an hour before the test clock's 2026-09-04T12:00Z or has an hour left.
-const setClaudeClock = TestClock.setTime(Date.parse("2026-09-04T12:00:00Z"));
-const CACHE_EXPIRED = "2026-09-04T11:00:00.000Z";
-const CACHE_WARM = "2026-09-04T13:00:00.000Z";
-
-describe("Claude compaction model", () => {
-  effectIt.effect.each([
-    {
-      name: "cold, Haiku chosen: Haiku summarises while the run stays on the conversation's model",
-      config: { compactModel: "claude-haiku-4-5" },
-      expires: CACHE_EXPIRED,
-      expected: "claude-haiku-4-5",
-    },
-    {
-      name: "warm: the conversation's model summarises",
-      config: { compactModel: "claude-haiku-4-5" },
-      expires: CACHE_WARM,
-      expected: undefined,
-    },
-    {
-      name: "warm with the cold-only switch off: Haiku summarises",
-      config: { compactModel: "claude-haiku-4-5", compactOnlyWhenCold: false },
-      expires: CACHE_WARM,
-      expected: "claude-haiku-4-5",
-    },
-    {
-      name: "no model chosen: today's behaviour",
-      config: {},
-      expires: CACHE_EXPIRED,
-      expected: undefined,
-    },
-    {
-      name: "cache expiry unknown: the conversation's model summarises",
-      config: { compactModel: "claude-haiku-4-5" },
-      expires: undefined,
-      expected: undefined,
-    },
-  ] as const)("$name", ({ config, expires, expected }) =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Hello"],
-        failReadsAfterRunning: true,
-        claude: claudeCompactSettings(config, expires),
-      });
-
-      yield* harness.start;
-
-      const started = harness.startRootRun.mock.calls[0]?.[0];
-      // Neither the run nor the thread ever takes the summarising model.
-      expect(started?.run.modelSelection.model).toBe("claude-sonnet-5-5");
-      expect(started?.compaction?.modelSelection?.model).toBe(expected);
-      expect(harness.events.some((event) => event.type === "thread.model-selection-updated")).toBe(
-        false,
-      );
-    }),
-  );
-
-  effectIt.effect("leaves a Haiku-sized window out when the thread is bigger than it", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const claude = claudeCompactSettings({ compactModel: "claude-haiku-4-5" }, CACHE_EXPIRED);
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Hello"],
-        failReadsAfterRunning: true,
-        claude: { ...claude, usages: [{ ...claude.usages[0]!, usedTokens: 300_000 }] },
-      });
-
-      yield* harness.start;
-
-      const started = harness.startRootRun.mock.calls[0]?.[0];
-      expect(started?.compaction).toEqual({ windowTooSmall: true });
-    }),
-  );
-
-  effectIt.effect("treats a hand-typed /compact like any other", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "  /COMPACT ",
-        previousMessages: ["Hello"],
-        failReadsAfterRunning: true,
-        claude: claudeCompactSettings({ compactModel: "claude-haiku-4-5" }, CACHE_EXPIRED),
-      });
-
-      yield* harness.start;
-
-      expect(harness.startRootRun.mock.calls[0]?.[0].compaction?.modelSelection?.model).toBe(
-        "claude-haiku-4-5",
-      );
-    }),
-  );
-
-  effectIt.effect("ignores the setting for an ordinary message", () =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text: "Continue",
-        previousMessages: ["Hello"],
-        failReadsAfterRunning: true,
-        claude: claudeCompactSettings({ compactModel: "claude-haiku-4-5" }, CACHE_EXPIRED),
-      });
-
-      yield* harness.start;
-
-      expect(harness.startRootRun.mock.calls[0]?.[0].compaction).toBeUndefined();
-    }),
-  );
-});
-
-describe("Claude compaction on another account", () => {
-  const SUMMARISER_INSTANCE = ProviderInstanceId.make("pi-personal");
-  const historyItem = (
-    id: string,
-    runId: string,
-    fields: Record<string, unknown>,
-  ): OrchestrationV2TurnItem => {
-    const at = DateTime.makeUnsafe("2026-09-04T11:00:00Z");
-    return {
-      id: TurnItemId.make(id),
-      threadId: ThreadId.make("thread-native-account-command"),
-      runId: RunId.make(runId),
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 1,
-      status: "completed",
-      title: null,
-      startedAt: at,
-      completedAt: at,
-      updatedAt: at,
-      ...fields,
-    } as unknown as OrchestrationV2TurnItem;
-  };
-  // Earlier runs of the thread, as the projection store holds them, and this run's `/compact`.
-  const threadHistory = [
-    historyItem("earlier-request", "run-earlier-1", {
-      type: "user_message",
-      messageId: MessageId.make("message-earlier-request"),
-      text: "Fix the login redirect",
-      createdBy: "user",
-      creationSource: "web",
-      inputIntent: "turn_start",
-      attachments: [],
-    }),
-    historyItem("earlier-tool", "run-earlier-2", {
-      type: "dynamic_tool",
-      toolName: "mcp__t3-code__task_status",
-      input: { taskId: "review-task-42" },
-      output: "still running",
-    }),
-    historyItem("earlier-reply", "run-earlier-2", {
-      type: "assistant_message",
-      messageId: MessageId.make("message-earlier-reply"),
-      text: "The redirect fix is waiting on review.",
-      createdBy: "agent",
-      creationSource: "provider",
-    }),
-    historyItem("compact-request", "run-native-account-command", {
-      type: "user_message",
-      messageId: MessageId.make("message-compact-request"),
-      text: "/compact",
-      createdBy: "user",
-      creationSource: "web",
-      inputIntent: "turn_start",
-      attachments: [],
-    }),
-  ];
-  const otherAccountSettings = (
-    config: {
-      compactModel?: string;
-      compactModelInstanceId?: string;
-      compactOnlyWhenCold?: boolean;
-    },
-    expiresAtIso?: string,
-  ) => claudeCompactSettings(config, expiresAtIso);
-
-  effectIt.effect("the other account summarises and the conversation opens a fresh session", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Fix the login redirect"],
-        nativeSession: true,
-        claude: otherAccountSettings(
-          {
-            compactModel: "deepseek-v4.1-flash",
-            compactModelInstanceId: SUMMARISER_INSTANCE,
-          },
-          CACHE_EXPIRED,
-        ),
-        summariser: {
-          instanceId: SUMMARISER_INSTANCE,
-          model: "deepseek-v4.1-flash",
-          summary: "The user is fixing the login redirect.",
-        },
-        history: threadHistory,
-      });
-
-      yield* harness.start;
-
-      // The summariser reads every earlier run, tool calls included, but not the `/compact` itself.
-      const transcript = harness.generateCompactionSummary.mock.calls[0]?.[0].transcript ?? "";
-      expect(transcript).toContain("Fix the login redirect");
-      expect(transcript).toContain("review-task-42");
-      expect(transcript).toContain("The redirect fix is waiting on review.");
-      expect(transcript).not.toContain("/compact");
-      // The thread's own provider never sees this compaction: T3 wrote the summary.
-      expect(harness.open).not.toHaveBeenCalled();
-      expect(harness.startRootRun).not.toHaveBeenCalled();
-      expect(harness.projection().runs.at(-1)?.status).toBe("completed");
-      expect(harness.projection().turnItems).toMatchObject([
-        {
-          type: "compaction",
-          status: "completed",
-          model: "deepseek-v4.1-flash",
-          summary: "The user is fixing the login redirect.",
-          beforeTokenCount: 150_000,
-        },
-      ]);
-      // The summary is the next session's whole conversation, and the old session is dropped.
-      const [handoff] = harness.projection().contextHandoffs;
-      expect(handoff).toMatchObject({
-        strategy: "full_thread_summary",
-        summaryText: "The user is fixing the login redirect.",
-      });
-      const thread = harness
-        .projection()
-        .providerThreads.find((candidate) => candidate.nativeThreadRef === null);
-      expect(thread).toMatchObject({ nativeThreadRef: null, contextUsage: null });
-      expect(thread?.handoffIds).toEqual([handoff?.id]);
-    }),
-  );
-
-  effectIt.effect("fails the compaction, keeping the conversation's session, when it errors", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Fix the login redirect"],
-        nativeSession: true,
-        claude: otherAccountSettings(
-          {
-            compactModel: "deepseek-v4.1-flash",
-            compactModelInstanceId: SUMMARISER_INSTANCE,
-          },
-          CACHE_EXPIRED,
-        ),
-        summariser: {
-          instanceId: SUMMARISER_INSTANCE,
-          model: "deepseek-v4.1-flash",
-          failure: new Error("the summariser is offline"),
-        },
-        history: threadHistory,
-      });
-
-      yield* harness.start;
-
-      expect(harness.startRootRun).not.toHaveBeenCalled();
-      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-      expect(harness.projection().turnItems).toMatchObject([
-        { type: "error", title: "Compacting context with deepseek-v4.1-flash failed" },
-      ]);
-      expect(harness.projection().contextHandoffs).toEqual([]);
-      expect(harness.projection().providerThreads[0]?.nativeThreadRef).not.toBeNull();
-    }),
-  );
-
-  effectIt.effect(
-    "the chore worker's next model writes the summary when the chosen one fails",
-    () =>
-      Effect.gen(function* () {
-        yield* setClaudeClock;
-        const FALLBACK_INSTANCE = ProviderInstanceId.make("pi-spare");
-        const harness = makeLocalCommandHarness({
-          text: "/compact",
-          previousMessages: ["Fix the login redirect"],
-          nativeSession: true,
-          history: threadHistory,
-          claude: otherAccountSettings(
-            {
-              compactModel: "deepseek-v4.1-flash",
-              compactModelInstanceId: SUMMARISER_INSTANCE,
-            },
-            CACHE_EXPIRED,
-          ),
-          summariser: {
-            instanceId: SUMMARISER_INSTANCE,
-            model: "deepseek-v4.1-flash",
-            failure: new Error("out of allowance"),
-          },
-          fallbackSummariser: {
-            instanceId: FALLBACK_INSTANCE,
-            model: "gpt-5.5-mini",
-            summary: "Fallback summary.",
-          },
-        });
-
-        yield* harness.start;
-
-        expect(harness.projection().runs.at(-1)?.status).toBe("completed");
-        expect(harness.projection().turnItems).toMatchObject([
-          { type: "compaction", model: "gpt-5.5-mini", summary: "Fallback summary." },
-        ]);
-      }),
-  );
-
-  effectIt.effect(
-    "refuses when another turn replaced the session while the summary was written",
-    () =>
-      Effect.gen(function* () {
-        yield* setClaudeClock;
-        const harness = makeLocalCommandHarness({
-          text: "/compact",
-          previousMessages: ["Fix the login redirect"],
-          nativeSession: true,
-          sessionMovedDuringSummary: true,
-          claude: otherAccountSettings(
-            {
-              compactModel: "deepseek-v4.1-flash",
-              compactModelInstanceId: SUMMARISER_INSTANCE,
-            },
-            CACHE_EXPIRED,
-          ),
-          summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
-          history: threadHistory,
-        });
-
-        yield* harness.start;
-
-        expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-        expect(harness.projection().turnItems).toMatchObject([
-          { type: "error", failure: { class: "validation_error" } },
-        ]);
-        expect(harness.projection().contextHandoffs).toEqual([]);
-      }),
-  );
-
-  effectIt.effect("keeps the session when the thread has nothing to summarise", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Fix the login redirect"],
-        nativeSession: true,
-        claude: otherAccountSettings(
-          {
-            compactModel: "deepseek-v4.1-flash",
-            compactModelInstanceId: SUMMARISER_INSTANCE,
-          },
-          CACHE_EXPIRED,
-        ),
-        summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
-        history: threadHistory.filter((item) => item.runId === "run-native-account-command"),
-      });
-
-      yield* harness.start;
-
-      expect(harness.generateCompactionSummary).not.toHaveBeenCalled();
-      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-      expect(harness.projection().turnItems).toMatchObject([
-        { type: "error", title: "Compacting context with deepseek-v4.1-flash failed" },
-      ]);
-      expect(harness.projection().contextHandoffs).toEqual([]);
-      expect(harness.projection().providerThreads[0]?.nativeThreadRef).not.toBeNull();
-    }),
-  );
-
-  effectIt.effect("refuses while the thread's own work is still running", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Fix the login redirect"],
-        nativeSession: true,
-        backgroundTasks: 1,
-        claude: otherAccountSettings(
-          {
-            compactModel: "deepseek-v4.1-flash",
-            compactModelInstanceId: SUMMARISER_INSTANCE,
-          },
-          CACHE_EXPIRED,
-        ),
-        summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
-      });
-
-      yield* harness.start;
-
-      expect(harness.projection().runs.at(-1)?.status).toBe("failed");
-      expect(harness.projection().turnItems).toMatchObject([
-        { type: "error", failure: { class: "validation_error" } },
-      ]);
-      expect(harness.projection().providerThreads[0]?.nativeThreadRef).not.toBeNull();
-    }),
-  );
-
-  effectIt.effect(
-    "with no model set, a cold compaction goes to the chore worker's first model",
-    () =>
-      Effect.gen(function* () {
-        yield* setClaudeClock;
-        const harness = makeLocalCommandHarness({
-          text: "/compact",
-          previousMessages: ["Fix the login redirect"],
-          nativeSession: true,
-          history: threadHistory,
-          claude: otherAccountSettings({}, CACHE_EXPIRED),
-          fallbackSummariser: {
-            instanceId: ProviderInstanceId.make("pi-spare"),
-            model: "gpt-5.5-mini",
-            summary: "Chore worker summary.",
-          },
-        });
-
-        yield* harness.start;
-
-        expect(harness.startRootRun).not.toHaveBeenCalled();
-        expect(harness.projection().turnItems).toMatchObject([
-          { type: "compaction", model: "gpt-5.5-mini", summary: "Chore worker summary." },
-        ]);
-      }),
-  );
-
-  effectIt.effect("with no model set and no chore worker model, the conversation compacts", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Fix the login redirect"],
-        nativeSession: true,
-        failReadsAfterRunning: true,
-        claude: otherAccountSettings({}, CACHE_EXPIRED),
-      });
-
-      yield* harness.start;
-
-      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
-      expect(harness.startRootRun.mock.calls[0]?.[0].compaction).toBeUndefined();
-    }),
-  );
-
-  effectIt.effect("the conversation's own account still compacts in place while warm", () =>
-    Effect.gen(function* () {
-      yield* setClaudeClock;
-      const harness = makeLocalCommandHarness({
-        text: "/compact",
-        previousMessages: ["Fix the login redirect"],
-        nativeSession: true,
-        failReadsAfterRunning: true,
-        claude: otherAccountSettings(
-          {
-            compactModel: "deepseek-v4.1-flash",
-            compactModelInstanceId: SUMMARISER_INSTANCE,
-          },
-          CACHE_WARM,
-        ),
-        summariser: { instanceId: SUMMARISER_INSTANCE, model: "deepseek-v4.1-flash" },
-      });
-
-      yield* harness.start;
-
-      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
-      expect(harness.startRootRun.mock.calls[0]?.[0].compaction).toBeUndefined();
-      expect(harness.projection().contextHandoffs).toEqual([]);
-    }),
-  );
-});
 effectIt.effect.each([
   { name: "an agent", createdBy: "agent" as const },
   // A scheduled delivery keeps its task author's createdBy.
@@ -3934,550 +2966,3 @@ effectIt.effect.each([
     );
   }),
 );
-
-const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
-const claudeResumeLayer = Layer.mergeAll(
-  IdAllocator.layer,
-  McpProviderSessions.layer,
-  Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-);
-
-describe("Claude resume without a transcript", () => {
-  const earlierTurn = (text: string): OrchestrationV2TurnItem => {
-    const now = DateTime.makeUnsafe("2026-09-04T11:00:00Z");
-    return {
-      id: TurnItemId.make("turn-item-earlier"),
-      threadId: ThreadId.make("thread-native-account-command"),
-      runId: null,
-      nodeId: null,
-      providerThreadId: null,
-      providerTurnId: null,
-      nativeItemRef: null,
-      parentItemId: null,
-      ordinal: 1,
-      status: "completed",
-      title: null,
-      startedAt: now,
-      completedAt: now,
-      updatedAt: now,
-      messageId: MessageId.make("message-earlier"),
-      text,
-      createdBy: "user",
-      creationSource: "server",
-      type: "user_message",
-      inputIntent: "turn_start",
-      attachments: [],
-    };
-  };
-
-  /** Starts the next turn of a Claude thread whose native session is `existing-session`. */
-  const startClaudeContinuation = Effect.fn("test.startClaudeContinuation")(function* (
-    prepareConfigDir: (
-      configDir: string,
-    ) => Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>,
-  ) {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-pruned-" });
-    // The CLI behind whichever native session the turn opens: what it was sent, and its replies.
-    const prompts: Array<string> = [];
-    const replies = yield* Queue.unbounded<ClaudeAgentSdk.SDKMessage>();
-    yield* prepareConfigDir(configDir);
-    const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
-      instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-      settings: DEFAULT_CLAUDE_SETTINGS,
-      environment: { CLAUDE_CONFIG_DIR: configDir },
-      attachmentsDir: configDir,
-      fileSystem,
-      path: yield* Path.Path,
-      random: yield* SecureRandom.SecureRandom,
-      idAllocator: yield* IdAllocator.IdAllocatorV2,
-      queryRunner: {
-        allocateSessionId: Effect.succeed("replacement-session"),
-        open: () =>
-          Effect.succeed({
-            messages: Stream.fromQueue(replies),
-            offer: (message) =>
-              Effect.sync(() => {
-                prompts.push(JSON.stringify(message.message.content));
-              }),
-            setModel: () => Effect.void,
-            mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
-            mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
-            reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
-            applyFlagSettings: () => Effect.void,
-            setPermissionMode: () => Effect.void,
-            renameSession: () => Effect.void,
-            backgroundTasks: () => Effect.succeed(false),
-            mcpServerStatus: Effect.succeed([]),
-            readMcpResource: () => Effect.die("unexpected MCP resource read"),
-            callMcpTool: () => Effect.die("unexpected MCP tool call"),
-            listPermissionRules: Effect.die("unexpected permission rules read"),
-            stopTask: () => Effect.void,
-            interrupt: Effect.void,
-            close: Queue.shutdown(replies),
-          }),
-        forkSession: () => Effect.die("unused"),
-        subagentLaunchToolUseId: () => Effect.succeed(null),
-        subagentModel: () => Effect.succeed(null),
-        assertComplete: Effect.void,
-      },
-    });
-    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      cwd: "/tmp/native-account-command",
-    });
-    const resumeSession = yield* adapter.openSession({
-      threadId: ThreadId.make("thread-native-account-command"),
-      providerSessionId: ProviderSessionId.make("new-provider-session"),
-      modelSelection: {
-        instanceId: ProviderInstanceId.make("claudeAgent"),
-        model: "claude-sonnet-5-5",
-      },
-      runtimePolicy,
-    });
-    const terminal = yield* resumeSession.events.pipe(
-      Stream.filter((event) => event.type === "turn.terminal"),
-      Stream.runHead,
-      Effect.forkScoped,
-    );
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      claude: { usages: [] },
-      nativeSession: true,
-      deliverTurn: true,
-      resumeSession,
-      history: [earlierTurn("Remember the launch codename is Bluebird.")],
-    });
-    yield* harness.start;
-    // The CLI answers the turn it was sent.
-    const nativeSessionId =
-      harness.startRootRun.mock.calls[0]?.[0].providerThread.nativeThreadRef?.nativeId;
-    yield* Queue.offer(replies, {
-      type: "result",
-      subtype: "success",
-      duration_ms: 10,
-      duration_api_ms: 10,
-      is_error: false,
-      num_turns: 1,
-      result: "Bluebird.",
-      stop_reason: "end_turn",
-      total_cost_usd: 0,
-      usage: {
-        input_tokens: 1,
-        output_tokens: 1,
-        cache_creation_input_tokens: 0,
-        cache_read_input_tokens: 0,
-      },
-      modelUsage: {},
-      permission_denials: [],
-      uuid: "00000000-0000-4000-8000-000000000308",
-      session_id: nativeSessionId,
-      terminal_reason: "completed",
-    } as unknown as ClaudeAgentSdk.SDKMessage);
-    return { harness, prompts, terminal: Option.getOrUndefined(yield* Fiber.join(terminal)) };
-  });
-
-  const writeTranscript = (configDir: string, sessionId: string) =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const projectDir = path.join(configDir, "projects", "-tmp-native-account-command");
-      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
-      yield* fileSystem.writeFileString(
-        path.join(projectDir, `${sessionId}.jsonl`),
-        `{"type":"user","message":{"role":"user","content":"hello"},"sessionId":"${sessionId}"}\n`,
-      );
-    });
-
-  for (const [name, prepare] of [
-    // Claude's cleanup removed this session's transcript; other sessions' remain.
-    ["the transcript is gone", (dir: string) => writeTranscript(dir, "another-session")],
-    ["the account has no projects folder", () => Effect.void],
-  ] as const) {
-    effectIt.effect(`starts a fresh session with the thread's history when ${name}`, () =>
-      Effect.gen(function* () {
-        const { harness, prompts, terminal } = yield* startClaudeContinuation(prepare);
-
-        const transfer = harness.events.find((event) => event.type === "context-transfer.updated");
-        expect(transfer?.payload).toMatchObject({
-          type: "provider_handoff",
-          status: "resolved_portable",
-        });
-        expect(String(transfer?.payload.id)).toContain("provider_resume_fallback");
-        const handoff = harness.projection().contextHandoffs[0];
-        expect(handoff).toMatchObject({
-          strategy: "full_thread_summary",
-          transferId: transfer?.payload.id,
-        });
-        expect(JSON.stringify(handoff)).toContain("Bluebird");
-        expect(harness.startRootRun).toHaveBeenCalledTimes(1);
-        const started = harness.startRootRun.mock.calls[0]![0];
-        expect(started.providerThread.nativeThreadRef?.nativeId).toBe("replacement-session");
-        // The replacement session's first prompt carries the earlier turn, and the turn completes.
-        expect(prompts).toHaveLength(1);
-        expect(prompts[0]).toContain("Bluebird");
-        expect(prompts[0]).toContain("Continue");
-        expect(terminal).toMatchObject({ status: "completed", failure: null });
-      }).pipe(Effect.scoped, Effect.provide(claudeResumeLayer)),
-    );
-  }
-
-  effectIt.effect("resumes the native session with no handoff while its transcript remains", () =>
-    Effect.gen(function* () {
-      const { harness, prompts, terminal } = yield* startClaudeContinuation((dir) =>
-        writeTranscript(dir, "existing-session"),
-      );
-
-      expect(harness.events.some((event) => event.type === "context-transfer.updated")).toBe(false);
-      expect(harness.projection().contextHandoffs).toEqual([]);
-      const started = harness.startRootRun.mock.calls[0]![0];
-      expect(started.providerThread.nativeThreadRef?.nativeId).toBe("existing-session");
-      expect(prompts).toHaveLength(1);
-      expect(prompts[0]).not.toContain("Bluebird");
-      expect(terminal).toMatchObject({ status: "completed", failure: null });
-    }).pipe(Effect.scoped, Effect.provide(claudeResumeLayer)),
-  );
-});
-
-effectIt.effect.each(["legacy", "canonical"] as const)(
-  "resume failure replaces a %s native session with canonical registration",
-  (registration) =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text: "Continue",
-        claude: { usages: [] },
-        nativeSession: true,
-        deliverTurn: true,
-        nativeResumeFails: true,
-        agentMcpRegistration: registration,
-        history: [],
-      });
-      yield* harness.start;
-      expect(harness.open.mock.calls.map(([input]) => input.agentMcpRegistration)).toEqual(
-        registration === "legacy" ? ["legacy", "canonical"] : ["canonical"],
-      );
-      expect(harness.startRootRun).toHaveBeenCalledTimes(1);
-      expect(harness.startRootRun.mock.calls[0]![0].providerThread).toMatchObject({
-        nativeThreadRef: { nativeId: "fresh-session" },
-        nativeMetadata: { agentMcpRegistration: "canonical" },
-      });
-      if (registration === "legacy")
-        expect(harness.open.mock.calls[1]![0]).not.toHaveProperty("initialNativeThreadId");
-    }),
-);
-
-effectIt.effect("same-choice native resume opens once without creating a replacement", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      claude: { usages: [] },
-      nativeSession: true,
-      deliverTurn: true,
-      agentMcpRegistration: "legacy",
-    });
-    yield* harness.start;
-    expect(harness.open).toHaveBeenCalledTimes(1);
-    expect(harness.open.mock.calls[0]![0].agentMcpRegistration).toBe("legacy");
-    expect(harness.startRootRun.mock.calls[0]![0].providerThread.nativeThreadRef?.nativeId).toBe(
-      "existing-session",
-    );
-  }),
-);
-
-effectIt.effect("a native fork resolves legacy source registration before runtime launch", () =>
-  Effect.gen(function* () {
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      claude: { usages: [] },
-      deliverTurn: true,
-    });
-    const projection = harness.projection();
-    const sourceThreadId = ThreadId.make("legacy-fork-source");
-    const sourceRunId = RunId.make("legacy-source-run");
-    const source = {
-      ...projection.providerThreads[0]!,
-      id: ProviderThreadId.make("legacy-source-provider"),
-      appThreadId: sourceThreadId,
-      nativeThreadRef: {
-        driver: projection.providerThreads[0]!.driver,
-        nativeId: "legacy-source",
-        strength: "strong" as const,
-      },
-    };
-    const target = projection.providerThreads[0]!;
-    harness.setProjection({
-      ...projection,
-      providerThreads: [...projection.providerThreads, source],
-      runs: [
-        ...projection.runs,
-        {
-          ...projection.runs[0]!,
-          id: sourceRunId,
-          threadId: sourceThreadId,
-          providerThreadId: source.id,
-          status: "completed",
-          completedAt: projection.updatedAt,
-        },
-      ],
-      contextTransfers: [
-        {
-          id: ContextTransferId.make("legacy-fork"),
-          type: "fork",
-          sourceThreadId,
-          targetThreadId: projection.thread.id,
-          sourcePoint: { threadId: sourceThreadId, runId: sourceRunId },
-          basePoint: null,
-          sourceProviderInstanceId: source.providerInstanceId,
-          targetProviderInstanceId: target.providerInstanceId,
-          targetRunId: projection.runs[0]!.id,
-          status: "pending",
-          resolution: null,
-          createdBy: "user",
-          error: null,
-          createdAt: projection.updatedAt,
-          updatedAt: projection.updatedAt,
-          consumedAt: null,
-        },
-      ],
-    });
-    const open = harness.open.getMockImplementation()!;
-    harness.open.mockImplementation((input) =>
-      open(input).pipe(
-        Effect.map((runtime) => ({
-          ...runtime,
-          forkThread: () =>
-            Effect.succeed({
-              ...target,
-              nativeThreadRef: {
-                driver: target.driver,
-                nativeId: "forked-native",
-                strength: "strong" as const,
-              },
-              nativeMetadata: { agentMcpRegistration: input.agentMcpRegistration },
-            }),
-        })),
-      ),
-    );
-    yield* harness.start;
-    expect(harness.open.mock.calls[0]![0].agentMcpRegistration).toBe("legacy");
-    expect(harness.open.mock.calls[0]![0]).not.toHaveProperty("initialNativeThreadId");
-    expect(
-      harness.startRootRun.mock.calls[0]![0].providerThread.nativeMetadata?.agentMcpRegistration,
-    ).toBe("legacy");
-  }),
-);
-
-effectIt.effect(
-  "cancellation during canonical reopening keeps queued input and does not start the replacement",
-  () =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text: "Continue",
-        claude: { usages: [] },
-        nativeSession: true,
-        deliverTurn: true,
-        nativeResumeFails: true,
-        agentMcpRegistration: "legacy",
-        history: [],
-      });
-      const projection = harness.projection();
-      const queued = {
-        ...projection.runs[0]!,
-        id: RunId.make("queued-after-registration-transition"),
-        status: "queued" as const,
-      };
-      const queuedMessage = {
-        ...projection.messages[0]!,
-        id: MessageId.make("queued-input-after-transition"),
-        runId: queued.id,
-        text: "Keep this queued input",
-      };
-      harness.setProjection({
-        ...projection,
-        runs: [...projection.runs, queued],
-        messages: [...projection.messages, queuedMessage],
-      });
-      const open = harness.open.getMockImplementation()!;
-      let opened = 0;
-      harness.open.mockImplementation((input) =>
-        open(input).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              if (++opened !== 2) return;
-              const current = harness.projection();
-              harness.setProjection({
-                ...current,
-                runs: current.runs.map((run) =>
-                  run.id === projection.runs[0]!.id
-                    ? { ...run, status: "interrupted", completedAt: projection.updatedAt }
-                    : run,
-                ),
-              });
-            }),
-          ),
-        ),
-      );
-      yield* harness.start;
-      expect(harness.open).toHaveBeenCalledTimes(2);
-      expect(harness.startRootRun).not.toHaveBeenCalled();
-      expect(harness.projection().runs.find((run) => run.id === queued.id)).toEqual(queued);
-      expect(
-        harness.projection().messages.find((message) => message.id === queuedMessage.id),
-      ).toEqual(queuedMessage);
-    }),
-);
-
-effectIt.effect.each([true, false])(
-  "samples video at turn start when ffmpeg availability is %s",
-  (available) =>
-    Effect.gen(function* () {
-      const config = yield* ServerConfig.ServerConfig;
-      const fs = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const runner = yield* ProcessRunner.ProcessRunner;
-      if (available && !(yield* VideoFrames.ffmpegAvailable)) {
-        yield* Effect.logWarning("Skipping real turn video fixture: ffmpeg is absent from PATH");
-        return;
-      }
-      const attachment: ChatAttachment = {
-        type: "file",
-        id: "thread-00000000-0000-4000-8000-000000000001-mp4",
-        name: "clip.mp4",
-        mimeType: "video/mp4",
-        sizeBytes: 10,
-      };
-      if (available) {
-        const generated = yield* runner.run({
-          command: "ffmpeg",
-          args: [
-            "-nostdin",
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=red:s=32x32:r=25:d=1",
-            "-c:v",
-            "mpeg4",
-            "-y",
-            path.join(config.attachmentsDir, `${attachment.id}.mp4`),
-          ],
-        });
-        expect(generated.code).toBe(0);
-      }
-      const worktree = yield* fs.makeTempDirectoryScoped();
-      const harness = makeLocalCommandHarness({
-        text: "Describe this video",
-        worktreePath: worktree,
-        fileSystem: fs,
-        attachments: [attachment],
-        attachmentsDir: config.attachmentsDir,
-        failReadsAfterRunning: true,
-        ...(available ? {} : { processEnvironment: { PATH: "" } }),
-      });
-      yield* harness.start;
-      const message = harness.startRootRun.mock.calls[0]?.[0].message;
-      expect(message?.attachments).toEqual([attachment]);
-      if (available) expect(message?.videoFrames).toHaveLength(12);
-      else expect(message).not.toHaveProperty("videoFrames");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        ProcessRunner.layer.pipe(
-          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "turn-video-test-" })),
-          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-        ),
-      ),
-    ),
-);
-
-effectIt.effect("fails the run instead of replacing a native thread another client holds", () =>
-  Effect.gen(function* () {
-    const detail = "This conversation is open in another Codex client.";
-    const harness = makeLocalCommandHarness({
-      text: "Continue",
-      resumeFailure: new ProviderAdapter.ProviderAdapterThreadInUseError({
-        driver: ProviderDriverKind.make("codex"),
-        providerThreadId: ProviderThreadId.make("new-provider-thread"),
-        detail,
-        cause: new Error("thread native-resume-thread already has an active writer"),
-      }),
-    });
-
-    const exit = yield* Effect.exit(harness.start);
-
-    expect(harness.fallbackEnsureThread).not.toHaveBeenCalled();
-    expect(exit._tag).toBe("Success");
-    expect(harness.startRootRun).not.toHaveBeenCalled();
-    const projection = harness.projection();
-    expect(projection.providerThreads.at(-1)?.nativeThreadRef?.nativeId).toBe(
-      "native-resume-thread",
-    );
-    expect(projection.contextHandoffs).toEqual([]);
-    expect(projection.runs.at(-1)).toMatchObject({ status: "failed", startedAt: null });
-    expect(projection.turnItems).toMatchObject([
-      {
-        type: "error",
-        title: "Provider turn failed to start",
-        failure: { class: "provider_error", message: detail },
-      },
-    ]);
-  }),
-);
-
-for (const kind of ["ordinary", "wake", "compact", "goal"] as const) {
-  effectIt.effect(`Arc run context is delivered only on ordinary provider turns: ${kind}`, () =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text:
-          kind === "compact" ? "/compact" : kind === "goal" ? "/goal Finish the Arc" : "Continue",
-        deliverTurn: true,
-        previousMessages: ["Earlier work"],
-        ...(kind === "compact" ? { nativeSession: true } : {}),
-      });
-      const projection = harness.projection();
-      const messageId =
-        kind === "wake"
-          ? MessageId.make("message:arc-run-wake:continue:earlier-run")
-          : projection.runs.at(-1)!.userMessageId;
-      harness.setProjection({
-        ...projection,
-        thread: {
-          ...projection.thread,
-          arcRun: {
-            arc: { number: 12, ref: "T3-ARC-12" },
-            plan: [102, 101],
-            current: 102,
-            state: "active",
-            startedAt: "2026-09-04T10:00:00.000Z",
-            progressAt: "2026-09-04T10:00:00.000Z",
-            ceilingSince: "2026-09-04T10:00:00.000Z",
-            checkpoint: { phase: "Implementing", at: "2026-09-04T10:00:00.000Z" },
-          },
-        },
-        messages: projection.messages.map((message) =>
-          message.id === projection.runs.at(-1)!.userMessageId
-            ? { ...message, id: messageId }
-            : message,
-        ),
-        runs: projection.runs.map((run) =>
-          run.id === projection.runs.at(-1)!.id ? { ...run, userMessageId: messageId } : run,
-        ),
-      });
-      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-      yield* harness.start;
-      expect(harness.startTurn).toHaveBeenCalledOnce();
-      const text = harness.startTurn.mock.calls[0]![0].message.text;
-      if (kind === "ordinary") {
-        expect(text).toContain("Arc lead for T3-ARC-12");
-        expect(text).toContain("#102 → #101");
-        expect(text).toContain("current Spec: #102");
-        expect(text).toContain("last checkpoint: Implementing");
-      } else {
-        expect(text).not.toContain("Arc lead for T3-ARC-12");
-        expect(text).not.toContain("Your plan, in order");
-      }
-    }),
-  );
-}

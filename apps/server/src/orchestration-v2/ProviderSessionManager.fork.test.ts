@@ -49,6 +49,18 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ProviderSessionManager from "./ProviderSessionManager.ts";
 import * as CommandOutputHub from "./CommandOutputHub.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import * as AgentMcpServers from "@t3tools/provider-core/server/AgentMcpServers";
+import {
+  ServerSettingsError,
+  type ThreadToolOverrides,
+  type McpServerProjectOverrides,
+  type ServerSettings as ServerSettingsType,
+} from "@t3tools/contracts";
+import * as DeviceService from "../device/DeviceService.ts";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as EffectOutbox from "./EffectOutbox.ts";
+import * as PortScanner from "../preview/PortScanner.ts";
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
@@ -253,6 +265,7 @@ function makeThreadCreatedEvent(input: {
   readonly managedBrowser?: boolean;
   readonly delegatedBy?: ThreadId;
   readonly agentTask?: Partial<NonNullable<OrchestrationV2AppThread["agentTask"]>>;
+  readonly toolOverrides?: ThreadToolOverrides;
 }) {
   return Effect.gen(function* () {
     const projectId =
@@ -316,6 +329,7 @@ function makeThreadCreatedEvent(input: {
             },
           }
         : {}),
+      ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
     };
     return {
       id: yield* input.idAllocator.allocate.event({ threadId: input.threadId }),
@@ -343,6 +357,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
     readonly capabilities?: OrchestrationV2ProviderCapabilities;
     readonly extensionStatuses?: OrchestrationV2ProviderSession["extensionStatuses"];
+    readonly startupPhase?: string;
     readonly mcpConfigs?: Ref.Ref<
       ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
     >;
@@ -353,6 +368,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
     readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
     readonly backgroundTasksEndWithProcess?: boolean;
+    readonly canResumeAfterRestart?: boolean;
+    readonly runtimeIdleTimeoutMs?: number;
     readonly hangSessionScopeClose?: boolean;
     readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
     readonly interruptTurn?: Effect.Effect<void>;
@@ -361,6 +378,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     readonly archive?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
     readonly spawnBeforeOpen?: boolean;
     readonly scopeCloseReached?: Deferred.Deferred<void>;
+    readonly scopeCloseGate?: Deferred.Deferred<void>;
     readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
   } = {},
 ) {
@@ -376,11 +394,20 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
     ),
   );
   // Register after countClose to wedge teardown before its finalizer, matching a provider stream that never yields.
+  // A gate holds only the first scope close; later sessions close normally.
   const hangClose = Effect.addFinalizer(() =>
     (options.scopeCloseReached === undefined
-      ? Effect.void
+      ? Effect.succeed(true)
       : Deferred.succeed(options.scopeCloseReached, undefined)
-    ).pipe(Effect.andThen(Effect.never)),
+    ).pipe(
+      Effect.flatMap((first) =>
+        options.scopeCloseGate === undefined
+          ? Effect.never
+          : first
+            ? Deferred.await(options.scopeCloseGate)
+            : Effect.void,
+      ),
+    ),
   );
   return ProviderAdapter.ProviderAdapterV2.of({
     instanceId: ProviderInstanceId.make("codex"),
@@ -415,6 +442,7 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.extensionStatuses === undefined
             ? {}
             : { extensionStatuses: options.extensionStatuses }),
+          ...(options.startupPhase === undefined ? {} : { startupPhase: options.startupPhase }),
         };
         yield* Ref.update(state, (current) => {
           const eventQueues = new Map(current.eventQueues);
@@ -463,6 +491,12 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
           ...(options.backgroundTasksEndWithProcess === false
             ? {}
             : { backgroundTasksEndWithProcess: true as const }),
+          ...(options.canResumeAfterRestart === undefined
+            ? {}
+            : { canResumeAfterRestart: options.canResumeAfterRestart }),
+          ...(options.runtimeIdleTimeoutMs === undefined
+            ? {}
+            : { idleTimeoutMs: options.runtimeIdleTimeoutMs }),
           ...(options.hasPendingBackgroundWork === undefined
             ? {}
             : { hasPendingBackgroundWork: options.hasPendingBackgroundWork }),
@@ -478,6 +512,8 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
               resumeCount: current.resumeCount + 1,
             })).pipe(Effect.as(threadInput.providerThread)),
           startTurn: () => options.startTurn ?? Effect.void,
+          resumeTurn: () => options.startTurn ?? Effect.void,
+          compactThread: () => options.startTurn ?? Effect.void,
           steerTurn: () => Effect.void,
           interruptTurn: () =>
             Ref.update(state, (current) => ({
@@ -516,12 +552,13 @@ const makeProviderAdapter = Effect.fnUntraced(function* (
 
 function layerTest(input: {
   readonly state: Ref.Ref<TestProviderRuntimeState>;
-  readonly idleTimeoutMs: number;
+  readonly idleTimeoutMs?: number;
   readonly maxIdlePinMs?: number;
   readonly failEventStream?: boolean;
   readonly normalizeThreadLoadModelSelection?: (selection: ModelSelection) => ModelSelection;
   readonly capabilities?: OrchestrationV2ProviderCapabilities;
   readonly extensionStatuses?: OrchestrationV2ProviderSession["extensionStatuses"];
+  readonly startupPhase?: string;
   readonly mcpConfigs?: Ref.Ref<
     ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
   >;
@@ -541,6 +578,8 @@ function layerTest(input: {
   readonly hasPendingBackgroundWork?: Effect.Effect<boolean>;
   readonly hasPendingBackgroundWorkForThread?: Effect.Effect<boolean>;
   readonly backgroundTasksEndWithProcess?: boolean;
+  readonly canResumeAfterRestart?: boolean;
+  readonly runtimeIdleTimeoutMs?: number;
   readonly hangSessionScopeClose?: boolean;
   readonly startTurn?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
   readonly interruptTurn?: Effect.Effect<void>;
@@ -549,11 +588,19 @@ function layerTest(input: {
   readonly archive?: Effect.Effect<void, ProviderAdapter.ProviderAdapterProtocolError>;
   readonly spawnBeforeOpen?: boolean;
   readonly scopeCloseReached?: Deferred.Deferred<void>;
+  readonly scopeCloseGate?: Deferred.Deferred<void>;
   readonly eventStreamsEnded?: Queue.Queue<ProviderSessionId>;
+  readonly retired?: Deferred.Deferred<void>;
   readonly releaseRecorded?: Deferred.Deferred<void>;
+  readonly pauseReleaseStatusWrite?: {
+    readonly paused: Deferred.Deferred<void>;
+    readonly resume: Deferred.Deferred<void>;
+  };
   readonly serverSettingsLayer?: ReturnType<typeof ServerSettings.layerTest>;
   readonly projectServiceLayer?: Layer.Layer<ProjectService.ProjectService>;
+  readonly deviceServiceLayer?: Layer.Layer<DeviceService.DeviceService>;
   readonly installationGateLayer?: Layer.Layer<ProviderInstallationGate.ProviderInstallationGate>;
+  readonly portDiscoveryLayer?: Layer.Layer<PortScanner.PortDiscovery>;
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -569,7 +616,9 @@ function layerTest(input: {
             ? layerFailingReleaseEventSink
             : input.releaseRecorded !== undefined
               ? layerReleaseRecordedEventSink(input.releaseRecorded)
-              : layerTestEventSink;
+              : input.pauseReleaseStatusWrite !== undefined
+                ? layerPausingReleaseStatusEventSink(input.pauseReleaseStatusWrite)
+                : layerTestEventSink;
   const layerRegistry = Layer.unwrap(
     makeProviderAdapter(input.state, {
       failEventStream: input.failEventStream ?? false,
@@ -580,6 +629,7 @@ function layerTest(input: {
       ...(input.extensionStatuses === undefined
         ? {}
         : { extensionStatuses: input.extensionStatuses }),
+      ...(input.startupPhase === undefined ? {} : { startupPhase: input.startupPhase }),
       ...(input.mcpConfigs === undefined ? {} : { mcpConfigs: input.mcpConfigs }),
       ...(input.beforeOpen === undefined ? {} : { beforeOpen: input.beforeOpen }),
       ...(input.hasPendingBackgroundWork === undefined
@@ -591,6 +641,12 @@ function layerTest(input: {
       ...(input.backgroundTasksEndWithProcess === undefined
         ? {}
         : { backgroundTasksEndWithProcess: input.backgroundTasksEndWithProcess }),
+      ...(input.canResumeAfterRestart === undefined
+        ? {}
+        : { canResumeAfterRestart: input.canResumeAfterRestart }),
+      ...(input.runtimeIdleTimeoutMs === undefined
+        ? {}
+        : { runtimeIdleTimeoutMs: input.runtimeIdleTimeoutMs }),
       ...(input.hangSessionScopeClose === undefined
         ? {}
         : { hangSessionScopeClose: input.hangSessionScopeClose }),
@@ -603,10 +659,19 @@ function layerTest(input: {
       ...(input.scopeCloseReached === undefined
         ? {}
         : { scopeCloseReached: input.scopeCloseReached }),
+      ...(input.scopeCloseGate === undefined ? {} : { scopeCloseGate: input.scopeCloseGate }),
       ...(input.eventStreamsEnded === undefined
         ? {}
         : { eventStreamsEnded: input.eventStreamsEnded }),
-    }).pipe(Effect.map(ProviderAdapterRegistry.layerSingle)),
+    }).pipe(
+      Effect.map((adapter) =>
+        ProviderAdapterRegistry.layerSingle(
+          input.retired === undefined
+            ? adapter
+            : { ...adapter, retired: Deferred.await(input.retired) },
+        ),
+      ),
+    ),
   );
   const layerConfiguredMcpRegistry =
     input.pauseResolve === undefined
@@ -631,12 +696,13 @@ function layerTest(input: {
   return Layer.mergeAll(
     layerTestStores,
     layerConfiguredEventSink,
+    EffectOutbox.layer.pipe(Layer.provide(layerTestDatabase)),
     IdAllocator.layer,
     layerConfiguredMcpRegistry,
     McpProviderSessions.layer,
     ThreadCommandExecutor.layer,
     ProviderSessionManager.layerWithOptions({
-      idleTimeoutMs: input.idleTimeoutMs,
+      ...(input.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: input.idleTimeoutMs }),
       ...(input.maxIdlePinMs === undefined ? {} : { maxIdlePinMs: input.maxIdlePinMs }),
     }).pipe(
       Layer.provide(
@@ -654,6 +720,8 @@ function layerTest(input: {
           ThreadCommandExecutor.layer,
           ...(input.serverSettingsLayer === undefined ? [] : [input.serverSettingsLayer]),
           ...(input.projectServiceLayer === undefined ? [] : [input.projectServiceLayer]),
+          ...(input.deviceServiceLayer === undefined ? [] : [input.deviceServiceLayer]),
+          ...(input.portDiscoveryLayer === undefined ? [] : [input.portDiscoveryLayer]),
         ),
       ),
     ),
@@ -726,6 +794,7 @@ function runBrowserAccessScenario(input: {
   readonly projectServicePresent?: boolean;
   readonly agentBrowserBackends?: import("@t3tools/contracts").AgentBrowserBackends;
   readonly deviceOverride?: boolean;
+  readonly deviceConfigured?: boolean;
   readonly managedBrowser?: boolean;
   readonly enableAgentDeviceAccess?: boolean;
   readonly enableDeviceSupport?: boolean;
@@ -734,6 +803,10 @@ function runBrowserAccessScenario(input: {
   readonly projectReadFails?: boolean;
   readonly delegatedBy?: ThreadId;
   readonly agentTask?: Partial<NonNullable<OrchestrationV2AppThread["agentTask"]>>;
+  readonly toolOverrides?: ThreadToolOverrides;
+  readonly settingsUnreadable?: boolean;
+  readonly mcpServers?: ServerSettingsType["mcpServers"];
+  readonly projectMcpServers?: McpServerProjectOverrides;
 }) {
   return Effect.gen(function* () {
     const state = yield* Ref.make(emptyState);
@@ -779,6 +852,7 @@ function runBrowserAccessScenario(input: {
               ...(input.managedBrowser ? { managedBrowser: true } : {}),
               ...(input.delegatedBy === undefined ? {} : { delegatedBy: input.delegatedBy }),
               ...(input.agentTask === undefined ? {} : { agentTask: input.agentTask }),
+              ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
             }),
           ],
         });
@@ -797,36 +871,69 @@ function runBrowserAccessScenario(input: {
           state,
           idleTimeoutMs: 1_000,
           mcpConfigs,
+          deviceServiceLayer: Layer.mock(DeviceService.DeviceService)({
+            state: Effect.succeed({
+              devices: [],
+              hosts:
+                input.deviceConfigured === false
+                  ? []
+                  : [
+                      {
+                        id: "local",
+                        kind: "local",
+                        label: "This machine",
+                        platforms: [{ platform: "ios", available: true }],
+                        hubInstalled: true,
+                        agentDeviceInstalled: true,
+                      },
+                    ],
+              hostStatus: "ready",
+              hostStatuses: {},
+              sessions: [],
+              onboardingCompleted: true,
+              agentAccessEnabled: true,
+              hubBasePath: "/api/device-hub",
+              revision: 1,
+            }),
+          }),
           ...(input.projectServicePresent === false
             ? {}
             : { projectServiceLayer: layerProjectService }),
-          serverSettingsLayer: ServerSettings.layerTest({
-            enableAgentBrowserAccess: input.enableAgentBrowserAccess,
-            ...(input.agentBrowserBackends === undefined
-              ? {}
-              : { agentBrowserBackends: input.agentBrowserBackends }),
-            ...(input.enableAgentDeviceAccess === undefined
-              ? {}
-              : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
-            ...(input.enableDeviceSupport === undefined
-              ? {}
-              : { enableDeviceSupport: input.enableDeviceSupport }),
-            projectSettingsOverrides: {
-              ...(input.otherProjectOverride === undefined
+          serverSettingsLayer: (input.settingsUnreadable === true
+            ? unreadableSettings
+            : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer)(
+            ServerSettings.layerTest({
+              enableAgentBrowserAccess: input.enableAgentBrowserAccess,
+              ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+              ...(input.agentBrowserBackends === undefined
                 ? {}
-                : {
-                    "other-project": { enableAgentBrowserAccess: input.otherProjectOverride },
-                  }),
-              [projectId]: {
-                ...(input.projectOverride === undefined
+                : { agentBrowserBackends: input.agentBrowserBackends }),
+              ...(input.enableAgentDeviceAccess === undefined
+                ? {}
+                : { enableAgentDeviceAccess: input.enableAgentDeviceAccess }),
+              ...(input.enableDeviceSupport === undefined
+                ? {}
+                : { enableDeviceSupport: input.enableDeviceSupport }),
+              projectSettingsOverrides: {
+                ...(input.otherProjectOverride === undefined
                   ? {}
-                  : { enableAgentBrowserAccess: input.projectOverride }),
-                ...(input.deviceOverride === undefined
-                  ? {}
-                  : { enableAgentDeviceAccess: input.deviceOverride }),
+                  : {
+                      "other-project": { enableAgentBrowserAccess: input.otherProjectOverride },
+                    }),
+                [projectId]: {
+                  ...(input.projectOverride === undefined
+                    ? {}
+                    : { enableAgentBrowserAccess: input.projectOverride }),
+                  ...(input.deviceOverride === undefined
+                    ? {}
+                    : { enableAgentDeviceAccess: input.deviceOverride }),
+                  ...(input.projectMcpServers === undefined
+                    ? {}
+                    : { mcpServers: input.projectMcpServers }),
+                },
               },
-            },
-          }),
+            }),
+          ),
         }),
       ),
     );
@@ -1016,4 +1123,457 @@ it.effect(
         );
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+// Holds the first stopped/error session write before it persists.
+const layerPausingReleaseStatusEventSink = (pause: {
+  readonly paused: Deferred.Deferred<void>;
+  readonly resume: Deferred.Deferred<void>;
+}) =>
+  Layer.effect(
+    EventSink.EventSinkV2,
+    Effect.gen(function* () {
+      const delegate = yield* EventSink.EventSinkV2;
+      return EventSink.EventSinkV2.of({
+        ...delegate,
+        write: (input) =>
+          Effect.gen(function* () {
+            const releaseStatus = input.events.some(
+              (event) =>
+                event.type === "provider-session.updated" &&
+                (event.payload.status === "stopped" || event.payload.status === "error"),
+            );
+            if (releaseStatus && (yield* Deferred.succeed(pause.paused, undefined))) {
+              yield* Deferred.await(pause.resume);
+            }
+            return yield* delegate.write(input);
+          }),
+      });
+    }),
+  ).pipe(Layer.provide(layerTestEventSink));
+
+const ExclusiveCapabilities: OrchestrationV2ProviderCapabilities = {
+  ...CodexCapabilities,
+  sessions: {
+    ...CodexCapabilities.sessions,
+    supportsMultipleProviderThreadsPerSession: false,
+  },
+};
+
+// Every settings read fails, as when the secret store can't be read.
+const unreadableSettings = (layer: ReturnType<typeof ServerSettings.layerTest>) =>
+  Layer.effect(
+    ServerSettings.ServerSettingsService,
+    Effect.gen(function* () {
+      const service = yield* ServerSettings.ServerSettingsService;
+      return ServerSettings.ServerSettingsService.of({
+        ...service,
+        getSettings: Effect.fail(
+          new ServerSettingsError({ settingsPath: "settings.json", operation: "read-secret" }),
+        ),
+      });
+    }),
+  ).pipe(Layer.provide(layer));
+
+it.effect(
+  "ProviderSessionManagerV2 fails a live subscriber with a detach error when a thread detaches",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-detach-subscriber");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const subscription = yield* runtime.subscribeEvents!;
+        const collected = yield* subscription.events.pipe(
+          Stream.runCollect,
+          Effect.exit,
+          Effect.forkScoped,
+        );
+        yield* manager.detach({ providerSessionId, threadId, detail: "Workspace changed." });
+
+        const exit = yield* Fiber.join(collected);
+        assert.isTrue(Exit.isFailure(exit));
+        const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+        assert.instanceOf(failure, ProviderAdapter.ProviderAdapterEventStreamError);
+        assert.equal(
+          (failure as ProviderAdapter.ProviderAdapterEventStreamError).detachedThreadId,
+          threadId,
+        );
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({ state, idleTimeoutMs: 60_000, capabilities: ExclusiveCapabilities }),
+        ),
+      );
+    }),
+);
+
+it.effect("keeps a read-only task on the reader endpoint when its project can't be read", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      projectReadFails: true,
+      agentTask: { role: "reviewer", sourceAccess: "read-only", toolProfile: "source-reader" },
+    });
+    assert.equal(captured?.browserToolsAvailable, false);
+    assert.equal(captured?.resolvedEndpointKey, "reader");
+  }),
+);
+
+it.effect(
+  "keeps Phi-only browser settings when only a device override has an unresolved project",
+  () =>
+    Effect.gen(function* () {
+      const captured = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: true,
+        agentBrowserBackends: { enabled: ["phi"], default: "phi" },
+        deviceOverride: true,
+        projectExists: false,
+      });
+      assert.isTrue(captured?.browserToolsAvailable);
+      assert.deepEqual(captured?.browserBackends, { enabled: ["phi"], default: "phi" });
+      assert.isFalse(captured?.capabilities?.has("device"));
+    }),
+);
+
+it.effect.each(
+  [true, false].flatMap((projectServicePresent) =>
+    [true, false].flatMap((backendEnabled) =>
+      (["none", "other-project", "current-allow", "current-deny"] as const).map((override) => ({
+        projectServicePresent,
+        backendEnabled,
+        override,
+      })),
+    ),
+  ),
+)(
+  "resolves integrated browser credentials with ProjectService=$projectServicePresent backend=$backendEnabled override=$override",
+  ({ projectServicePresent, backendEnabled, override }) =>
+    Effect.gen(function* () {
+      const captured = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: true,
+        projectServicePresent,
+        agentBrowserBackends: backendEnabled
+          ? { enabled: ["integrated", "phi"], default: "phi" }
+          : { enabled: ["phi"], default: "phi" },
+        managedBrowser: true,
+        agentTask: { browser: { backend: "integrated" } },
+        ...(override === "other-project" ? { otherProjectOverride: false } : {}),
+        ...(override === "current-allow" ? { projectOverride: true } : {}),
+        ...(override === "current-deny" ? { projectOverride: false } : {}),
+      });
+      const granted =
+        backendEnabled &&
+        override !== "current-deny" &&
+        (projectServicePresent || override === "none");
+      if (granted) {
+        assert.isTrue(captured?.resolvedManagedBrowser);
+        assert.match(captured?.endpoint ?? "", /\/mcp\/browser$/);
+        assert.deepEqual(captured?.browserBackends, {
+          enabled: ["integrated"],
+          default: "integrated",
+        });
+      } else {
+        assert.isUndefined(captured);
+      }
+    }),
+);
+
+it.effect("mints a Phi-only managed browser credential for a Phi-pinned task", () =>
+  Effect.gen(function* () {
+    const captured = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      agentBrowserBackends: { enabled: ["phi", "integrated"], default: "integrated" },
+      managedBrowser: true,
+    });
+    assert.isTrue(captured?.resolvedManagedBrowser);
+    assert.deepEqual(captured?.browserBackends, { enabled: ["phi"], default: "phi" });
+    assert.isFalse(captured?.capabilities?.has("orchestration"));
+  }),
+);
+
+it.effect("mints no credential for a managed browser task when access or Phi is off", () =>
+  Effect.gen(function* () {
+    const accessOff = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: false,
+      agentBrowserBackends: { enabled: ["phi"], default: "phi" },
+      managedBrowser: true,
+    });
+    assert.isUndefined(accessOff);
+    const phiOff = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      agentBrowserBackends: { enabled: ["integrated"], default: "integrated" },
+      managedBrowser: true,
+    });
+    assert.isUndefined(phiOff);
+  }),
+);
+
+it.effect("grants bounded browsing to editors and to readers with a recorded grant", () =>
+  Effect.gen(function* () {
+    const integrated = { enabled: ["integrated"], default: "integrated" } as const;
+    const ordinary = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      agentBrowserBackends: integrated,
+    });
+    assert.isTrue(ordinary?.boundedBrowser);
+    assert.isTrue(ordinary?.resolvedBoundedBrowser);
+    assert.match(ordinary?.endpoint ?? "", /\/mcp\/editor$/);
+
+    const parent = ThreadId.make("thread-bounded-parent");
+    const reviewer = {
+      role: "reviewer" as const,
+      taskClass: "non-ui" as const,
+      sourceAccess: "read-only" as const,
+      toolProfile: "source-reader" as const,
+    };
+    const granted = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      agentBrowserBackends: integrated,
+      delegatedBy: parent,
+      agentTask: { ...reviewer, browserTasks: true },
+    });
+    assert.isTrue(granted?.boundedBrowser);
+    assert.match(granted?.endpoint ?? "", /\/mcp\/reader$/);
+
+    // Old behaviour without the recorded grant, with browsing off, or with integrated off.
+    const ungranted = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      agentBrowserBackends: integrated,
+      delegatedBy: parent,
+      agentTask: reviewer,
+    });
+    assert.isUndefined(ungranted?.boundedBrowser);
+    assert.match(ungranted?.endpoint ?? "", /\/mcp\/reader$/);
+    for (const settings of [
+      { enableAgentBrowserAccess: false, agentBrowserBackends: integrated },
+      {
+        enableAgentBrowserAccess: true,
+        agentBrowserBackends: { enabled: ["phi"], default: "phi" } as const,
+      },
+      { enableAgentBrowserAccess: true, agentBrowserBackends: integrated, projectOverride: false },
+    ]) {
+      const withheld = yield* runBrowserAccessScenario({
+        ...settings,
+        delegatedBy: parent,
+        agentTask: { ...reviewer, browserTasks: true },
+      });
+      // Source work keeps its credential; only the bounded endpoint is withheld.
+      assert.isDefined(withheld);
+      assert.isUndefined(withheld?.boundedBrowser);
+      assert.match(withheld?.endpoint ?? "", /\/mcp\/reader$/);
+    }
+
+    // A subagent without a task record is not an ordinary thread.
+    const unrecorded = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      agentBrowserBackends: integrated,
+      delegatedBy: parent,
+    });
+    assert.isUndefined(unrecorded?.boundedBrowser);
+  }),
+);
+
+it.effect("keeps a granted leaf's bounded credential across re-attach with device access on", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const settingsLayer = ServerSettings.layerTest({
+      enableAgentDeviceAccess: true,
+      agentBrowserBackends: { enabled: ["integrated"], default: "integrated" },
+    });
+    const mcpConfigs = yield* Ref.make<
+      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+    >([]);
+    const effect = Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("thread-provider-session-manager-bounded-reuse");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [
+          yield* makeThreadCreatedEvent({
+            idAllocator,
+            threadId,
+            now,
+            delegatedBy: ThreadId.make("thread-bounded-reuse-parent"),
+            agentTask: {
+              role: "reviewer",
+              taskClass: "non-ui",
+              sourceAccess: "read-only",
+              toolProfile: "source-reader",
+              browserTasks: true,
+            },
+          }),
+        ],
+      });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      const original = (yield* Ref.get(mcpConfigs)).at(-1);
+      assert.isTrue(original?.boundedBrowser);
+      const token = original!.authorizationHeader.replace(/^Bearer\s+/, "");
+
+      yield* manager.detach({ providerSessionId, threadId, detail: "Workspace changed." });
+      yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+      assert.equal(
+        (yield* mcpSessions.read(threadId))?.providerSessionId,
+        original?.providerSessionId,
+        "re-attach must reuse the bounded credential, not rotate it and close its tabs",
+      );
+      assert.isTrue((yield* registry.resolve(token))?.boundedBrowser);
+      yield* manager.close(providerSessionId);
+    });
+    yield* effect.pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          layerTest({
+            state,
+            idleTimeoutMs: 1_000,
+            mcpConfigs,
+            serverSettingsLayer: settingsLayer,
+          }),
+          settingsLayer,
+        ),
+      ),
+    );
+  }),
+);
+
+it("T3's web family goes to editors, and to a web-reading scout whose provider has no native search", () => {
+  const pi = { nativeWebResearch: false };
+  const claude = { nativeWebResearch: true };
+  const codex = { nativeWebResearch: true };
+  assert.isTrue(ProviderSessionManager.usesT3WebTools("web-research", true, pi));
+  assert.isFalse(ProviderSessionManager.usesT3WebTools("web-research", true, claude));
+  assert.isFalse(ProviderSessionManager.usesT3WebTools("web-research", true, codex));
+  // A provider the registry cannot name declares no native tools, so the role still researches.
+  assert.isTrue(ProviderSessionManager.usesT3WebTools("web-research", true, undefined));
+  assert.isTrue(ProviderSessionManager.usesT3WebTools("web-research", true, {}));
+  // Editors always use T3's tools, because their native ones are off; other readers get neither.
+  assert.isTrue(ProviderSessionManager.usesT3WebTools("implementation", false, claude));
+  assert.isTrue(ProviderSessionManager.usesT3WebTools(undefined, false, codex));
+  assert.isFalse(ProviderSessionManager.usesT3WebTools("source-reader", true, pi));
+});
+
+it.effect("exclusive runtimes reopen only when managed registration changes", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    const choices: AgentMcpServers.Registration[] = [];
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("registration-transition");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const open = (agentMcpRegistration: AgentMcpServers.Registration) =>
+        manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+          agentMcpRegistration,
+        });
+      const legacy = yield* open("legacy");
+      assert.strictEqual(yield* open("legacy"), legacy);
+      assert.deepStrictEqual(choices, ["legacy"]);
+      const canonical = yield* open("canonical");
+      assert.notStrictEqual(canonical, legacy);
+      assert.strictEqual(yield* open("canonical"), canonical);
+      assert.deepStrictEqual(choices, ["legacy", "canonical"]);
+      assert.equal((yield* Ref.get(state)).closeCount, 1);
+      assert.equal((yield* Ref.get(state)).openCount, 2);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60000,
+          capabilities: ExclusiveCapabilities,
+          beforeOpen: () =>
+            Effect.flatMap(AgentMcpServers.CurrentRegistration, (registration) =>
+              Effect.sync(() => {
+                choices.push(registration);
+              }),
+            ),
+        }),
+      ),
+    );
+  }),
+);
+
+it.effect("registration transitions preserve pending native work", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const now = yield* DateTime.now;
+      const threadId = ThreadId.make("registration-pending-work");
+      const providerSessionId = yield* idAllocator.allocate.providerSession({
+        providerInstanceId: modelSelection.instanceId,
+        threadId,
+      });
+      yield* eventSink.write({
+        events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+      });
+      const legacy = yield* manager.open({
+        threadId,
+        providerSessionId,
+        modelSelection,
+        runtimePolicy,
+        agentMcpRegistration: "legacy",
+      });
+      const error = yield* manager
+        .open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+          agentMcpRegistration: "canonical",
+        })
+        .pipe(Effect.flip);
+      assert.equal(error._tag, "ProviderSessionOpenError");
+      assert.equal((yield* Ref.get(state)).closeCount, 0);
+      assert.strictEqual(Option.getOrUndefined(yield* manager.get(providerSessionId)), legacy);
+    }).pipe(
+      Effect.provide(
+        layerTest({
+          state,
+          idleTimeoutMs: 60000,
+          capabilities: ExclusiveCapabilities,
+          hasPendingBackgroundWork: Effect.succeed(true),
+        }),
+      ),
+    );
+  }),
 );
