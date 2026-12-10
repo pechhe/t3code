@@ -1,4 +1,16 @@
-import { liveParkedWaitWoke } from "./parkedWait.ts";
+import {
+  decodeChildThreadIds,
+  descendantApprovalExists,
+  forkThreadShellFields,
+  projectionShellCardStanding,
+  type ProjectionShellOptions,
+  linkCardStillAsks,
+  releaseApprovalCards,
+  secretRequestAsPendingInput,
+  shellStateStanding,
+  waitingChildThreadIds,
+  waitsOnUser,
+} from "./ProjectionStoreThreadShellFork.ts";
 import { delegatedTaskProgressTurnItems } from "@t3tools/provider-core/server/delegatedTaskHold";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
@@ -9,7 +21,7 @@ import {
 } from "@t3tools/contracts";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { readOnly } from "@t3tools/shared/nodeSqliteClient";
-import { hasUndeliveredDelegatedResult, makeDelegationReads } from "./ProjectionStoreDelegation.ts";
+import { makeDelegationReads } from "./ProjectionStoreDelegation.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
@@ -103,7 +115,6 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
-import { deriveThreadStanding } from "@t3tools/shared/threadStanding";
 import {
   deriveBlockedOnThreadWait,
   derivePendingBackgroundWork,
@@ -2085,139 +2096,11 @@ function pendingRuntimeRequestSummary(
   };
 }
 
-function secretRequestAsPendingInput(
-  item: OrchestrationV2TurnItem | null,
-): OrchestrationV2PendingRuntimeRequestSummary | null {
-  if ((item?.type !== "secret_request" && item?.type !== "link_request") || item.nodeId === null)
-    return null;
-  return {
-    id: RuntimeRequestId.make(item.id),
-    kind: "user_input",
-    createdAt: item.startedAt ?? item.updatedAt,
-    blocking: true,
-    userOnly: true,
-  };
-}
-
-function releaseApprovalCards(
-  items: ReadonlyArray<OrchestrationV2TurnItem>,
-): ReadonlyArray<ReleaseApprovalCardSummary> {
-  return items
-    .flatMap((item) =>
-      item.type === "release_approval_request" && item.approvalStatus === "pending"
-        ? [
-            {
-              approvalId: item.approvalId,
-              repository: item.repository,
-              candidate: item.candidate,
-              base: item.base,
-              summary: item.summary,
-              requestedAt: DateTime.formatIso(item.startedAt ?? item.updatedAt),
-            },
-          ]
-        : [],
-    )
-    .toSorted(
-      (left, right) =>
-        left.requestedAt.localeCompare(right.requestedAt) ||
-        left.approvalId.localeCompare(right.approvalId),
-    );
-}
-/**
- * A secret card is answered while its agent waits in the run. A link card's
- * agent asked without waiting, so the card waits on the user after its run,
- * until the user writes in the thread again or a later run completes, either of
- * which moves past it. The shell SQL checks the later run in its link queries.
- */
-const waitsOnUser = (
-  item: OrchestrationV2TurnItem,
-  liveRunIds: ReadonlySet<RunId>,
-  latestUserAuthoredMessageAt: DateTime.Utc | null,
-  latestCompletedRunRequestedAt: DateTime.Utc | null,
-) =>
-  (item.type === "link_request" &&
-    linkCardStillAsks(item, latestUserAuthoredMessageAt) &&
-    linkCardStillAsks(item, latestCompletedRunRequestedAt)) ||
-  (item.type === "secret_request" && item.runId !== null && liveRunIds.has(item.runId));
-
-const linkCardStillAsks = (item: OrchestrationV2TurnItem, movedOnAt: DateTime.Utc | null) =>
-  movedOnAt === null || !DateTime.isGreaterThan(movedOnAt, item.startedAt ?? item.updatedAt);
-
-/**
- * Whether a live delegated thread below this one waits on an approval. The relay's push names the
- * same wait through `subagentAwaitsApproval`, which leaves questions to the coordinator.
- */
-const descendantApprovalExists = (
-  sql: SqlClient.SqlClient,
-  threadId: Statement.Fragment,
-) => sql`EXISTS (
-  WITH RECURSIVE below(child_id) AS (
-    SELECT task.child_thread_id FROM orchestration_v2_projection_subagents task
-    WHERE task.thread_id = ${threadId} AND task.origin = 'app_owned' AND task.child_thread_id IS NOT NULL
-    UNION
-    SELECT task.child_thread_id FROM orchestration_v2_projection_subagents task
-    JOIN below ON task.thread_id = below.child_id
-    WHERE task.origin = 'app_owned' AND task.child_thread_id IS NOT NULL
-  )
-  SELECT 1 FROM below
-  JOIN orchestration_v2_projection_runtime_requests request ON request.thread_id = below.child_id
-  WHERE request.status = 'pending' AND request.kind NOT IN ('user_input', 'auth_refresh')
-    AND EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_runs run
-      WHERE run.thread_id = below.child_id
-        AND run.status IN ('preparing', 'starting', 'running', 'waiting')
-    )
-)`;
-
-/** Delegated children that ended their turn and only wait now, as a JSON array of thread ids. */
-const waitingChildThreadIds = (
-  sql: SqlClient.SqlClient,
-  threadId: Statement.Fragment,
-  landingOnly = false,
-) => sql`(
-  SELECT json_group_array(task.child_thread_id)
-  FROM orchestration_v2_projection_subagents task
-  JOIN orchestration_v2_projection_threads child ON child.thread_id = task.child_thread_id
-  WHERE task.thread_id = ${threadId} AND task.origin = 'app_owned'
-    AND json_array_length(child.payload_json, '$.parkedWaits') > 0
-    ${
-      landingOnly
-        ? sql`AND NOT EXISTS (
-      SELECT 1 FROM json_each(child.payload_json, '$.parkedWaits') wait
-      WHERE json_extract(wait.value, '$.target.kind') NOT IN ('landing', 'production')
-    )`
-        : sql``
-    }
-    AND NOT EXISTS (
-      SELECT 1 FROM orchestration_v2_projection_runs run
-      WHERE run.thread_id = child.thread_id
-        AND run.status IN ('preparing', 'queued', 'starting', 'running', 'waiting')
-    )
-)`;
-
-const decodeChildThreadIds = (json: string): ReadonlyArray<string> => {
-  const parsed: unknown = JSON.parse(json);
-  return Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [];
-};
-
-/** The input `threadShellFromProjection` takes for descendants, read with the same SQL the shell snapshot uses. */
-export const hasDescendantApproval = Effect.fn("ProjectionStore.hasDescendantApproval")(function* (
-  threadId: ThreadId,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{
-    readonly found: number;
-  }>`SELECT ${descendantApprovalExists(sql, sql`${threadId}`)} AS found`;
-  return rows[0]?.found === 1;
-});
+export { hasDescendantApproval } from "./ProjectionStoreThreadShellFork.ts";
 
 export function threadShellFromProjection(
   projection: OrchestrationV2ThreadProjection,
-  options: {
-    readonly descendantApprovalPending?: boolean;
-    readonly waitingChildThreadIds?: ReadonlySet<string>;
-    readonly waitingChildLandingThreadIds?: ReadonlySet<string>;
-  } = {},
+  options: ProjectionShellOptions = {},
 ): OrchestrationV2ThreadShell {
   const providerSession =
     projection.providerSessions
@@ -2306,48 +2189,11 @@ export function threadShellFromProjection(
     runs,
     pullRequests: projection.thread.pullRequests,
   });
-  const blockedOnThreadWait = deriveBlockedOnThreadWait({
-    activeRun,
-    turnItems: projection.turnItems,
-  });
-  const latestRunFailedAt =
-    latestRun?.status === "failed" ? (latestRun.completedAt ?? latestRun.requestedAt) : null;
-  const standing = deriveThreadStanding({
-    status: latestRun?.status ?? "idle",
-    activeRunId: activeRun?.id ?? null,
-    interactionMode: projection.thread.interactionMode,
-    hasActionableProposedPlan: projection.plans.some(
-      (plan) => plan.kind === "proposed_plan" && plan.status === "active",
-    ),
-    pendingRuntimeRequest,
-    blockedOnThreadWait,
-    pendingReleaseApprovals: releaseApprovalCards(
-      projection.turnItems.filter(
-        (item) => item.type === "release_approval_request" && item.status === "waiting",
-      ),
-    ),
-    pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
-    pendingBackgroundTasks,
-    parkedWaits: projection.thread.parkedWaits,
-    lastVisitedAt:
-      projection.thread.lastVisitedAt == null
-        ? null
-        : DateTime.formatIso(projection.thread.lastVisitedAt),
-    latestRunFailedAt: latestRunFailedAt == null ? null : DateTime.formatIso(latestRunFailedAt),
-    parkedWaitGaveUp: projection.thread.parkedWaitGaveUp,
-    ownerWait: projection.thread.ownerWait,
-    inferredOwnerAttention: projection.thread.inferredOwnerAttention,
-    latestRunId: latestRun?.id ?? null,
-    stalled: projection.thread.stalled,
-    undeliveredDelegatedResult: hasUndeliveredDelegatedResult(projection.subagents ?? []),
-    descendantApprovalPending: options.descendantApprovalPending === true,
-    ...(options.waitingChildThreadIds === undefined
-      ? {}
-      : { waitingChildThreadIds: options.waitingChildThreadIds }),
-    ...(options.waitingChildLandingThreadIds === undefined
-      ? {}
-      : { waitingChildLandingThreadIds: options.waitingChildLandingThreadIds }),
-  });
+  const { blockedOnThreadWait, pendingReleaseApprovals, standing } = projectionShellCardStanding(
+    projection,
+    { latestRun, activeRun, pendingRuntimeRequest, pendingBackgroundTasks },
+    options,
+  );
   const runningSubagentCount = deriveRunningSubagentCount({
     latestRun,
     providerThreads: projection.providerThreads,
@@ -2356,9 +2202,6 @@ export function threadShellFromProjection(
     runs,
   });
   return {
-    ...(projection.thread.stanceChoice === undefined
-      ? {}
-      : { stanceChoice: projection.thread.stanceChoice }),
     createdBy: projection.thread.createdBy,
     creationSource: projection.thread.creationSource,
     id: projection.thread.id,
@@ -2369,40 +2212,9 @@ export function threadShellFromProjection(
     runtimeMode: projection.thread.runtimeMode,
     interactionMode: projection.thread.interactionMode,
     branch: projection.thread.branch,
-    ...(projection.thread.followupSourceRevision === undefined
-      ? {}
-      : { followupSourceRevision: projection.thread.followupSourceRevision }),
-    ...(projection.thread.advisorClosedAt === undefined
-      ? {}
-      : { advisorClosedAt: projection.thread.advisorClosedAt }),
-    ...(projection.thread.agentTask === undefined
-      ? {}
-      : { agentTask: projection.thread.agentTask }),
     worktreePath: projection.thread.worktreePath,
     pullRequests: threadPullRequestsOf(projection.thread),
-    ...(projection.thread.ownerWait === undefined
-      ? {}
-      : { ownerWait: projection.thread.ownerWait }),
-    ...(projection.thread.endedThreadWatches === undefined
-      ? {}
-      : { endedThreadWatches: projection.thread.endedThreadWatches }),
-    ...(projection.thread.arcRun === undefined ? {} : { arcRun: projection.thread.arcRun }),
-    ...(projection.thread.autonomousRun === undefined
-      ? {}
-      : { autonomousRun: projection.thread.autonomousRun }),
-    ...(projection.thread.awayOptOut === true ? { awayOptOut: true as const } : {}),
-    ...(projection.thread.parkedWaits === undefined
-      ? {}
-      : { parkedWaits: projection.thread.parkedWaits }),
-    ...(projection.thread.parkedWaitGaveUp === undefined
-      ? {}
-      : { parkedWaitGaveUp: projection.thread.parkedWaitGaveUp }),
-    ...((woke) => (woke === undefined ? {} : { parkedWaitWoke: woke }))(
-      liveParkedWaitWoke(projection.thread.parkedWaitWoke, latestRun ?? null),
-    ),
-    ...(projection.thread.workspaceAttachments === undefined
-      ? {}
-      : { workspaceAttachments: projection.thread.workspaceAttachments }),
+    ...forkThreadShellFields(projection.thread, latestRun ?? null),
     ...(projection.thread.linkedPullRequest === undefined
       ? {}
       : { linkedPullRequest: projection.thread.linkedPullRequest }),
@@ -2428,7 +2240,6 @@ export function threadShellFromProjection(
     ...(projection.thread.delegatedFrom === undefined
       ? {}
       : { delegatedFrom: projection.thread.delegatedFrom }),
-    ...(projection.thread.handoff === undefined ? {} : { handoff: projection.thread.handoff }),
     ...(projection.thread.workflowRun === undefined
       ? {}
       : { workflowRun: projection.thread.workflowRun }),
@@ -2459,11 +2270,7 @@ export function threadShellFromProjection(
       providerSession?.lastError ?? null,
     ),
     pendingRuntimeRequest,
-    pendingReleaseApprovals: releaseApprovalCards(
-      projection.turnItems.filter(
-        (item) => item.type === "release_approval_request" && item.status === "waiting",
-      ),
-    ),
+    pendingReleaseApprovals,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
     // Thread detail owns message bodies. Keeping them out of shell rows makes
     // initial hydration and streaming updates independent of transcript size.
@@ -2499,7 +2306,6 @@ export function threadShellFromProjection(
 
     autoSettleDisabledAt: projection.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: projection.thread.pinOrderKey ?? null,
-    readOnCompletionRunId: projection.thread.readOnCompletionRunId ?? null,
     ...(projection.thread.group ? { group: projection.thread.group } : {}),
     ...(projection.thread.tags?.length ? { tags: projection.thread.tags } : {}),
     ...(projection.thread.toolOverrides === undefined
@@ -2510,8 +2316,6 @@ export function threadShellFromProjection(
     titleRegeneration: projection.thread.titleRegeneration ?? null,
     lastTitleRegeneration: projection.thread.lastTitleRegeneration ?? null,
     limitRecovery: projection.thread.limitRecovery ?? null,
-    workItem: projection.thread.workItem ?? null,
-    compactAt: projection.thread.compactAt ?? null,
     deletedAt: projection.thread.deletedAt,
   };
 }
@@ -2592,7 +2396,7 @@ function isActivityRunForShell(
   return isInterruptibleRunForShell(run) || run.status === "waiting";
 }
 
-type ShellThreadState = {
+export type ShellThreadState = {
   readonly thread: OrchestrationV2ThreadProjection["thread"];
   readonly latestRunId: RunId | null;
   readonly latestRunStatus: OrchestrationV2ShellThreadStatus;
@@ -2738,34 +2542,6 @@ function visibleItemCountForShell(input: {
   );
 }
 
-function shellStateStanding(state: ShellThreadState) {
-  return deriveThreadStanding({
-    status: state.latestRunStatus,
-    activeRunId: state.activeRunId,
-    interactionMode: state.thread.interactionMode,
-    hasActionableProposedPlan: state.hasActionableProposedPlan,
-    pendingRuntimeRequest: state.pendingRuntimeRequest,
-    blockedOnThreadWait: state.blockedOnThreadWait,
-    pendingReleaseApprovals: state.pendingReleaseApprovals,
-    pendingGuestMessageCount: pendingGuestMessageCount(state.thread.guestShare),
-    lastErrorClass: state.lastErrorClass,
-    pendingBackgroundTasks: state.pendingBackgroundTasks,
-    parkedWaits: state.thread.parkedWaits,
-    lastVisitedAt:
-      state.thread.lastVisitedAt == null ? null : DateTime.formatIso(state.thread.lastVisitedAt),
-    latestRunFailedAt: state.latestRunFailedAt,
-    parkedWaitGaveUp: state.thread.parkedWaitGaveUp,
-    ownerWait: state.thread.ownerWait,
-    inferredOwnerAttention: state.thread.inferredOwnerAttention,
-    latestRunId: state.latestRunId,
-    stalled: state.thread.stalled,
-    undeliveredDelegatedResult: state.hasUndeliveredDelegatedResult,
-    descendantApprovalPending: state.hasDescendantApproval,
-    waitingChildThreadIds: state.waitingChildThreadIds,
-    waitingChildLandingThreadIds: state.waitingChildLandingThreadIds,
-  });
-}
-
 function shellFromState(input: {
   readonly state: ShellThreadState;
   readonly visibleItemCount: number;
@@ -2773,9 +2549,6 @@ function shellFromState(input: {
   const { state } = input;
   const standing = shellStateStanding(state);
   return {
-    ...(input.state.thread.stanceChoice === undefined
-      ? {}
-      : { stanceChoice: input.state.thread.stanceChoice }),
     createdBy: input.state.thread.createdBy,
     creationSource: input.state.thread.creationSource,
     id: input.state.thread.id,
@@ -2786,45 +2559,12 @@ function shellFromState(input: {
     runtimeMode: input.state.thread.runtimeMode,
     interactionMode: input.state.thread.interactionMode,
     branch: input.state.thread.branch,
-    ...(input.state.thread.followupSourceRevision === undefined
-      ? {}
-      : { followupSourceRevision: input.state.thread.followupSourceRevision }),
-    ...(input.state.thread.advisorClosedAt === undefined
-      ? {}
-      : { advisorClosedAt: input.state.thread.advisorClosedAt }),
-    ...(input.state.thread.agentTask === undefined
-      ? {}
-      : { agentTask: input.state.thread.agentTask }),
     worktreePath: input.state.thread.worktreePath,
     pullRequests: threadPullRequestsOf(input.state.thread),
-    ...(input.state.thread.ownerWait === undefined
-      ? {}
-      : { ownerWait: input.state.thread.ownerWait }),
-    ...(input.state.thread.endedThreadWatches === undefined
-      ? {}
-      : { endedThreadWatches: input.state.thread.endedThreadWatches }),
-    ...(input.state.thread.arcRun === undefined ? {} : { arcRun: input.state.thread.arcRun }),
-    ...(input.state.thread.autonomousRun === undefined
-      ? {}
-      : { autonomousRun: input.state.thread.autonomousRun }),
-    ...(input.state.thread.awayOptOut === true ? { awayOptOut: true as const } : {}),
-    ...(input.state.thread.parkedWaits === undefined
-      ? {}
-      : { parkedWaits: input.state.thread.parkedWaits }),
-    ...(input.state.thread.parkedWaitGaveUp === undefined
-      ? {}
-      : { parkedWaitGaveUp: input.state.thread.parkedWaitGaveUp }),
-    ...((woke) => (woke === undefined ? {} : { parkedWaitWoke: woke }))(
-      liveParkedWaitWoke(
-        input.state.thread.parkedWaitWoke,
-        input.state.latestRunId === null
-          ? null
-          : { id: input.state.latestRunId, status: input.state.latestRunStatus },
-      ),
+    ...forkThreadShellFields(
+      state.thread,
+      state.latestRunId === null ? null : { id: state.latestRunId, status: state.latestRunStatus },
     ),
-    ...(input.state.thread.workspaceAttachments === undefined
-      ? {}
-      : { workspaceAttachments: input.state.thread.workspaceAttachments }),
     ...(input.state.thread.linkedPullRequest === undefined
       ? {}
       : { linkedPullRequest: input.state.thread.linkedPullRequest }),
@@ -2850,7 +2590,6 @@ function shellFromState(input: {
     ...(input.state.thread.delegatedFrom === undefined
       ? {}
       : { delegatedFrom: input.state.thread.delegatedFrom }),
-    ...(input.state.thread.handoff === undefined ? {} : { handoff: input.state.thread.handoff }),
     ...(input.state.thread.workflowRun === undefined
       ? {}
       : { workflowRun: input.state.thread.workflowRun }),
@@ -2899,7 +2638,6 @@ function shellFromState(input: {
 
     autoSettleDisabledAt: input.state.thread.autoSettleDisabledAt ?? null,
     pinOrderKey: input.state.thread.pinOrderKey ?? null,
-    readOnCompletionRunId: input.state.thread.readOnCompletionRunId ?? null,
     ...(input.state.thread.group ? { group: input.state.thread.group } : {}),
     ...(input.state.thread.tags?.length ? { tags: input.state.thread.tags } : {}),
     ...(input.state.thread.toolOverrides === undefined
@@ -2910,8 +2648,6 @@ function shellFromState(input: {
     titleRegeneration: input.state.thread.titleRegeneration ?? null,
     lastTitleRegeneration: input.state.thread.lastTitleRegeneration ?? null,
     limitRecovery: input.state.thread.limitRecovery ?? null,
-    workItem: input.state.thread.workItem ?? null,
-    compactAt: input.state.thread.compactAt ?? null,
     deletedAt: input.state.thread.deletedAt,
   };
 }

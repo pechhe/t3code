@@ -4,7 +4,7 @@
   "files": [
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
-      "maxChangedLines": 6047,
+      "maxChangedLines": 4958,
       "reason": "Core upstream orchestration engine; keep new fork handlers in fork-owned modules with thin dispatch hooks."
     },
     {
@@ -19,7 +19,7 @@
     },
     {
       "path": "apps/server/src/orchestration-v2/ProjectionStore.ts",
-      "maxChangedLines": 1301,
+      "maxChangedLines": 1105,
       "reason": "Core upstream SQLite projection store; keep derived fork logic in fork-owned helpers."
     },
     {
@@ -39,7 +39,7 @@
     },
     {
       "path": "apps/server/src/orchestration-v2/ProviderTurnStartService.ts",
-      "maxChangedLines": 1361,
+      "maxChangedLines": 1266,
       "reason": "Upstream turn-start pipeline; keep fork turn options in fork-owned helpers with a thin hook here."
     },
     {
@@ -54,7 +54,7 @@
     },
     {
       "path": "apps/server/src/orchestration-v2/ThreadLaunchService.ts",
-      "maxChangedLines": 1078,
+      "maxChangedLines": 839,
       "reason": "Upstream thread launch service; keep fork launch options in fork-owned helpers."
     },
     {

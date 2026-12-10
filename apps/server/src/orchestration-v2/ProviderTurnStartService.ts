@@ -4,16 +4,20 @@ import { resolveUnattendedTurnNote } from "./arcRun.ts";
 import * as AgentMcpServers from "@t3tools/provider-core/server/AgentMcpServers";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { managedWorkspaceInvalid, turnWorkspaceNotes } from "./ProviderTurnWorkspaceNotes.ts";
+import {
+  linkedForgeItemNote,
+  managedWorkspaceInvalid,
+  replacedWorkspace,
+  replacedWorkspaceNote,
+  turnWorkspaceNotes,
+  unreplacedWorkspaceNote,
+} from "./ProviderTurnWorkspaceNotes.ts";
 import * as VideoFrames from "../videoFrames/VideoFrames.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
-  buildStatusLabel,
   CommandId,
-  type ForgeWorkItemKind,
-  type ForgeWorkItemSummary,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
   findProviderHandoffAtRewindBoundary,
   latestProviderTurnForAttempt,
@@ -23,11 +27,8 @@ import {
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderThread,
-  type OrchestrationV2AppThread,
   type OrchestrationV2Run,
-  type OrchestrationV2ProviderTurn,
   type OrchestrationV2RunAttempt,
-  type OrchestrationV2ReplacedWorkspaceOutcome,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
   type ProjectId,
@@ -125,107 +126,11 @@ import {
   withSenderNoteUnlessScheduled,
 } from "./ScheduledTaskPrompt.ts";
 
-const FORGE_KIND_LABELS: Record<ForgeWorkItemKind, string> = {
-  spec: "Spec",
-  ticket: "Ticket",
-  arc: "Arc",
-};
-
-/**
- * The Forge item a thread is linked to, stated as facts on every turn so it survives compaction.
- * Without a summary T3 already holds, only the number: a turn never waits on Weave for it.
- */
-const linkedForgeItemNote = (
-  number: number,
-  summary: Option.Option<ForgeWorkItemSummary>,
-): string =>
-  Option.match(summary, {
-    onNone: () => `This thread is linked to Forge item #${number}.`,
-    onSome: (item) =>
-      `This thread is linked to ${FORGE_KIND_LABELS[item.kind]} ${item.ref ?? `#${number}`} "${item.title}" (${buildStatusLabel(item.status)}).`,
-  });
-
-/**
- * Sent with the turn that runs in a SlipJay workspace allocated after SlipJay removed the
- * thread's previous one, which it does only once that workspace holds no unlanded work.
- */
-export const replacedWorkspaceNote = (
-  workspacePath: string,
-  outcome: OrchestrationV2ReplacedWorkspaceOutcome,
-  detail?: string,
-): string => {
-  const where =
-    outcome === "fresh"
-      ? `This turn runs in a fresh checkout at the integration head: ${workspacePath}.`
-      : outcome === "resumed"
-        ? `This turn runs in an existing workspace that SlipJay resumed rather than created: ${workspacePath}. It may hold work from earlier sessions, so check its state before assuming it is at the integration head.`
-        : `This turn runs in ${workspacePath}. SlipJay did not say whether it created that checkout or resumed an existing one, so check its state before assuming it is fresh at the integration head.`;
-  return `SlipJay removed this thread's previous workspace while it was idle; it held no unlanded work. ${where} Work landed from earlier turns is on the integration branch; read the workspace's instruction files before working.${detail === undefined ? "" : ` ${detail}`}`;
-};
-
-/**
- * Sent instead when no replacement could be allocated, so the turn runs in the project's own
- * checkout, which other threads share.
- */
-export const unreplacedWorkspaceNote = (
-  checkout: string,
-  detail?: string,
-  forgeItem?: number,
-): string =>
-  `SlipJay removed this thread's previous workspace while it was idle; it held no unlanded work. T3 could not allocate a fresh one${detail === undefined ? "" : ` (${detail})`}, so this turn runs in the project's own checkout: ${checkout}. Before changing any files, allocate a workspace (\`slipjay start --integration --json "<task>"\`) and move this thread into it with t3_worktree_handoff.${
-    forgeItem === undefined
-      ? ""
-      : ` This thread works under Build item #${forgeItem}: attach it to that workspace with \`slipjay attach-issue ${forgeItem}\`.`
-  }`;
-
-/**
- * The checkout a turn starts in when T3 replaced the thread's removed SlipJay workspace and no
- * turn has run since: a fresh workspace from this turn's own preparation or from a terminal that
- * opened first, or null when no replacement could be allocated and the turn runs on the project.
- * Null without a replacement to report.
- */
-export const replacedWorkspace = (
-  thread: Pick<
-    OrchestrationV2AppThread,
-    "worktreePath" | "workspaceReplacedAt" | "workspaceReplacement" | "workspaceIssue"
-  >,
-  attempts: ReadonlyArray<Pick<OrchestrationV2RunAttempt, "id" | "runId" | "startedAt">>,
-  providerTurns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "runAttemptId">>,
-  runId: RunId,
-): {
-  readonly worktreePath: string | null;
-  readonly outcome: OrchestrationV2ReplacedWorkspaceOutcome;
-  readonly detail?: string;
-  /** The Build item a thread left on the project checkout still works under. */
-  readonly forgeItem?: number;
-} | null => {
-  const replacedAt = thread.workspaceReplacedAt;
-  if (replacedAt == null) return null;
-  // Another run's attempt since the replacement already said so, but only if its provider
-  // took the prompt: a provider turn exists once the provider reports one.
-  const told = new Set(providerTurns.map((turn) => turn.runAttemptId));
-  const toldEarlier = attempts.some(
-    (attempt) =>
-      attempt.runId !== runId &&
-      attempt.startedAt !== null &&
-      DateTime.toEpochMillis(attempt.startedAt) >= DateTime.toEpochMillis(replacedAt) &&
-      told.has(attempt.id),
-  );
-  const detail = thread.workspaceReplacement?.detail;
-  const recorded = thread.workspaceReplacement?.outcome;
-  // A thread replaced before outcomes were recorded was a fresh allocation; "unavailable" has
-  // no workspace to describe.
-  const outcome = recorded === undefined || recorded === "unavailable" ? "fresh" : recorded;
-  const forgeItem = thread.worktreePath === null ? thread.workspaceIssue : undefined;
-  return toldEarlier
-    ? null
-    : {
-        worktreePath: thread.worktreePath,
-        outcome,
-        ...(detail === undefined ? {} : { detail }),
-        ...(forgeItem == null ? {} : { forgeItem }),
-      };
-};
+export {
+  replacedWorkspace,
+  replacedWorkspaceNote,
+  unreplacedWorkspaceNote,
+} from "./ProviderTurnWorkspaceNotes.ts";
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
