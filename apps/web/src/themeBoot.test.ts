@@ -1,15 +1,14 @@
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import indexHtml from "../index.html?raw";
+import forkBootScript from "../public/forkBootPalettes.js?raw";
 import {
   CUSTOM_THEMES_STORAGE_KEY,
   getThemeColorsForMode,
   invalidateCustomThemes,
   isKnownThemePreference,
   resolveThemeAppearance,
-  T3_CHAT_THEME,
-  GROVE_THEME,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
   toCanonicalThemeColor,
@@ -84,6 +83,7 @@ function runBootScript(options: {
       property === "color" && toCanonicalThemeColor(value) !== null,
   };
 
+  new Function("window", forkBootScript)(fakeWindow);
   new Function("window", "document", "CSS", bootScript)(fakeWindow, fakeDocument, fakeCss);
 
   return {
@@ -220,48 +220,5 @@ describe("index.html boot script", () => {
         expect(boot.metaContent).toBe(colors!.chrome);
       }
     }
-  });
-
-  it("paints today's rotation theme, or a theme chosen for today", () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 5, 15, 12));
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const dateKey = "2026-06-15";
-    const base = {
-      [THEME_STORAGE_KEY]: "t3-chat",
-      [THEME_APPEARANCE_MODE_STORAGE_KEY]: "dark",
-      "t3code:theme-mode:v1": "rotation",
-    };
-    const splash = (storage: Record<string, string>) =>
-      runBootScript({ storage, prefersDark: true }).bootVariables["--boot-background"];
-    const groveDark = getThemeColorsForMode(GROVE_THEME, "dark")!.canvas;
-
-    expect(
-      splash({
-        ...base,
-        "t3code:theme-rotation:v1": JSON.stringify({ favourites: [GROVE_THEME.id] }),
-      }),
-    ).toBe(groveDark);
-    expect(
-      splash({
-        ...base,
-        "t3code:theme-rotation:v1": JSON.stringify({
-          favourites: ["t3-chat"],
-          override: { date: dateKey, theme: GROVE_THEME.id },
-        }),
-      }),
-    ).toBe(groveDark);
-    // Yesterday's override has lapsed; a rotation theme this device lacks leaves the user's own.
-    expect(
-      splash({
-        ...base,
-        "t3code:theme-rotation:v1": JSON.stringify({
-          favourites: ["gone-theme"],
-          override: { date: "2000-01-01", theme: GROVE_THEME.id },
-        }),
-      }),
-    ).toBe(getThemeColorsForMode(T3_CHAT_THEME, "dark")!.canvas);
   });
 });

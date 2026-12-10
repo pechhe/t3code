@@ -9,7 +9,6 @@ import {
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import { resolveSelectableModel } from "@t3tools/shared/model";
-import { pooledKeyOfFavorite } from "@t3tools/shared/accountPools";
 import { useAtomValue } from "@effect/atom-react";
 import {
   formatProviderUpdateRequiredNotice,
@@ -23,18 +22,13 @@ import {
   type DragEndEvent,
   PointerSensor,
   closestCenter,
-  useDndMonitor,
   useSensor,
   useSensors,
 } from "@dnd-kit/core";
 import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { GripVerticalIcon } from "lucide-react";
+import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import {
-  createContext,
   memo,
-  use,
   useState,
   useEffect,
   useEffectEvent,
@@ -45,6 +39,18 @@ import {
 } from "react";
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
+import {
+  ComposerBoundaryContext,
+  ModelListSeparator,
+  SortableFavorite,
+  SortableModelListRow,
+} from "./SortableFavoriteRow";
+import {
+  collectFavoriteSlotRows,
+  getComposerBoundaryKey,
+  getFavoriteRowMove,
+} from "./favoriteSlotRows.logic";
+import { useModelRename } from "./useModelRename";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
 import { getProviderStatusMessage, hasProviderSetup } from "./ProviderStatusBanner";
@@ -65,8 +71,8 @@ import {
   ComboboxItem,
   ComboboxListVirtualized,
 } from "../ui/combobox";
-import { getDisplayModelName, ModelEsque } from "./providerIconUtils";
-import { getCustomModelLabel, saveModelLabel, selectModelSlotLabels } from "./modelLabels";
+import type { ModelEsque } from "./providerIconUtils";
+import { getCustomModelLabel } from "./modelLabels";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { registerModelPickerContent } from "../../modelPickerVisibility";
 import { primaryServerKeybindingsAtom } from "../../state/server";
@@ -77,7 +83,6 @@ import {
   shortcutLabelForCommand,
 } from "../../keybindings";
 import {
-  useClientSettings,
   useEnvironmentModelPreferences,
   useToggleSharedModelFavorite,
   useUpdateEnvironmentModelPreferences,
@@ -185,77 +190,6 @@ const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
 const COMPOSER_DIVIDER_UNITS = 6;
 const LIST_CHROME_UNITS = 15.5;
-
-/** The last favourite the composer slider shows, when more favourites follow it. */
-const ComposerBoundaryContext = createContext<string | null>(null);
-
-function ModelListSeparator({ leadingItem }: { leadingItem: string }) {
-  if (use(ComposerBoundaryContext) !== leadingItem) return <div className="h-0.5" />;
-  return (
-    <div className="flex h-6 items-center gap-2 px-2 text-2xs text-muted-foreground/70">
-      <span>
-        <T>On the composer ↑</T>
-      </span>
-      <span className="h-px flex-1 bg-border/70" />
-    </div>
-  );
-}
-
-/** A favourite in the Favorites tab: the whole row drags, and its logo turns into a grip on hover. */
-function SortableModelListRow(
-  props: Omit<React.ComponentProps<typeof ModelListRow>, "dragHandle"> & { sortableId: string },
-) {
-  const { sortableId, ...rowProps } = props;
-  return (
-    <SortableFavorite sortableId={sortableId}>
-      <ModelListRow
-        {...rowProps}
-        dragHandle={
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 hidden w-8 items-center justify-center group-hover:flex pointer-coarse:flex"
-          >
-            <GripVerticalIcon className="size-3.5 text-muted-foreground" />
-          </span>
-        }
-      />
-    </SortableFavorite>
-  );
-}
-
-/** Drags a favourite's row in the Favorites tab, the order the composer slider takes. */
-function SortableFavorite(props: { sortableId: string; children: ReactNode }) {
-  const { sortableId } = props;
-  // No sortable attributes: focus stays in the search box, and Alt+Up/Down moves the highlighted row.
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
-    id: sortableId,
-  });
-  // The click that ends a drag must not also pick the dropped model; it fires before this timer.
-  const draggingRef = useRef(false);
-  const settle = () => window.setTimeout(() => (draggingRef.current = false));
-  useDndMonitor({
-    onDragStart: () => (draggingRef.current = true),
-    onDragEnd: settle,
-    onDragCancel: settle,
-  });
-  return (
-    <div
-      ref={setNodeRef}
-      // Capture, ahead of the item's own capture handler: it prevents default, and a prevented
-      // press never starts a dnd-kit drag.
-      onPointerDownCapture={(event) => listeners?.onPointerDown?.(event)}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={cn("relative rounded-sm", isDragging && "z-10 bg-popover shadow-md")}
-      onClickCapture={(event) => {
-        if (!draggingRef.current) return;
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-    >
-      {props.children}
-    </div>
-  );
-}
 
 function modelJumpLabelsByKey(
   modelKeys: ReadonlyArray<string>,
@@ -604,42 +538,18 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   const serverKeybindings = useAtomValue(primaryServerKeybindingsAtom);
   const keybindings = providedKeybindings ?? serverKeybindings;
   const [searchHeight, setSearchHeight] = useState(0);
-  const slotLabels = useClientSettings(selectModelSlotLabels);
-  const [renamingModelKey, setRenamingModelKey] = useState<string | null>(null);
-  const toggleFavorite = useToggleSharedModelFavorite(props.environmentId);
-
   const focusSearchInput = () => {
     searchInputRef.current?.focus({ preventScroll: true });
   };
-
-  const handleStartRename = (instanceId: ProviderInstanceId, slug: string) => {
-    setRenamingModelKey(modelPickerModelKey(instanceId, slug));
-  };
-
-  const handleCommitRename = (
-    instanceId: ProviderInstanceId,
-    slug: string,
-    nextName: string,
-    restoreFocus: boolean,
-  ) => {
-    const model = modelOptionsByInstance.get(instanceId)?.find((option) => option.slug === slug);
-    saveModelLabel({
-      slotLabels,
-      instanceId,
-      slug,
-      nextName,
-      ...(model ? { defaultNames: [getDisplayModelName(model), model.name] } : {}),
-    });
-    setRenamingModelKey(null);
-    if (restoreFocus) {
-      focusSearchInput();
-    }
-  };
-
-  const handleCancelRename = () => {
-    setRenamingModelKey(null);
-    focusSearchInput();
-  };
+  const {
+    slotLabels,
+    renamingModelKey,
+    setRenamingModelKey,
+    handleStartRename,
+    handleCommitRename,
+    handleCancelRename,
+  } = useModelRename(modelOptionsByInstance, focusSearchInput);
+  const toggleFavorite = useToggleSharedModelFavorite(props.environmentId);
 
   const handleSelectInstance = (instanceId: ProviderInstanceId | "favorites") => {
     setRenamingModelKey(null);
@@ -1035,23 +945,9 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     ),
   ])();
   const modelKeys = visibleModels.map((model) => modelPickerModelKey(model.instanceId, model.slug));
-  // Arranging favourites, a pooled favourite sits at its saved place; each entry is the row keys
-  // of one favourite, in the order the composer slider takes them.
-  const favoriteSlotRows = ((): string[][] | null => {
-    if (!isArrangingFavorites) return null;
-    const pooledRows = new Map(pooled.groups.map((group) => [group.key, group.rowKeys]));
-    const shown = new Set(modelKeys);
-    const slots: string[][] = [];
-    for (const favorite of favorites) {
-      const pooledKey = pooledKeyOfFavorite(favorite);
-      const rowKeys =
-        pooledKey === undefined
-          ? [modelPickerModelKey(favorite.provider, favorite.model)].filter((key) => shown.has(key))
-          : pooledRows.get(pooledKey);
-      if (rowKeys !== undefined && rowKeys.length > 0) slots.push(rowKeys);
-    }
-    return slots;
-  })();
+  const favoriteSlotRows = isArrangingFavorites
+    ? collectFavoriteSlotRows(favorites, pooled.groups, modelKeys)
+    : null;
   const filteredItemKeys = ((): string[] => {
     const keyOf = (model: ModelPickerItem) => modelPickerModelKey(model.instanceId, model.slug);
     if (subProviderSections) {
@@ -1082,24 +978,15 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ),
     ))();
 
-  const favoriteKeyOfRow = (rowKey: string): string | undefined => {
-    const pooledKey = pooledKeyOfModelRow(rowKey);
-    if (pooledKey !== undefined) {
-      const saved = favorites.find((favorite) => pooledKeyOfFavorite(favorite) === pooledKey);
-      return saved === undefined ? undefined : providerModelKey(saved.provider, saved.model);
-    }
-    const model = filteredModelByKey.get(rowKey);
-    return model === undefined ? undefined : providerModelKey(model.instanceId, model.slug);
-  };
   const moveFavoriteRow = (rowKey: string, targetRowKey: string) => {
-    const from = favoriteKeyOfRow(rowKey);
-    const to = favoriteKeyOfRow(targetRowKey);
-    if (from !== undefined && to !== undefined) void handleMoveFavorite(from, to);
+    const move = getFavoriteRowMove(rowKey, targetRowKey, {
+      favorites,
+      filteredModelByKey,
+      pooledKeyOfModelRow,
+    });
+    if (move !== null) void handleMoveFavorite(move.from, move.to);
   };
-  const composerBoundaryKey =
-    !isLocked && favoriteSlotRows !== null && favoriteSlotRows.length > FAVORITE_SLOTS
-      ? (favoriteSlotRows[FAVORITE_SLOTS - 1]!.at(-1) ?? null)
-      : null;
+  const composerBoundaryKey = getComposerBoundaryKey(favoriteSlotRows, isLocked);
 
   const modelJumpLabelByKey = modelJumpLabelsByKey(
     modelJumpModelKeys,

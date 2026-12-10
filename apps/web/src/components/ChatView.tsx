@@ -1,4 +1,3 @@
-import { isDelegatedTaskThread } from "@t3tools/contracts";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages, plural, part as gtPart } from "gt-react";
@@ -48,10 +47,10 @@ import { ReleaseButton } from "./ReleaseButton";
 import { SlipJayRunnerControl } from "./SlipJayRunnerControl";
 import { ChampionEscalationCard } from "./champions/ChampionEscalationCard";
 import { ForgeHomeButton } from "./forgeItem/ForgeHomeButton";
-import { DeviceEnvironmentSwitch } from "./chat/device/DeviceEnvironmentSwitch";
-import { ThreadMoveDialog } from "./chat/ThreadMoveDialog";
-import { threadHandoffEnvironment } from "../state/threadHandoff";
-import { leverEnvironments } from "./chat/device/leverEnvironments.logic";
+import {
+  DeviceEnvironmentSwitchHost,
+  useDeviceEnvironmentSwitchProps,
+} from "./chat/device/DeviceEnvironmentSwitchHost";
 import {
   SNAP_SHOT_DOCK_CLASS_NAME,
   SnapShotOverlayAbove,
@@ -74,10 +73,7 @@ import {
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
-import {
-  environmentOption,
-  useLogicalProjectEnvironments,
-} from "../hooks/useLogicalProjectEnvironments";
+import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import { RightPanelSurfaceContent } from "./chat/RightPanelSurfaceContent";
@@ -3741,90 +3737,22 @@ export default function ChatView(props: ChatViewProps) {
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
-  // On the device composer two machines get a lever instead of the strip's
-  // "Run on" picker. Once a
-  // thread has started the lever stays as a locked readout of where it runs, even
-  // when its project lives on one of the two machines only.
-  const switchLocked = envLocked || !draftId;
-  const switchEnvironments = (() => {
-    if (isMobileViewport || embedded || vanillaUi) return null;
-    const candidates =
-      logicalProjectEnvironments.length >= 2 || !switchLocked
-        ? logicalProjectEnvironments
-        : environments.map((environment) =>
-            environmentOption(
-              environment,
-              environment.environmentId,
-              null,
-              primaryEnvironment?.environmentId ?? null,
-            ),
-          );
-    return leverEnvironments(
-      candidates,
-      draftThread?.environmentId ?? activeThread?.environmentId,
-      loadBalancingSettings.loadBalancingWeights,
-    );
-  })();
-  const activeEnvironmentId = activeThread?.environmentId;
-  const autoBalanceOnSwitch =
-    !!switchEnvironments &&
-    !switchLocked &&
-    canAutoBalanceEnvironments &&
-    loadBalancingSettings.loadBalancingEnabled;
-  const balanceTarget = autoBalanceOnSwitch ? balancedEnvironmentId : null;
-  const leverEnvironmentId = draftThread?.environmentId ?? activeEnvironmentId;
-  const balanceState = autoBalanceOnSwitch ? environmentBalanceState : undefined;
-  const balancedEnvironmentLabel =
-    balanceState === "override"
-      ? (switchEnvironments?.find((environment) => environment.environmentId === balanceTarget)
-          ?.label ?? null)
-      : null;
-  // A started thread's lever offers to move it to the other machine instead.
-  const canStartMove = useAtomValue(
-    threadHandoffEnvironment.start.permissionAtom(activeThreadShell?.environmentId ?? null),
-  );
-  const [moveDialogThreadKey, setMoveDialogThreadKey] = useState<string | null>(null);
-  const leverSource = switchEnvironments?.find(
-    (environment) => environment.environmentId === leverEnvironmentId,
-  );
-  const leverOther = switchEnvironments?.find(
-    (environment) => environment.environmentId !== leverEnvironmentId,
-  );
-  const movableShell =
-    switchLocked &&
-    canStartMove &&
-    activeThreadShell != null &&
-    activeEnvironment?.serverConfig?.environment.capabilities.peerLinks === true &&
-    !isDelegatedTaskThread(activeThreadShell) &&
-    (activeThreadShell.handoff == null || activeThreadShell.handoff.state === "failed")
-      ? activeThreadShell
-      : null;
-  const deviceEnvironmentSwitch =
-    switchEnvironments && leverEnvironmentId ? (
-      <>
-        <DeviceEnvironmentSwitch
-          environments={switchEnvironments}
-          environmentId={leverEnvironmentId}
-          locked={switchLocked}
-          {...(balanceState ? { balanceState } : {})}
-          {...(balancedEnvironmentLabel ? { balancedEnvironmentLabel } : {})}
-          onChange={onEnvironmentChangeStable}
-          {...(movableShell && leverOther
-            ? { onMove: () => setMoveDialogThreadKey(routeThreadKey) }
-            : {})}
-        />
-        {movableShell && leverOther && moveDialogThreadKey === routeThreadKey ? (
-          <ThreadMoveDialog
-            environmentId={movableShell.environmentId}
-            threadId={movableShell.id}
-            sourceLabel={leverSource?.label ?? movableShell.environmentId}
-            target={leverOther}
-            running={threadRuntimeIsActive(movableShell.runtime)}
-            onClose={() => setMoveDialogThreadKey(null)}
-          />
-        ) : null}
-      </>
-    ) : null;
+  const deviceEnvironmentSwitchProps = useDeviceEnvironmentSwitchProps({
+    hidden: isMobileViewport || embedded || vanillaUi,
+    switchLocked: envLocked || !draftId,
+    logicalProjectEnvironments,
+    environments,
+    primaryEnvironmentId: primaryEnvironment?.environmentId ?? null,
+    leverEnvironmentId: draftThread?.environmentId ?? activeThread?.environmentId,
+    loadBalancingSettings,
+    canAutoBalanceEnvironments,
+    balancedEnvironmentId,
+    environmentBalanceState,
+    activeThreadShell,
+    supportsPeerLinks: activeEnvironment?.serverConfig?.environment.capabilities.peerLinks === true,
+    routeThreadKey,
+    onEnvironmentChange: onEnvironmentChangeStable,
+  });
   // Read from the projection the footer renders, so the scroll below sees the new message.
   const pendingGuestMessageIds =
     serverProjection?.thread.guestShare?.messages.flatMap((message) =>
@@ -4778,7 +4706,13 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 queuedRunsControl={queuedRunsControl}
-                                deviceEnvironmentSwitch={deviceEnvironmentSwitch}
+                                deviceEnvironmentSwitch={
+                                  deviceEnvironmentSwitchProps ? (
+                                    <DeviceEnvironmentSwitchHost
+                                      {...deviceEnvironmentSwitchProps}
+                                    />
+                                  ) : null
+                                }
                                 bannerItems={
                                   isDraftHeroState || composerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS

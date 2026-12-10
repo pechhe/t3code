@@ -356,8 +356,8 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "WebAssembly imported with ?inline, or read from disk",
   },
   {
-    when: /^apps\/web\/index\.html$/,
-    select: ["apps/web/src/themeBoot.test.ts"],
+    when: /^apps\/web\/(?:index\.html|public\/forkBootPalettes\.js)$/,
+    select: ["apps/web/src/themeBoot.test.ts", "apps/web/src/themeBoot.fork.test.ts"],
     reason: "imported with ?raw",
   },
   {

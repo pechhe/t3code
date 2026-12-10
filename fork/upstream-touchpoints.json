@@ -29,7 +29,7 @@
     },
     {
       "path": "apps/web/src/components/ChatView.tsx",
-      "maxChangedLines": 883,
+      "maxChangedLines": 815,
       "reason": "Busiest upstream chat UI component; keep fork UI in sibling components and logic modules."
     },
     {
@@ -99,7 +99,7 @@
     },
     {
       "path": "apps/web/src/components/chat/ChatComposer.tsx",
-      "maxChangedLines": 691,
+      "maxChangedLines": 626,
       "reason": "Busiest upstream composer component; keep fork composer UI in sibling components and logic modules."
     },
     {
@@ -109,17 +109,17 @@
     },
     {
       "path": "apps/web/src/components/chat/DraftHeroHeadline.tsx",
-      "maxChangedLines": 649,
+      "maxChangedLines": 519,
       "reason": "Upstream draft hero component; keep fork headline UI in sibling components."
     },
     {
       "path": "apps/web/index.html",
-      "maxChangedLines": 658,
+      "maxChangedLines": 65,
       "reason": "Upstream web entry document; keep fork boot logic in fork-owned scripts it loads."
     },
     {
       "path": "apps/web/src/components/chat/ModelPickerContent.tsx",
-      "maxChangedLines": 634,
+      "maxChangedLines": 527,
       "reason": "Upstream model picker; keep fork picker sections in sibling components and logic modules."
     },
     {
@@ -131,6 +131,11 @@
       "path": "apps/server/src/serverSettings.ts",
       "maxChangedLines": 563,
       "reason": "Upstream server settings service; keep fork settings in fork-owned modules with a thin hook here."
+    },
+    {
+      "path": "apps/web/src/components/settings/TypographySettings.tsx",
+      "maxChangedLines": 108,
+      "reason": "Upstream typography settings; keep fork sound/motion/typeface rows in TypographyForkRows.tsx."
     }
   ]
 }

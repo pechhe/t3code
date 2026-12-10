@@ -152,13 +152,8 @@ import { ReadAloudBar } from "./ReadAloudBar";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
 import { CollapsedComposerPromptPreview } from "./CollapsedComposerPromptPreview";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBannerStack";
-import {
-  markedImageFile,
-  fromAnnotationMarks,
-  toAnnotationMark,
-  type ImageMark,
-} from "../../lib/imageAnnotation";
 import { ImageAnnotator } from "./ImageAnnotator";
+import { useComposerImageAnnotation } from "./useComposerImageAnnotation";
 import { useComposerScreenRecording } from "./useComposerScreenRecording";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -671,15 +666,6 @@ const LazyComposerAddProviderDialog = lazy(() =>
 const NO_PROVIDER_SKILLS: ServerProvider["skills"] = [];
 const NO_PROVIDER_SLASH_COMMANDS: ServerProvider["slashCommands"] = [];
 
-/** Opens the annotator on the clean original with the image's marks editable. */
-function imageAnnotatorSession(image: ComposerImageAttachment) {
-  return {
-    image,
-    original: image.annotation?.original ?? image.file,
-    marks: fromAnnotationMarks(image.annotation?.marks ?? []),
-  };
-}
-
 // Component-local cursor clamp cache: avoids re-tokenizing unchanged prompts on caret moves
 // and reuses already-bounded selections emitted by the Tiptap editor on edits.
 function createPromptCursorClamper() {
@@ -969,9 +955,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const openPrLink = useOpenPrLink(routeThreadRef);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
   const previewFile = composerFiles.find((file) => file.id === previewFileId);
-  const [annotating, setAnnotating] = useState<ReturnType<typeof imageAnnotatorSession> | null>(
-    null,
-  );
+  const annotateComposerDraftImage = useComposerDraftStore((store) => store.annotateImage);
+  const { annotating, openImageAnnotation, closeImageAnnotation, applyImageAnnotation } =
+    useComposerImageAnnotation({
+      composerImages,
+      composerImagesRef,
+      annotateComposerDraftImage,
+      attachmentDraftTarget,
+    });
+
   const composerContextActions = {
     environmentId,
     cwd: gitCwd ?? undefined,
@@ -994,7 +986,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
     annotateImage: (imageId: string) => {
       const image = composerImages.find((candidate) => candidate.id === imageId);
-      if (image) setAnnotating(imageAnnotatorSession(image));
+      if (image) openImageAnnotation(image);
     },
     openFile: (fileId: string) => {
       if (composerFiles.some((file) => file.id === fileId)) {
@@ -1096,7 +1088,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const addComposerDraftImages = useComposerDraftStore((store) => store.addImages);
   const removeComposerDraftImage = useComposerDraftStore((store) => store.removeImage);
-  const annotateComposerDraftImage = useComposerDraftStore((store) => store.annotateImage);
   const replaceComposerDraftImageFile = useComposerDraftStore((store) => store.replaceImageFile);
   const addComposerDraftFiles = useComposerDraftStore((store) => store.addFiles);
   const removeComposerDraftFile = useComposerDraftStore((store) => store.removeFile);
@@ -1154,7 +1145,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (attachment.type === "file" && composerFileNeedsReattach(attachment)) {
         continue;
       }
-      // A restored image uploads once its marks are drawn back in (see below).
+      // A restored image uploads once its marks are drawn back in.
       if (attachment.type === "image" && composerImageAwaitsMarks(attachment)) continue;
       startAttachmentUpload({
         environmentId,
@@ -1172,34 +1163,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     maxFileAttachmentBytes,
     supportsAttachmentUploads,
   ]);
-
-  // A restored draft keeps an annotated image's original and marks; draw the marks back in.
-  const redrawingImageIdsRef = useRef(new Set<string>());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- redraws restored annotation marks onto image files and publishes the prepared attachments
-  useEffect(() => {
-    for (const image of composerImages) {
-      const annotation = image.annotation;
-      if (!annotation || !composerImageAwaitsMarks(image)) continue;
-      if (redrawingImageIdsRef.current.has(image.id)) continue;
-      redrawingImageIdsRef.current.add(image.id);
-      void markedImageFile(annotation.original, annotation.marks)
-        .then(
-          ({ file, size }) =>
-            annotateComposerDraftImage(attachmentDraftTarget, image.id, file, {
-              ...annotation,
-              size,
-            }),
-          () => {
-            toastManager.add({
-              type: "error",
-              title: gt`Could not restore the notes on ${{ name: image.name }}.`,
-            });
-            annotateComposerDraftImage(attachmentDraftTarget, image.id, annotation.original, null);
-          },
-        )
-        .finally(() => redrawingImageIdsRef.current.delete(image.id));
-    }
-  }, [annotateComposerDraftImage, attachmentDraftTarget, composerImages]);
 
   const {
     providerInstanceEntries,
@@ -3471,34 +3434,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
   };
 
-  /** Bakes the marks into the image; the draft store keeps the notes chip in step. */
-  const applyImageAnnotation = async (image: ComposerImageAttachment, marks: ImageMark[]) => {
-    const original = image.annotation?.original ?? image.file;
-    let marked: Awaited<ReturnType<typeof markedImageFile>> | null = null;
-    if (marks.length > 0) {
-      try {
-        marked = await markedImageFile(original, marks);
-      } catch {
-        toastManager.add({
-          type: "error",
-          title: gt`Could not annotate ${{ name: image.name }}.`,
-        });
-        return;
-      }
-    }
-    setAnnotating(null);
-    if (!image.annotation && marks.length === 0) return;
-    // The image may have been removed from the draft while the annotator was open.
-    if (!composerImagesRef.current.some((candidate) => candidate.id === image.id)) return;
-    releaseAttachmentUpload(image.id);
-    annotateComposerDraftImage(
-      attachmentDraftTarget,
-      image.id,
-      marked?.file ?? original,
-      marked ? { marks: marks.map(toAnnotationMark), original, size: marked.size } : null,
-    );
-  };
-
   const resolveFolderTarget = () =>
     folderDropTarget({
       localEnvironmentDisabled: isLocalEnvironmentDisabled(),
@@ -4501,7 +4436,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         canOperateThread={canOperateThread}
         onCopySnapshot={copyComposerSnapshotStable}
         onExpandImage={onExpandImage}
-        onAnnotateImage={(image) => setAnnotating(imageAnnotatorSession(image))}
+        onAnnotateImage={openImageAnnotation}
         onFileOpen={onFileOpen}
         onRemoveImage={removeComposerImage}
         onRemoveFile={removeComposerFileFromDraft}
@@ -4847,7 +4782,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     file={annotating.original}
                     initialMarks={annotating.marks}
                     onDone={(marks) => applyImageAnnotation(annotating.image, marks)}
-                    onClose={() => setAnnotating(null)}
+                    onClose={closeImageAnnotation}
                   />
                 ) : null}
                 <ComposerContextActionsContext value={composerContextActions}>

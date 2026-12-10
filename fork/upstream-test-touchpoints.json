@@ -261,7 +261,7 @@
     "apps/web/src/rightPanelStore.test.ts": 27,
     "apps/web/src/state/entities.relationshipShells.test.ts": 51,
     "apps/web/src/state/vcs.test.ts": 40,
-    "apps/web/src/themeBoot.test.ts": 54,
+    "apps/web/src/themeBoot.test.ts": 13,
     "apps/web/src/themePalette.test.ts": 70,
     "apps/web/src/uiStateStore.test.ts": 58,
     "apps/web/src/vscodeThemeImport.test.ts": 42,
