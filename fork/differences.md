@@ -1900,6 +1900,16 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Upstream:** none; upstream ships no Pi-Bolt support.
 - **Retire when:** upstream checks Pi wrappers and Pi packages itself.
 
+### pi-bolt-google-ai-ultra-catalog
+
+- **Kind:** deliberate behaviour change
+- **Why:** Pi lists `google-ai-ultra/*` models from pi's stored credential, but Google approved pi's OAuth client for pi only, so Pi-Bolt fails OAuth derivation at turn start ("Pi-Bolt needs its own registered client") unless `PI_BOLT_GOOGLE_AI_ULTRA_CLIENT_ID` and `PI_BOLT_GOOGLE_AI_ULTRA_CLIENT_SECRET` are both set. T3 catalogued those models as available, so role policy resolved `gemini-4-neon` to the dead `google-ai-ultra` account and the delegated advisor failed at launch, while the working `antigravity/gemini-4-neon` account never got picked.
+- **Requirements:** when the configured Pi binary's `--version` carries the Pi-Bolt marker and either client variable is missing or blank, Pi discovery excludes `google-ai-ultra` models from the catalog (so the picker, `orchestrator_capabilities`, pooled accounts and `agent_roles` never offer them); with both set, or under upstream Pi (whose own client Google approved), they stay. Explicit custom models are untouched.
+- **Integration points:** `hasPiBoltGoogleAiUltraClient` and the exclusion in `discoverPiViaRpc`, gated on `parsePiBoltVersion` in `checkPiProviderStatus` ([`status.ts`](../packages/provider-pi/src/server/status.ts)); auth and the unavailable-active-model diagnosis follow the filtered catalog.
+- **Proof:** `status.fork.test.ts` "does not catalog google-ai-ultra models Pi-Bolt cannot sign in to" (Pi-Bolt without/with half/with both client variables, upstream Pi); live repro skipped for cost (no paid Neon run relaunched).
+- **Upstream:** none; upstream has no Pi-Bolt.
+- **Retire when:** Pi-Bolt's own discovery excludes models it cannot derive auth for, or Henry registers a Pi-Bolt Google OAuth client and sets both variables.
+
 ### antigravity-user-tooling
 
 - **Kind:** deliberate behaviour change

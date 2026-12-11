@@ -42,6 +42,7 @@ import {
   buildServerProvider,
   DEFAULT_TIMEOUT_MS,
   isCommandMissingCause,
+  nonEmptyTrimmed,
   parseCliVersionResult,
   providerModelsFromSettings,
   providerProbeEnvironment,
@@ -52,6 +53,7 @@ import {
   enrichProviderSnapshotWithVersionAdvisory,
   type ProviderMaintenanceCapabilities,
 } from "@t3tools/provider-core/server/maintenanceResolver";
+import { parsePiBoltVersion } from "./maintenance.ts";
 import { EMPTY_PI_MODEL_CAPABILITIES, piModelCapabilities } from "./modelCapabilities.ts";
 import {
   parsePiDiscoveredCommands,
@@ -75,6 +77,20 @@ const PI_RPC_DISCOVERY_TIMEOUT_MS = 30_000;
 const decodePiAuthCheck = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ reason: Schema.optional(Schema.String) })),
 );
+
+/** Pi-Bolt signs in to Google AI Ultra only with its own OAuth client, from these. */
+const GOOGLE_AI_ULTRA_PROVIDER = "google-ai-ultra";
+const GOOGLE_AI_ULTRA_CLIENT_ENV = [
+  "PI_BOLT_GOOGLE_AI_ULTRA_CLIENT_ID",
+  "PI_BOLT_GOOGLE_AI_ULTRA_CLIENT_SECRET",
+] as const;
+
+/** Whether Pi-Bolt has the client Google approves for it, so it can derive google-ai-ultra auth. */
+function hasPiBoltGoogleAiUltraClient(environment: NodeJS.ProcessEnv): boolean {
+  return GOOGLE_AI_ULTRA_CLIENT_ENV.every(
+    (name) => nonEmptyTrimmed(environment[name]) !== undefined,
+  );
+}
 
 const PI_DEFAULT_MODEL: ServerProviderModel = {
   slug: "default",
@@ -204,6 +220,7 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
   environment: NodeJS.ProcessEnv,
   launchArgs: ReadonlyArray<string>,
   cwd?: string,
+  excludeGoogleAiUltraModels = false,
 ) {
   const timeoutMs = resolveProviderProbeTimeoutMs("pi", PI_RPC_DISCOVERY_TIMEOUT_MS, environment);
   const { stateData, modelsData, commandsData } = yield* readPiInventory(
@@ -225,7 +242,13 @@ const discoverPiViaRpc = Effect.fn("PiProviderStatus.discoverPiViaRpc")(function
         readPiInventory(piSettings, environment, [...launchArgs, "--no-approve"], timeoutMs, cwd),
     ),
   );
-  const discoveredModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
+  const parsedModels = yield* Effect.fromResult(parseDiscoveredModels(modelsData, stateData));
+  // Pi lists google-ai-ultra from pi's stored credential, but Google approved pi's OAuth client
+  // for pi only, so Pi-Bolt without its own client fails derivation at turn start. Do not catalog
+  // models that cannot sign in; a pooled model's other accounts (e.g. antigravity) still serve it.
+  const discoveredModels = excludeGoogleAiUltraModels
+    ? parsedModels.filter((model) => model.subProvider !== GOOGLE_AI_ULTRA_PROVIDER)
+    : parsedModels;
   const { slashCommands, skills } = parsePiDiscoveredCommands(commandsData);
   // Pi lists only models of providers it holds credentials for, including extension, virtual and
   // --api-key ones. Turns need only the provider's credentials, so uncatalogued model ids still run.
@@ -526,6 +549,8 @@ export const checkPiProviderStatus = Effect.fn("checkPiProviderStatus")(function
     probeEnvironment,
     resolvedLaunchArgs.args,
     cwd,
+    parsePiBoltVersion(versionOutput.stdout) !== null &&
+      !hasPiBoltGoogleAiUltraClient(probeEnvironment),
   ).pipe(
     Effect.timeoutOption(
       resolveProviderProbeTimeoutMs("pi", PI_RPC_DISCOVERY_TIMEOUT_MS, environment),
