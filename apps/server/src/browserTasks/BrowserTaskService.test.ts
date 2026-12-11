@@ -1270,6 +1270,52 @@ describe("BrowserTaskService journeys", () => {
     }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)),
   );
 
+  it.effect("lets a journey press a key on whatever holds focus without declaring it", () =>
+    Effect.gen(function* () {
+      const recorded: Array<ReadonlyArray<ChampionJourneyStep>> = [];
+      const task = yield* harness({
+        choices: ["key-Shift-Tab", "DONE"],
+        page: { submits: 1 },
+        onAct: () => {},
+        journeys: {
+          ...journeys,
+          recordTask: ({ steps }) => Effect.sync(() => recorded.push(steps)),
+        },
+      });
+      const fiber = yield* task.service
+        .run({
+          scope,
+          request: {
+            ...alreadyTrue,
+            requestId: "keyboard-only",
+            goal: "Keyboard only: press Shift+Tab to move focus back.",
+            pageReach: {},
+            actions: [{ id: "tab", press: { key: "Tab" } }],
+          },
+          authorize: allow,
+        })
+        .pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* passGrace;
+      const result = yield* Fiber.join(fiber);
+      assert.strictEqual(result.status, "passed", `${result.reason}: ${result.detail}`);
+      const offered =
+        task.decisions[0]!.questions[0]!.type === "choice"
+          ? task.decisions[0]!.questions[0]!.choices.map((choice) => choice.label)
+          : [];
+      // The caller's own Tab stands in for the default one; every other key is offered.
+      assert.include(offered, "tab");
+      assert.notInclude(offered, "key-Tab");
+      assert.includeMembers(offered, ["key-Shift-Tab", "key-Escape", "key-Enter"]);
+      assert.deepStrictEqual(
+        task.acts.map(({ operation, input }) => [operation, input.key]),
+        [["press", "Shift+Tab"]],
+      );
+      const pressed = recorded[0]!.find((step) => step.operation === "press")!;
+      assert.strictEqual(pressed.key, "Shift+Tab");
+    }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)),
+  );
+
   it.effect("still passes an ordinary task whose checks already hold", () =>
     Effect.gen(function* () {
       const task = yield* harness({ choices: [], page: { submits: 1 } });

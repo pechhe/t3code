@@ -393,6 +393,45 @@ const describeAction = (action: Action) =>
         ? `Click ${describeTarget(action.target)}.`
         : `Go to ${action.url}.`;
 
+/**
+ * Keys a journey may press on whatever holds focus without its caller declaring them, as a
+ * person tabs, confirms and dismisses without asking first. A goal that says "press Escape" or
+ * "keyboard only" otherwise has nothing to choose and stops blocked.
+ */
+const JOURNEY_KEYS: ReadonlyArray<PreviewTaskKey> = [
+  "Tab",
+  "Shift+Tab",
+  "Enter",
+  "Escape",
+  "Space",
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+];
+
+/** The caller's actions, plus each journey key it did not declare on whatever holds focus. */
+const journeyActions = (request: PreviewTaskRequest): ReadonlyArray<Action> => {
+  const declared = request.actions ?? [];
+  const pressed = new Set(
+    declared.flatMap((action) =>
+      "press" in action && action.press.target === undefined ? [action.press.key] : [],
+    ),
+  );
+  const taken = new Set([
+    ...declared.map((action) => action.id),
+    ...(request.bindings ?? []).map((binding) => binding.id),
+    ...(request.submit === undefined ? [] : [request.submit.id]),
+  ]);
+  return [
+    ...declared,
+    ...JOURNEY_KEYS.flatMap((key): ReadonlyArray<Action> => {
+      const id = `key-${key.replace("+", "-")}`;
+      return pressed.has(key) || taken.has(id) ? [] : [{ id, press: { key } }];
+    }),
+  ];
+};
+
 /** Recovery may move focus or dismiss, never activate or submit with Enter or Space. */
 export const RECOVERY_KEYS: ReadonlySet<PreviewTaskKey> = new Set<PreviewTaskKey>([
   "Escape",
@@ -447,7 +486,11 @@ export const runBrowserTask = Effect.fn("BrowserTaskRunner.run")(function* (inpu
   const deadline = started + limits.timeoutMs;
   const models = new Set<string>();
   const bindings = request.bindings ?? [];
-  const actions = request.actions ?? [];
+  // Ordered steps name their own keys; only a goal-driven journey is offered the rest.
+  const actions =
+    input.journey === true && request.steps === undefined
+      ? journeyActions(request)
+      : (request.actions ?? []);
   const attempted = new Set<string>();
   // A filled field may leave with its page once submitted, so being applied is history, not state.
   const applied = new Set<string>();
