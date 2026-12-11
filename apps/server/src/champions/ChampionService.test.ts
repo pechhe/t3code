@@ -43,6 +43,7 @@ import {
   ProviderThreadId,
   type ChampionConfig,
   type ChampionFinding,
+  type ChampionJourney,
   type ChampionMetricInput,
   type ChampionSampleInput,
   type OrchestrationV2ThreadShell,
@@ -4387,6 +4388,7 @@ describe("a journey check", () => {
     threadId: ThreadId,
     tabId: string,
     url: string,
+    start?: ChampionJourney["start"],
   ) {
     const grant = (yield* policy.forThread(threadId))!;
     const admitted = yield* policy.admitTask({ grant, tabId });
@@ -4418,12 +4420,62 @@ describe("a journey check", () => {
           ms: 40,
         },
       ],
+      ...(start === undefined ? {} : { start }),
     });
   });
   const verdict = (word: string, reason: string) =>
     `Done.\nVERDICT: ${word}\nREASON: ${reason}\nSCREENSHOT: /tmp/shot.png`;
   const withPolicy = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provide(ChampionJourneys.layerBrowserPolicy));
+
+  it.effect(
+    "logs a journey that failed hunting a control its start page never showed, unreplayed",
+    () =>
+      withFixture((f, service) =>
+        withTarget([manifest("aaaaaaaa", "commit-1")], (directory) =>
+          Effect.gen(function* () {
+            yield* activate(service, journeysConfig(directory));
+            yield* service.runCheck({ id: config.id });
+            const plan = yield* service.journeysStart(f.caller());
+            const policy = yield* JourneyBrowserPolicy.JourneyBrowserPolicy;
+            // 11 Dec: a plan typed into a Sort & filter search box that Tasks has never had.
+            yield* walk(policy, f.caller().threadId, "tab-one", "/tasks", {
+              url: `http://localhost:${shardPort}/tasks`,
+              absent: [{ id: "filter", control: 'searchbox "Filter tasks"' }],
+            });
+            const filed = yield* service.journeyCandidate(f.caller(), {
+              tabId: "tab-one",
+              title: "Sort & filter dead end",
+              expected: "Type into the filter search box",
+              observed: "No search box appeared",
+            });
+            assert.include(filed.planningMiss, 'searchbox "Filter tasks"');
+            const refused = yield* service
+              .candidateReplay(f.caller(), { candidateId: filed.candidateId })
+              .pipe(
+                Effect.match({
+                  onFailure: (error) => error.detail ?? "",
+                  onSuccess: () => "replayed",
+                }),
+              );
+            assert.include(refused, "planning miss");
+
+            yield* service.report(f.caller(), {
+              samples: [quietSample],
+              findings: [],
+              summary: "One journey, a planning miss.",
+              journeys: { started: 1, passed: 0, failed: 1, stopped: 0 },
+            });
+            const { record } = yield* service.journeyRecord({ checkId: plan.checkId });
+            // A planning miss is judged already, so it leaves nothing pending to spoil the check.
+            assert.equal(record.status, "complete", record.reason ?? "");
+            assert.equal(record.candidates.planningMisses, 1);
+            assert.equal(record.candidates.pending, 0);
+            assert.equal(record.candidates.filed, 1);
+          }).pipe(withPolicy),
+        ),
+      ),
+  );
 
   it.effect("falls back to passwordless sudo docker when plain docker hits permission denied", () =>
     withFixture((f, service) =>

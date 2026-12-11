@@ -9,6 +9,7 @@ import {
   OrchestratorMcpFailure,
   type PreviewAutomationSnapshot,
   PreviewTabId,
+  type ChampionJourney,
   type ChampionJourneyStep,
   type PreviewTaskRequest,
   type PreviewTaskResult,
@@ -1243,6 +1244,49 @@ describe("BrowserTaskService journeys", () => {
       yield* passGrace;
       const result = yield* Fiber.join(fiber);
       assert.strictEqual(result.status, "passed");
+    }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)),
+  );
+
+  it.effect("records which declared controls a journey's start page never showed", () =>
+    Effect.gen(function* () {
+      const starts: Array<ChampionJourney["start"]> = [];
+      const task = yield* harness({
+        choices: [(request) => labelOf(request, '"Go"'), "DONE"],
+        page: { tree: `- button "Go" [ref=e1] [box=0,10,50,20]`, text: "Saved" },
+        journeys: {
+          ...journeys,
+          recordTask: ({ start }) => Effect.sync(() => starts.push(start)),
+        },
+      });
+      const fiber = yield* task.service
+        .run({
+          scope,
+          request: {
+            ...alreadyTrue,
+            requestId: "invented-control",
+            pageReach: {},
+            actions: [{ id: "go", target: { role: "button", name: "Go" } }],
+            bindings: [
+              {
+                id: "b",
+                control: "text",
+                target: { role: "searchbox", name: "Filter" },
+                text: "(",
+              },
+            ],
+          },
+          authorize: allow,
+        })
+        .pipe(Effect.forkChild);
+      yield* Effect.yieldNow;
+      yield* passGrace;
+      yield* Fiber.join(fiber);
+      assert.deepStrictEqual(starts, [
+        {
+          url: "http://site.test/form",
+          absent: [{ id: "b", control: 'searchbox "Filter"' }],
+        },
+      ]);
     }).pipe(Effect.scoped, Effect.provide(NodeCrypto.layer)),
   );
 

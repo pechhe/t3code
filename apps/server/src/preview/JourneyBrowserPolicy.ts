@@ -1,4 +1,9 @@
-import type { ChampionJourneyStep, PreviewTaskResult, ThreadId } from "@t3tools/contracts";
+import type {
+  ChampionJourney,
+  ChampionJourneyStep,
+  PreviewTaskResult,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 
@@ -24,6 +29,20 @@ export const JOURNEY_OPEN_TIMEOUT_MS = 60_000;
 
 /** The argument that finds a check's Chrome processes in `/proc`, which is how its priority is read back. */
 export const journeyBrowserMarker = (checkId: string) => `--t3-journey-check=${checkId}`;
+
+/**
+ * A journey page's route: its path and query, without the shard's origin or a fragment, so the same
+ * page on two shards, or before and after an in-page anchor, is one route.
+ */
+export const journeyRoute = (url: string | null | undefined) => {
+  if (url === null || url === undefined) return null;
+  try {
+    const parsed = new URL(url);
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return null;
+  }
+};
 
 /**
  * How browser code learns a thread belongs to a journey check. The browser and task services run
@@ -52,6 +71,8 @@ export class JourneyBrowserPolicy extends Context.Service<
       readonly endedAt: string;
       readonly result: PreviewTaskResult;
       readonly steps: ReadonlyArray<ChampionJourneyStep>;
+      /** The task's start page; the journey keeps its first task's. */
+      readonly start?: ChampionJourney["start"];
     }) => Effect.Effect<void>;
   }
 >()("t3/preview/JourneyBrowserPolicy") {}

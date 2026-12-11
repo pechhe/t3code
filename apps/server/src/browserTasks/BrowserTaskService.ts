@@ -9,7 +9,7 @@ import {
   type PreviewTaskResult,
   type PreviewTaskTarget,
 } from "@t3tools/contracts";
-import type { ChampionJourneyStep } from "@t3tools/contracts";
+import type { ChampionJourney, ChampionJourneyStep } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
@@ -413,6 +413,7 @@ export const makeService = Effect.fn("BrowserTaskService.make")(function* (backe
     }
     const taskStartedAt = DateTime.formatIso(yield* DateTime.now);
     const journeySteps: ChampionJourneyStep[] = [];
+    let journeyStart: ChampionJourney["start"];
     const loginKeys = new Set(
       (request.bindings ?? []).flatMap((binding) =>
         binding.control === "login" ? [binding.login] : [],
@@ -492,7 +493,13 @@ export const makeService = Effect.fn("BrowserTaskService.make")(function* (backe
             cancelled,
             ...(grant === undefined
               ? {}
-              : { onStep: (step) => journeySteps.push(step), journey: true }),
+              : {
+                  onStep: (step) => journeySteps.push(step),
+                  onStartPage: (start) => {
+                    journeyStart = start;
+                  },
+                  journey: true,
+                }),
           });
           // The lease outlives the report when in-flight work has not quiesced.
           const released = yield* Deferred.make<void>();
@@ -528,6 +535,7 @@ export const makeService = Effect.fn("BrowserTaskService.make")(function* (backe
               endedAt: DateTime.formatIso(yield* DateTime.now),
               result: toResult(entry.record, false),
               steps: journeySteps,
+              ...(journeyStart === undefined ? {} : { start: journeyStart }),
             });
           yield* Deferred.succeed(reported, undefined);
         }).pipe(

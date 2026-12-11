@@ -587,6 +587,16 @@ export const ChampionJourney = Schema.Struct({
   ),
   screenshots: Schema.Array(Schema.String),
   steps: Schema.Array(ChampionJourneyStep),
+  /**
+   * The page the journey's first task started on, and each control its plan declared (an action,
+   * binding or submit) that this page never showed while the journey was on it.
+   */
+  start: Schema.optional(
+    Schema.Struct({
+      url: Schema.NullOr(Schema.String),
+      absent: Schema.Array(Schema.Struct({ id: Schema.String, control: Schema.String })),
+    }),
+  ),
 });
 export type ChampionJourney = typeof ChampionJourney.Type;
 
@@ -683,6 +693,8 @@ export const ChampionJourneyCheckRecord = Schema.Struct({
     rejected: Schema.Int,
     pending: Schema.Int,
     rejectionReasons: Schema.Array(Schema.String),
+    /** Filed on a journey whose plan named a control its start page never showed; never replayed. */
+    planningMisses: Schema.Int.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   }),
   perShard: Schema.Array(
     Schema.Struct({
@@ -760,6 +772,13 @@ export const ChampionJourneyCandidateInput = Schema.Struct({
   observed: ChampionText,
 });
 export type ChampionJourneyCandidateInput = typeof ChampionJourneyCandidateInput.Type;
+
+export const ChampionJourneyCandidateFiled = Schema.Struct({
+  candidateId: Schema.String,
+  /** Set when the journey failed on its start page looking for a control that page never showed: logged, never replayed. */
+  planningMiss: Schema.optional(Schema.String),
+});
+export type ChampionJourneyCandidateFiled = typeof ChampionJourneyCandidateFiled.Type;
 
 export const ChampionCandidateReplayInput = Schema.Struct({
   /** Give one: a candidate to confirm, or a confirmed finding to re-test on this build. */

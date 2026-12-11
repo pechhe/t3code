@@ -10,6 +10,7 @@ import {
   modelFamily,
   parseVerdict,
   recordReading,
+  planningMiss,
   sameFailure,
   replayBrief,
   shardOfOrigin,
@@ -100,6 +101,7 @@ import {
   type ChampionCandidateReplay,
   type ChampionCandidateReplayInput,
   type ChampionCandidateSettled,
+  type ChampionJourneyCandidateFiled,
   type ChampionJourneyCandidateInput,
   type ChampionJourneyPlan,
   type ChampionJourneyRecordResult,
@@ -521,7 +523,7 @@ export class ChampionService extends Context.Service<
     readonly journeyCandidate: (
       caller: Caller,
       input: ChampionJourneyCandidateInput,
-    ) => Effect.Effect<{ readonly candidateId: string }, ChampionError>;
+    ) => Effect.Effect<ChampionJourneyCandidateFiled, ChampionError>;
     readonly candidateReplay: (
       caller: Caller,
       input: ChampionCandidateReplayInput,
@@ -1366,12 +1368,12 @@ const make = Effect.gen(function* () {
       ...(hostedGuidance(doc.champion) === null ? [] : [hostedGuidance(doc.champion)]),
       OBSERVE_ONLY_RULES,
       `Check claim: ${check.id}. YOU FIND AND REPORT BUGS. YOU DO NOT REPAIR. This overrides any other instruction: no repairs, no worktrees, no source edits and no reading the target's source, even if a bug looks easy to fix.  Each confirmed finding opens a case in Henry's Inbox, where an agent repairs it; your re-test still settles it.`,
-      "1. Call t3_champions_check_context, then t3_champions_learning_search with this champion's id for what past checks covered. Then call t3_champions_journeys_start: it starts the target and returns its shards, the most journeys this check may run, the paths earlier checks already walked, the source files changed since, bugs to re-test, which you replay first, by findingId, under step 5, and candidates carried from an earlier check that ended before replaying them, which you replay by candidateId under step 5 like your own. If it says the check is deferred or refused, report that no journey ran; do not work around it.",
-      "2. Survey before you choose: open your tabs, one per area in the sidebar first, and call browser_snapshot on each. Read the links and buttons inside each page's main content, not the sidebar, then open and snapshot the pages those links lead to as well, so you have seen two levels. Name in each goal the links it should follow, as the snapshot shows them, and spend no journey on a feature that needs a real model, voice or outbound service, since this contained copy has none. Then choose journeys a real person might take and break. At least half must start on, or pass through, a page or control you found only this way, and a page reached only from inside another page gets at least two journeys, since nobody else will go there. No two journeys may share a start and a goal, on any shard: a shard is capacity, not a reason to repeat a path. A shard may carry a locale and workPaths: give each journey that changes data its own workPath, and never run two journeys on the same workPath at once; give a journey on a shard with a locale, such as pt-BR, the goal of reading its screens for English left behind, judged from what the screen shows. Include journeys a real person takes that goal-driven clicking misses: dragging an element between lanes, a phone-width journey opened with a narrow viewport, and a keyboard-only journey of key presses with no clicks, checking which element holds focus. Prefer areas no earlier check covered and areas that recently changed; past coverage is a list to avoid, so never reuse a goal from a learning unless it is a re-test. Every goal is an attack of at least three steps, never a visit, and across the check cover each kind of break: searches and filters given unusual input such as ( [ % or a very long value; a draft started, then a link followed away and back, checking the draft survived; a multi-step flow taken to its very last button, checking that button can be used; empty submits and double submits. Never ask a goal to report: the task's model reads each page for you. Never name or assume a bug you have not seen.",
-      "3. Run them all at once, spread evenly across the shards, never one shard at a time: the check is measured on how many overlap. In ONE message issue one browser_open per journey with url = the shard's origin + its signInPath (add next=<path> for where it starts). Then in ONE message issue one browser_task per tab, each with a goal, pageReach: {}, a limit of decisions from the plan, a binding for every value it must type, since a goal cannot type without one, an action for every drag ({ id, drag: { from, to } }, each named by role and exact name), since a goal cannot drag without one either, and checks that can pass only at the journey's end, such as text the finished task must show. Name a binding's field by the role and exact name your snapshot shows (a search field is often a combobox or searchbox, not a textbox) and never give it a hint: only a click, key press or submit takes one, and the task is refused. A journey may press Tab, Shift+Tab, Enter, Escape, Space and the arrow keys on whatever holds focus without declaring them, so a keyboard-only goal needs no actions; declare { id, press: { key, target } } only to press a key inside one named element. A task that takes no action counts as testing nothing, so give each goal something to do, never use a bare url check, and do not fall back to scripted steps. A journey that must run at one width opens with browser_open viewport { width, height } and stays at it; its replay will repeat that width. Put the plan's full journeyLimit, every shard's journeys together, in those two messages: a check that started fewer, or started them in smaller batches, has not done its job. One tab is one journey, and more tasks in the same tab continue it. The server records every journey, its clicks and its timing. Your browsers can reach only the shards. Close each tab when its journey ends.",
-      "4. A journey that shows an error page, a dead end, lost work or anything a person would call broken is a candidate: call t3_champions_journey_candidate with its tabId, what should have happened and what did. A task that ends with reason page-broken always is: what should have happened comes from its goal, and what did from its detail. That tells nobody. Do not judge whether it is real; a stronger model decides. If a journey only stalled on a limit or a slow page, it is not a candidate.",
-      "5. For every candidate, every carried candidate and every re-test the plan names, call t3_champions_candidate_replay, and once more for one that settles inconclusive. It starts a fresh database and returns workId, attemptId and a brief. Call delegate_task with agentTask {role: browser, taskClass: non-ui, readOnly: true, browser: {backend: integrated}, workId, attemptId, workspacePath: your workspace} and mode wait, and task = the brief, unchanged; any other task is refused, and so is a follow-up. At most four replays run at once: when a call says so, settle one and go on. When each finishes call t3_champions_candidate_settle: the server reads that agent's verdict itself; what you say about it does not count. The server picks the replay's model, from a family your check does not use, so name no target. Only a confirmed candidate becomes a finding: one reproduced only by a model of your check's own family, because no other could run, settles as same-model and is counted apart.",
-      "6. Retain what you covered and under which build with t3_champions_record_learning, plainSummary first.",
+      "1. Call t3_champions_check_context, then t3_champions_learning_search with this champion's id. Before you plan, read every learning whose topic starts journey-planning (controls a page does not have, paths that are not bugs) and plan no goal one of them rules out; the rest say what past checks covered. Then call t3_champions_journeys_start: it starts the target and returns its shards, the most journeys this check may run, the paths earlier checks already walked, the source files changed since, bugs to re-test, which you replay first, by findingId, under step 5, and candidates carried from an earlier check that ended before replaying them, which you replay by candidateId under step 5 like your own. If it says the check is deferred or refused, report that no journey ran; do not work around it.",
+      "2. Survey before you choose: open your tabs, one per area in the sidebar first, and call browser_snapshot on each. Read the links and buttons inside each page's main content, not the sidebar, then open and snapshot the pages those links lead to as well, so you have seen two levels. Name in each goal the links it should follow, as the snapshot shows them, and spend no journey on a feature that needs a real model, voice or outbound service, since this contained copy has none. Then choose journeys a real person might take and break. At least half must start on, or pass through, a page or control you found only this way, and a page reached only from inside another page gets at least two journeys, since nobody else will go there. No two journeys may share a start and a goal, on any shard: a shard is capacity, not a reason to repeat a path. A shard may carry a locale and workPaths: give each journey that changes data its own workPath, and never run two journeys on the same workPath at once; give a journey on a shard with a locale, such as pt-BR, the goal of reading its screens for English left behind, judged from what the screen shows. Include journeys a real person takes that goal-driven clicking misses: dragging an element between lanes, a phone-width journey opened with a narrow viewport, and a keyboard-only journey of key presses with no clicks, checking which element holds focus. Prefer areas no earlier check covered and areas that recently changed; past coverage is a list to avoid, so never reuse a goal from a learning unless it is a re-test. Every goal is an attack of at least three steps, never a visit, and across the check cover each kind of break: searches and filters given unusual input such as ( [ % or a very long value; a draft started, then a link followed away and back, checking the draft survived; a multi-step flow taken to its very last button, checking that button can be used; empty submits and double submits. Never ask a goal to report: the task's model reads each page for you. Never name or assume a bug you have not seen. Then plan from what the pages show, not what you expect: for each journey, open its start route (the path and query it starts on, at the width it runs) once, call browser_snapshot, and build its goal only from controls that snapshot shows, named as it names them. A card title is not a link, a popover may hold no search box, and a filter on one page may be missing from its sibling; a control that appears only after a step, such as a dialog's buttons, is left to the goal. Close your survey tabs before step 3.",
+      "3. Run them all at once, spread evenly across the shards, never one shard at a time: the check is measured on how many overlap. In ONE message issue one browser_open per journey with url = the shard's origin + its signInPath (add next=<path> for where it starts). Then in ONE message issue one browser_task per tab, each with a goal, pageReach: {}, a limit of decisions from the plan, and checks that can pass only at the journey's end, such as text the finished task must show. Declare from that journey's start-route snapshot, by role and exact name, every control its goal names on that page: an action { id, target } for each one it clicks, a binding for every value it must type, since a goal cannot type without one, and an action for every drag ({ id, drag: { from, to } }), since a goal cannot drag without one either. Declare nothing the snapshot does not show: a journey that fails on its start page while a control it declared never appeared there is logged as a planning miss and never replayed. Name a binding's field by the role and exact name your snapshot shows (a search field is often a combobox or searchbox, not a textbox) and never give it a hint: only a click, key press or submit takes one, and the task is refused. A journey may press Tab, Shift+Tab, Enter, Escape, Space and the arrow keys on whatever holds focus without declaring them, so a keyboard-only goal needs no actions; declare { id, press: { key, target } } only to press a key inside one named element. A task that takes no action counts as testing nothing, so give each goal something to do, never use a bare url check, and do not fall back to scripted steps. A journey that must run at one width opens with browser_open viewport { width, height } and stays at it; its replay will repeat that width. Put the plan's full journeyLimit, every shard's journeys together, in those two messages: a check that started fewer, or started them in smaller batches, has not done its job. One tab is one journey, and more tasks in the same tab continue it. The server records every journey, its clicks and its timing. Your browsers can reach only the shards. Close each tab when its journey ends.",
+      "4. A journey that shows an error page, a dead end, lost work or anything a person would call broken is a candidate: call t3_champions_journey_candidate with its tabId, what should have happened and what did. A task that ends with reason page-broken always is: what should have happened comes from its goal, and what did from its detail. That tells nobody. Do not judge whether it is real; a stronger model decides. If a journey only stalled on a limit or a slow page, it is not a candidate. A candidate the call answers with planningMiss failed on your plan, not the product: it is never replayed, and your summary counts it.",
+      "5. For every candidate that is not a planning miss, every carried candidate and every re-test the plan names, call t3_champions_candidate_replay, and once more for one that settles inconclusive. It starts a fresh database and returns workId, attemptId and a brief. Call delegate_task with agentTask {role: browser, taskClass: non-ui, readOnly: true, browser: {backend: integrated}, workId, attemptId, workspacePath: your workspace} and mode wait, and task = the brief, unchanged; any other task is refused, and so is a follow-up. At most four replays run at once: when a call says so, settle one and go on. When each finishes call t3_champions_candidate_settle: the server reads that agent's verdict itself; what you say about it does not count. The server picks the replay's model, from a family your check does not use, so name no target. Only a confirmed candidate becomes a finding: one reproduced only by a model of your check's own family, because no other could run, settles as same-model and is counted apart.",
+      "6. Retain what you covered and under which build, and each planning miss under topic journey-planning-controls (the control the plan expected and what its page has instead), with t3_champions_record_learning, plainSummary first.",
       "7. Call t3_champions_report with samples for each frozen metric, findings: [] (the server raises findings from confirmed candidates; never file one yourself), journeys: {started, passed, failed, stopped} counted honestly from your results, and a summary. The server compares your counts with its own and marks the check incomplete if they differ or if a shard stopped. Report plainly a check that could not finish, or that found nothing, with the paths it covered.",
       `Open findings, whose steps t3_champions_journeys_start returns as re-tests: ${JSON.stringify(doc.findings.filter((f) => f.status !== "verified" && f.status !== "dismissed").map(({ id, title }) => ({ id, title })))}.`,
       ownInstructions(doc),
@@ -4049,13 +4051,14 @@ const make = Effect.gen(function* () {
         reason: "invalid",
         detail: `The server recorded no journey in tab ${input.tabId}.`,
       });
+    const miss = planningMiss(journey);
     const candidate: ChampionJourneys.JourneyCandidate = {
       id: yield* uuid,
       championId: doc.champion.id,
       checkId: check.id,
       kind: "candidate",
-      status: "pending",
-      reason: null,
+      status: miss === null ? "pending" : "planning-miss",
+      reason: miss,
       title: input.title,
       expected: input.expected,
       observed: input.observed,
@@ -4069,7 +4072,9 @@ const make = Effect.gen(function* () {
       replay: null,
     };
     yield* journeys.saveCandidate(candidate).pipe(Effect.mapError(failure));
-    return { candidateId: candidate.id };
+    return miss === null
+      ? { candidateId: candidate.id }
+      : { candidateId: candidate.id, planningMiss: miss };
   });
   const candidateReplay: ChampionService["Service"]["candidateReplay"] = Effect.fn(
     "ChampionService.candidateReplay",
@@ -4126,7 +4131,10 @@ const make = Effect.gen(function* () {
     if (candidate.status !== "pending" && candidate.status !== "inconclusive")
       return yield* new ChampionError({
         reason: "conflict",
-        detail: `That candidate is already ${candidate.status}.`,
+        detail:
+          candidate.status === "planning-miss"
+            ? `That candidate is a planning miss, which is never replayed. ${candidate.reason ?? ""}`.trim()
+            : `That candidate is already ${candidate.status}.`,
       });
     const workId = `${CANDIDATE_WORK_PREFIX}${candidate.id}`;
     // The candidate's shard, by the origin it ran on: its locale must be replayed in.
@@ -4182,6 +4190,12 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(failure));
     if (config === undefined || candidate === undefined || candidate.checkId !== check.id)
       return yield* new ChampionError({ reason: "not-found" });
+    if (candidate.status === "planning-miss")
+      return yield* new ChampionError({
+        reason: "conflict",
+        detail:
+          `That candidate is a planning miss, which is never replayed. ${candidate.reason ?? ""}`.trim(),
+      });
     const { replay } = candidate;
     if (replay === null)
       return yield* new ChampionError({ reason: "conflict", detail: "Start its replay first." });
@@ -4219,7 +4233,7 @@ const make = Effect.gen(function* () {
     const finished = found;
     const independent = !(yield* journeyFamilies(doc, check)).has(modelFamily(finished.model));
     const close = Effect.fn("ChampionService.closeCandidate")(function* (
-      status: ChampionJourneys.JourneyCandidate["status"],
+      status: ChampionCandidateSettled["status"],
       reason: string,
       findingId: string | null,
       reproduction: string | null = null,

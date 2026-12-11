@@ -9,6 +9,7 @@ import type {
 import * as NodeFS from "node:fs";
 
 import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
+import { journeyRoute } from "../preview/JourneyBrowserPolicy.ts";
 
 /** The workId prefix of a replay, which keeps it apart from a repair's or an investigation's. */
 export const CANDIDATE_WORK_PREFIX = "champion-candidate:";
@@ -189,15 +190,7 @@ export const narrowRunReason = (reached: number, planned: number) =>
     : null;
 
 /** A path without its origin, so steps stay true on the fresh shard a replay runs on. */
-const pathOf = (url: string | null) => {
-  if (url === null) return null;
-  try {
-    const parsed = new URL(url);
-    return `${parsed.pathname}${parsed.search}`;
-  } catch {
-    return url;
-  }
-};
+const pathOf = (url: string | null) => journeyRoute(url) ?? url;
 
 /** One recorded step in plain words. */
 export const describeStep = (step: ChampionJourneyStep) => {
@@ -289,6 +282,24 @@ export const sameFailure = (
     last.target?.role === other.target?.role &&
     last.target?.name === other.target?.name
   );
+};
+
+/**
+ * A journey that failed on its start page while a control its plan declared never appeared there
+ * failed on its plan, not on the product: the candidate is logged as a planning miss, never replayed.
+ * One that left its start page, or acted on every control it named, failed somewhere real.
+ */
+export const planningMiss = (
+  journey: Pick<ChampionJourney, "start" | "steps" | "finalUrl">,
+): string | null => {
+  const start = journey.start;
+  if (start === undefined || start.url === null) return null;
+  const actedOn = new Set(journey.steps.map((step) => step.id));
+  const invented = start.absent.filter((entry) => !actedOn.has(entry.id));
+  const route = pathOf(start.url);
+  if (invented.length === 0 || pathOf(journey.finalUrl ?? start.url) !== route) return null;
+  const named = [...new Set(invented.map((entry) => entry.control))].join(", ");
+  return `Planning miss: the plan named ${named}, which ${route} never showed, and the journey failed there without leaving it. Not replayed.`;
 };
 
 /** Which paths a journey walked, for coverage and to tell one bug's failure from another's. */
@@ -503,7 +514,7 @@ export function recordReading(
     case "candidates.confirmed":
       return measured(
         candidates.confirmed,
-        `${candidates.confirmed} confirmed by an independent replay, of ${candidates.filed} filed and ${candidates.carried} carried; ${candidates.rejected} rejected, ${candidates.sameModel} held as same-model, ${candidates.pending} left pending.`,
+        `${candidates.confirmed} confirmed by an independent replay, of ${candidates.filed} filed and ${candidates.carried} carried; ${candidates.rejected} rejected, ${candidates.sameModel} held as same-model, ${candidates.pending} left pending, ${candidates.planningMisses} logged as planning misses.`,
       );
     case "concurrencyReached":
       return measured(

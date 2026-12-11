@@ -16,6 +16,7 @@ import {
   ChampionCandidateSettled,
   ChampionCandidateSettleInput,
   ChampionCheckContext,
+  ChampionJourneyCandidateFiled,
   ChampionJourneyCandidateInput,
   ChampionJourneyPlan,
   ChampionJourneysStartInput,
@@ -310,9 +311,9 @@ const journeys_start = Tool.make("t3_champions_journeys_start", {
 const journey_candidate = Tool.make("t3_champions_journey_candidate", {
   ...shared,
   description:
-    "File a failing journey as a candidate, with the tab it ran in. A candidate notifies nobody and is not a finding; only an independent replay can make it one.",
+    "File a failing journey as a candidate, with the tab it ran in. A candidate notifies nobody and is not a finding; only an independent replay can make it one. One whose journey failed on its start page looking for a control it declared and that page never showed comes back as a planningMiss: logged, never replayed.",
   parameters: ChampionJourneyCandidateInput,
-  success: Schema.Struct({ candidateId: Schema.String }),
+  success: ChampionJourneyCandidateFiled,
 })
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)

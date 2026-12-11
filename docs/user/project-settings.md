@@ -137,7 +137,10 @@ finding's case.
 A champion can also attack a UI through many browser journeys at once, against a
 disposable copy of the app that holds only made-up data. Besides clicking, a journey
 can press Tab, Shift+Tab, Enter, Escape, Space and the arrow keys, so keyboard-only
-paths get tested too; it types only values the champion supplies. A failing journey tells
+paths get tested too; it types only values the champion supplies. The champion plans each
+journey from the controls its start page actually shows. A journey that fails on its start
+page looking for a control that page never showed is logged as a planning miss and is never
+replayed, since the plan was wrong, not the app. Any other failing journey tells
 nobody. It becomes a finding only when a stronger agent reproduces it alone on a
 fresh copy, and it closes when that replay passes on a later build. A confirmed bug
 opens a case like any other finding, and the replay still closes it. These checks

@@ -31,8 +31,9 @@ import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import type { ChampionJourneyStep } from "@t3tools/contracts";
+import type { ChampionJourney, ChampionJourneyStep } from "@t3tools/contracts";
 import { EngineRefusal } from "../browserDecisionEval/decisionEngine.ts";
+import { journeyRoute } from "../preview/JourneyBrowserPolicy.ts";
 import { SECRET_VISIBLE_TAG } from "../preview/ServerBrowserPage.ts";
 import { originOf } from "../preview/taskFence.ts";
 import { chosen } from "../browserDecisionEval/serviceEngine.ts";
@@ -478,6 +479,11 @@ export const runBrowserTask = Effect.fn("BrowserTaskRunner.run")(function* (inpu
   readonly onStep?: ((step: ChampionJourneyStep) => void) | undefined;
   /** A journey hunts along its whole goal, so only the model's DONE ends it, never checks that hold. */
   readonly journey?: boolean | undefined;
+  /**
+   * Hears, after each read, the page the task started on and which controls the request declared
+   * that page has not shown while the task was on it: a plan naming one invented it.
+   */
+  readonly onStartPage?: ((start: NonNullable<ChampionJourney["start"]>) => void) | undefined;
 }) {
   const { request, record, port, limits, cancelled, onStep } = input;
   const timings = record.timings as Mutable<RunRecord["timings"]>;
@@ -491,6 +497,16 @@ export const runBrowserTask = Effect.fn("BrowserTaskRunner.run")(function* (inpu
     input.journey === true && request.steps === undefined
       ? journeyActions(request)
       : (request.actions ?? []);
+  // Every control the request names, by role and name; capture is read at the end, not planned from.
+  const declared = [
+    ...bindings.map(({ id, target }) => ({ id, target })),
+    ...actions.flatMap((action) =>
+      actionTargets(action).map((target) => ({ id: action.id, target })),
+    ),
+    ...(request.submit === undefined ? [] : [request.submit]),
+  ];
+  const shownOnStart = new Set<number>();
+  let startUrl: string | undefined;
   const attempted = new Set<string>();
   // A filled field may leave with its page once submitted, so being applied is history, not state.
   const applied = new Set<string>();
@@ -648,6 +664,19 @@ export const runBrowserTask = Effect.fn("BrowserTaskRunner.run")(function* (inpu
         height: model.viewport.height,
       };
     record.checks = evaluateChecks(model, request.checks);
+    if (input.onStartPage !== undefined) {
+      startUrl ??= model.url;
+      if (journeyRoute(model.url) === journeyRoute(startUrl))
+        declared.forEach((entry, index) => {
+          if (resolveTarget(model, entry.target)._tag !== "missing") shownOnStart.add(index);
+        });
+      input.onStartPage({
+        url: startUrl,
+        absent: declared.flatMap((entry, index) =>
+          shownOnStart.has(index) ? [] : [{ id: entry.id, control: describeTarget(entry.target) }],
+        ),
+      });
+    }
     if (fenceOrigins !== undefined) {
       const breach = yield* port.fenceBreach;
       if (breach !== undefined) {

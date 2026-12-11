@@ -77,6 +77,8 @@ export const JourneyCandidate = Schema.Struct({
     "inconclusive",
     "fixed",
     "still-failing",
+    /** Its journey failed on its start page looking for a control that page never showed: never replayed. */
+    "planning-miss",
   ]),
   reason: Schema.NullOr(Schema.String),
   title: Schema.String,
@@ -199,6 +201,7 @@ const emptyRecord = (input: {
     rejected: 0,
     pending: 0,
     rejectionReasons: [],
+    planningMisses: 0,
   },
   perShard: [],
   machine: {
@@ -327,12 +330,13 @@ export const layerBrowserPolicy = Layer.effect(
         })),
       ),
       recordTask: Effect.fn("JourneyBrowserPolicy.recordTask")(
-        function* ({ grant, tabId, goal, endedAt, result, steps }) {
+        function* ({ grant, tabId, goal, endedAt, result, steps, start }) {
           const id = `${grant.checkId}:${tabId}`;
           const existing = yield* readJourney(id);
           if (existing === undefined) return;
           const url = result.evidence.url;
           const origin = url === null ? null : originPort(url);
+          const journeyStart = existing.start ?? start;
           const journey: ChampionJourney = {
             ...existing,
             shard: existing.shard ?? origin,
@@ -352,6 +356,8 @@ export const layerBrowserPolicy = Layer.effect(
               ...(result.screenshots ?? []).map((screenshot) => screenshot.path),
             ],
             steps: [...existing.steps, ...steps],
+            // The journey's start page is its first task's; a later task continues from elsewhere.
+            ...(journeyStart === undefined ? {} : { start: journeyStart }),
           };
           yield* sql`UPDATE champion_journeys SET document_json = ${yield* encodeJourney(journey)} WHERE id = ${id}`;
         },
@@ -752,6 +758,8 @@ export const make = Effect.gen(function* () {
             (candidate.status === "pending" || candidate.status === "inconclusive"),
         ).length,
         rejectionReasons: rejected.flatMap((candidate) => candidate.reason ?? []).slice(0, 32),
+        planningMisses: candidates.filter((candidate) => candidate.status === "planning-miss")
+          .length,
       },
       perShard: record.perShard.map((entry) => {
         const own = journeys.filter(

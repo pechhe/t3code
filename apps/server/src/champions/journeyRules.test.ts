@@ -262,6 +262,52 @@ describe("findingEvidence", () => {
   });
 });
 
+describe("planningMiss", () => {
+  const step = (id: string, url: string) =>
+    ({
+      id,
+      kind: "page",
+      operation: "click",
+      target: { role: "button", name: "Sort and filter" },
+      description: null,
+      option: null,
+      value: null,
+      url,
+      state: "completed",
+      at: "2026-12-11T03:20:00.000Z",
+      ms: 1,
+    }) as const;
+  const tasks = "http://localhost:3303/tasks?scope=following";
+  // 11 Dec: the plan typed into a filter search box that Tasks' Sort & filter has never had.
+  const invented = {
+    start: { url: tasks, absent: [{ id: "filter", control: 'searchbox "Filter tasks"' }] },
+    steps: [step("P1", tasks)],
+    finalUrl: `${tasks}#sort`,
+  };
+
+  it("logs a journey that failed on its start page looking for a control that page never showed", () => {
+    expect(Rules.planningMiss(invented)).toBe(
+      'Planning miss: the plan named searchbox "Filter tasks", which /tasks?scope=following never showed, and the journey failed there without leaving it. Not replayed.',
+    );
+  });
+
+  it("replays a journey that reached every control it named, or left its start page", () => {
+    expect(Rules.planningMiss({ ...invented, steps: [step("filter", tasks)] })).toBeNull();
+    expect(
+      Rules.planningMiss({ ...invented, finalUrl: "http://localhost:3303/tasks/123" }),
+    ).toBeNull();
+    // Another query is another page.
+    expect(
+      Rules.planningMiss({ ...invented, finalUrl: "http://localhost:3303/tasks?scope=mine" }),
+    ).toBeNull();
+  });
+
+  it("replays a journey whose plan named only what its start page showed, or that recorded no start", () => {
+    expect(Rules.planningMiss({ ...invented, start: { url: tasks, absent: [] } })).toBeNull();
+    expect(Rules.planningMiss({ steps: invented.steps, finalUrl: tasks })).toBeNull();
+  });
+});
+
 describe("sameFailure", () => {
   const ending = (url: string, name: string, finalUrl: string) => ({
     finalUrl,
