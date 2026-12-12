@@ -951,10 +951,9 @@ const make = Effect.gen(function* () {
               ...(project.weaveRepositoryKey ? { forgeProject: project.weaveRepositoryKey } : {}),
               ...(issue === undefined ? {} : { issue }),
             });
-            // Replacing a workspace SlipJay removed must not block the turn, which may need
-            // no checkout at all: it runs on the project checkout instead, and the turn note
-            // tells the agent to allocate a workspace before changing files.
-            const allocation = yield* !replacing
+            // Only branchless replacements allow a read-only turn on the project checkout.
+            // Keep a landed saved-branch binding retryable instead of running there.
+            const allocation = yield* !replacing || shell.branch !== null
               ? allocating.pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)))
               : allocating.pipe(
                   Effect.catch((error) =>

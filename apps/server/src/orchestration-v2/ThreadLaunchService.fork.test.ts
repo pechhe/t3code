@@ -227,6 +227,7 @@ function makeHarness(options: HarnessOptions = {}) {
     options.generateTitle ?? (() => Effect.succeed({ title: "Generated title" })),
   );
   // Workspaces exist unless a test releases them.
+  const landedPaths = new Set<string>();
   const releasedPaths = new Set<string>();
   const recreatedPaths = new Set<string>();
   const layerExternalServices = Layer.mergeAll(
@@ -310,6 +311,7 @@ function makeHarness(options: HarnessOptions = {}) {
     Layer.succeed(WorkspaceProvider.WorkspaceProvider, {
       resolve: () => Effect.succeed(options.slipjay === true ? "slipjay" : "git-worktree"),
       allocate: allocateWorkspace,
+      removedByLanding: (_, path) => Effect.succeed(landedPaths.has(path)),
       recordForgeProject: recordForgeProjectMock,
       settled: settleWorkspace,
       abandon: abandonWorkspace,
@@ -437,6 +439,7 @@ function makeHarness(options: HarnessOptions = {}) {
     settleWorkspace,
     abandonWorkspace,
     releasedPaths,
+    landedPaths,
     recreatedPaths,
     deleteLocalBranch,
     renameBranch,
@@ -674,6 +677,109 @@ const allocateInTurn = (...outcomes: ReadonlyArray<string | null>) => {
       : Effect.succeed(allocated(outcome, true, input.issue?.number ?? null));
   };
 };
+
+it.effect.each([true, false])(
+  "recovers a landed jj workspace with a saved integration bookmark (allocation succeeds: %s)",
+  (succeeds) =>
+    Effect.gen(function* () {
+      const landed = "/slipjay/workspaces/landed";
+      const fresh = "/slipjay/workspaces/fresh";
+      const harness = makeHarness({
+        slipjay: true,
+        allocateWorkspace: allocateInTurn(landed, succeeds ? fresh : null, fresh),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const run = yield* launchSlipJayRun("thread:launch:landed-with-bookmark");
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("command:saved-bookmark"),
+          threadId: run.threadId,
+          branch: "develop",
+          workItem: forgeItem,
+        });
+        const workspacePath = "/other-repo/released";
+        yield* threads.dispatch({
+          type: "thread.workspace-attachment.update",
+          commandId: CommandId.make("command:attach-other"),
+          threadId: run.threadId,
+          change: {
+            action: "attach",
+            attachment: {
+              projectId: otherProjectId,
+              workspacePath,
+              branch: null,
+              origin: "allocated",
+            },
+          },
+        });
+        yield* threads.dispatch({
+          type: "thread.workspace-attachment.update",
+          commandId: CommandId.make("command:release-other"),
+          threadId: run.threadId,
+          change: { action: "release", workspacePath },
+        });
+        assert.isFalse(yield* launches.prepareReleasedWorkspace(run));
+        harness.releasedPaths.add(landed);
+        // A missing Git worktree in a colocated project is not a landed jj checkout.
+        assert.isFalse(yield* launches.prepareReleasedWorkspace(run));
+        harness.landedPaths.add(landed);
+        assert.isTrue(yield* launches.prepareReleasedWorkspace(run));
+        yield* waitForThreadProjection(threads, run.threadId, () =>
+          threads
+            .getThreadProjection(run.threadId)
+            .pipe(
+              Effect.map(
+                ({ thread, runs }) =>
+                  runs[0]?.status === "failed" ||
+                  (thread.worktreePath !== landed && runs[0]?.status === "starting"),
+              ),
+            ),
+        );
+        const projection = yield* threads.getThreadProjection(run.threadId);
+        assert.deepEqual(
+          projection.runs.map((r) => r.id),
+          [run.runId],
+        );
+        assert.equal(projection.thread.worktreePath, succeeds ? fresh : landed);
+        assert.equal(projection.thread.workItem?.number, forgeItem.number);
+        assert.isDefined(projection.thread.workspaceAttachments?.[0]?.releasedAt);
+        assert.isNotNull(projection.thread.workspaceAttachments?.[0]?.releasedAt);
+        assert.equal(
+          harness.allocateWorkspace.mock.calls[1]?.[0].projectRoot,
+          project.workspaceRoot,
+        );
+        assert.equal(
+          projection.messages.filter((m) => m.id === projection.runs[0]?.userMessageId).length,
+          1,
+        );
+        if (!succeeds) {
+          assert.equal(projection.runs[0]?.status, "failed");
+          assert.include(JSON.stringify(projection.turnItems), "SlipJay could not allocate");
+          yield* launches.retryPreparation({
+            ...run,
+            commandId: CommandId.make("command:retry-landed"),
+          });
+          yield* waitForThreadProjection(threads, run.threadId, () =>
+            threads
+              .getThreadProjection(run.threadId)
+              .pipe(
+                Effect.map(
+                  ({ runs }) => runs[0]?.status === "starting" || runs[0]?.status === "failed",
+                ),
+              ),
+          );
+        }
+        const ready = yield* threads.getThreadProjection(run.threadId);
+        assert.equal(ready.thread.worktreePath, fresh);
+        assert.isNull(ready.thread.branch);
+        assert.equal(ready.runs[0]?.id, run.runId);
+        assert.isFalse(yield* launches.prepareReleasedWorkspace(run));
+        assert.equal(harness.allocateWorkspace.mock.calls.length, succeeds ? 2 : 3);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+);
 
 const forgeItem = { itemId: "build-item:42", number: 42, origin: "https://weave.example" };
 
@@ -2124,7 +2230,7 @@ it.effect.each([
     }),
 );
 
-it.effect("keeps the checkout a terminal opened while the same thread's turn was recovering", () =>
+const raceTerminalRecovery = (branch: string | null) =>
   Effect.gen(function* () {
     const turnAllocating = yield* Deferred.make<void>();
     const turnAllocated = yield* Deferred.make<void>();
@@ -2154,6 +2260,13 @@ it.effect("keeps the checkout a terminal opened while the same thread's turn was
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
       const threadId = yield* idleSlipJayThread("thread:launch:turn-and-terminal-recover");
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make("command:turn-and-terminal-recover:bookmark"),
+        threadId,
+        branch,
+      });
+      if (branch !== null) harness.landedPaths.add("/slipjay/workspaces/first");
       harness.releasedPaths.add("/slipjay/workspaces/first");
       harness.releasedPaths.add("/slipjay/workspaces/first/.jj");
 
@@ -2201,7 +2314,11 @@ it.effect("keeps the checkout a terminal opened while the same thread's turn was
         "/slipjay/workspaces/terminal",
       );
     }).pipe(Effect.provide(harness.layer));
-  }),
+  });
+
+it.effect.each([null, "develop"])(
+  "keeps the checkout a terminal opened while the same thread's turn was recovering (branch %s)",
+  raceTerminalRecovery,
 );
 
 it.effect("does not unbind a terminal's checkout when the cancelled turn cleans up its own", () =>

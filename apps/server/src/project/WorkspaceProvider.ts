@@ -70,6 +70,15 @@ const SlipJayStartResult = Schema.Struct({
     }),
   ),
 });
+const decodeLanding = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      workspacePath: Schema.NonEmptyString,
+      artifactCommitId: Schema.NonEmptyString,
+    }),
+  ),
+);
+
 const decodeSlipJayStartResult = Schema.decodeUnknownEffect(
   Schema.fromJsonString(SlipJayStartResult),
 );
@@ -116,6 +125,11 @@ export class WorkspaceProvider extends Context.Service<
   WorkspaceProvider,
   {
     readonly resolve: (projectRoot: string) => Effect.Effect<WorkspaceProviderKind>;
+    /** Positive evidence for a missing checkout, not just a failed membership probe. */
+    readonly removedByLanding: (
+      projectRoot: string,
+      workspacePath: string,
+    ) => Effect.Effect<boolean>;
     readonly contains: (projectRoot: string, workspacePath: string) => Effect.Effect<boolean>;
     readonly remove: (
       input: VcsRemoveWorktreeInput,
@@ -730,6 +744,31 @@ export const make = Effect.gen(function* () {
     },
   );
 
+  const removedByLanding: WorkspaceProvider["Service"]["removedByLanding"] = Effect.fn(
+    "WorkspaceProvider.removedByLanding",
+  )(
+    function* (projectRoot, workspacePath) {
+      // A shell may have recreated an empty directory after Land. Never
+      // replace a checkout or a folder containing unrecognised files.
+      if ((yield* fs.exists(workspacePath)) && (yield* fs.readDirectory(workspacePath)).length > 0)
+        return false;
+      // Read SlipJay directly: a status refresh just before Land can cache a miss.
+      const landed = yield* runSlipjay("release", projectRoot, ["landed", workspacePath]);
+      if (landed.code !== 0) return false;
+      const record = yield* decodeLanding(landed.stdout.trim());
+      if (record.workspacePath !== workspacePath) return false;
+      // A retirement has its own archive and unresolved-release checks at turn start.
+      // Only exit 1 with JSON null means no retirement; a refusal also exits 1.
+      const retirement = yield* runSlipjay("release", projectRoot, [
+        "retire-result",
+        "--path",
+        workspacePath,
+      ]);
+      return retirement.code === 1 && retirement.stdout.trim() === "null";
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   const contains: WorkspaceProvider["Service"]["contains"] = Effect.fn(
     "WorkspaceProvider.contains",
   )(function* (projectRoot, workspacePath) {
@@ -774,6 +813,7 @@ export const make = Effect.gen(function* () {
     reconcile,
     release,
     contains,
+    removedByLanding,
     remove,
   });
 });

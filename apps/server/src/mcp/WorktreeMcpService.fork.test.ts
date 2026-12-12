@@ -273,6 +273,7 @@ const makeHarness = (options: HarnessOptions = {}) => {
         Layer.succeed(WorkspaceProvider.WorkspaceProvider, {
           resolve: () => Effect.succeed(options.slipjay === true ? "slipjay" : "git-worktree"),
           allocate: allocateWorkspace,
+          removedByLanding: () => Effect.succeed(false),
           recordForgeProject: recordForgeProjectMock,
           settled: settleWorkspace,
           abandon: () => Effect.void,

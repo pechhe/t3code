@@ -197,6 +197,34 @@ const attemptIdOf = (commands: ReadonlyArray<Command>) => {
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
   "WorkspaceProvider lifecycle",
   (it) => {
+    it.effect("requires a landing for the exact missing checkout and no retirement record", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* fs.makeTempDirectoryScoped();
+        const record = JSON.stringify({ workspacePath: path, artifactCommitId: "abc123" });
+        for (const [landing, retirement, replace] of [
+          [record, "null", true],
+          ["null", "null", false],
+          [record, '{"state":"uncertain"}', false],
+          [record, '{"state":"retired"}', false],
+          [record, "", false],
+        ] as const) {
+          const { service } = yield* harness({
+            landed: () => output(landing),
+            "retire-result": () => failure("", retirement),
+          });
+          expect(yield* service.removedByLanding("/project", path)).toBe(replace);
+          expect(yield* service.removedByLanding("/project", "/other")).toBe(false);
+          if (replace) {
+            yield* fs.makeDirectory(path + "/.jj");
+            expect(yield* service.removedByLanding("/project", path)).toBe(false);
+            yield* fs.remove(path, { recursive: true });
+            expect(yield* service.removedByLanding("/project", path)).toBe(true);
+          }
+        }
+      }).pipe(Effect.provide(layerIntents)),
+    );
+
     it.effect("removes JJ checkouts through SlipJay and linked Git worktrees through Git", () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;

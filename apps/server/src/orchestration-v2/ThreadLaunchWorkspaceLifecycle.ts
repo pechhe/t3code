@@ -78,16 +78,9 @@ export function makeThreadLaunchWorkspaceLifecycle(dependencies: {
   const releasedWorkspace = Effect.fn("ThreadLaunchService.releasedWorkspace")(function* (
     threadId: ThreadId,
   ) {
-    // Only a conversation's own SlipJay workspace is replaced. A git
-    // worktree has a branch to recreate it from, and a managed task's
-    // workspace belongs to the work that assigned it; a Spec lead's is its own.
+    // A managed task borrows its workspace; a Spec lead owns its checkout.
     const thread = yield* threads.getThreadShell(threadId);
-    if (
-      thread === null ||
-      thread.worktreePath === null ||
-      thread.branch !== null ||
-      isLeafAgentTask(thread.agentTask)
-    ) {
+    if (thread === null || thread.worktreePath === null || isLeafAgentTask(thread.agentTask)) {
       return null;
     }
     const project = Option.getOrUndefined(yield* projects.getById(thread.projectId));
@@ -101,6 +94,13 @@ export function makeThreadLaunchWorkspaceLifecycle(dependencies: {
     ) {
       return null;
     }
+    // Older jj threads can carry the integration bookmark. Keep Git branch
+    // recovery unless SlipJay confirms it landed this exact missing checkout.
+    if (
+      thread.branch !== null &&
+      !(yield* workspaces.removedByLanding(project.workspaceRoot, thread.worktreePath))
+    )
+      return null;
     return { thread, worktreePath: thread.worktreePath, project };
   });
 
