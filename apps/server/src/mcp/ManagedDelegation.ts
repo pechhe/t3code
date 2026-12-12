@@ -1091,7 +1091,7 @@ export const make = Effect.fn("ManagedDelegation.make")(function* (deps: Managed
         if (configured)
           return yield* failure(
             "invalid_request",
-            "A role policy is configured: call agent_roles, then delegate_task with agentTask (role, taskClass, workId, attemptId). Supply offPolicyReason only if the user forces an off-list model or no configured role fits.",
+            "A role policy is configured: call agent_roles, then delegate_task with agentTask.role, task, clientRequestId and target.model for a multi-model role. Supply offPolicyReason only if the user forces an off-list model or no configured role fits.",
           );
       }
       // A path the server filled in is not the caller's request: a retry after the caller's

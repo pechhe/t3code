@@ -203,7 +203,11 @@ its revision and the role names, or the reason the policy is refused.
   `scout` and `lead` are the optional roles: a policy that leaves one out does not
   offer it, so older policies and recorded snapshots stay valid.
 - While a policy is configured, `delegate_task` requires a managed role through
-  `agent_roles` and `agentTask` using a model from the role's policy list. To
+  `agent_roles` and `agentTask` using a model from the role's policy list. Send `task`,
+  `agentTask: {role: "scout"}` (or another role), a stable `clientRequestId` and, for a
+  multi-model role, `target.model`. The task defaults to `non-ui` in the caller’s workspace.
+  Omitted work and attempt IDs use the retry key, except that a whole Spec defaults its
+  work ID to the Forge reference so repeat launches can find the same owner. To
   avoid brittleness, `offPolicyReason` acts as a high-friction fallback: paired
   with `agentTask` and `target.model`, it admits an available model outside the
   role's list while preserving the role's brief, permissions and workspace rules;

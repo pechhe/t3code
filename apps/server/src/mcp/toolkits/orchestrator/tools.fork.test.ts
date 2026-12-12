@@ -1,5 +1,7 @@
 import { expect, it } from "@effect/vitest";
+import { decodeDelegateAgentTask } from "@t3tools/contracts";
 import { T3_CODE_ORCHESTRATION_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
+import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
@@ -131,6 +133,31 @@ const decodeDelegateTask = Schema.decodeUnknownSync(
 );
 const decodeAgentRoles = Schema.decodeUnknownSync(
   OrchestratorToolkit.tools.agent_roles.parametersSchema,
+);
+
+it.effect("expands a short delegation before recording or replaying its identity", () =>
+  Effect.gen(function* () {
+    const launch = {
+      agentTask: { role: "implementer" },
+      task: "Check the parser",
+      clientRequestId: "parser-1",
+    };
+    const read = (input: unknown) => decodeDelegateAgentTask(decodeDelegateTask(input));
+    const first = yield* read(launch);
+    expect(first).toEqual({
+      role: "implementer",
+      taskClass: "non-ui",
+      workId: "parser-1",
+      attemptId: "parser-1",
+    });
+    expect(yield* read({ ...launch, agentTask: first })).toEqual(first);
+    const spec = { ...launch, forgeItem: 123 };
+    const retry = yield* read({ ...spec, clientRequestId: "new-attempt" });
+    expect(retry?.workId).toBe((yield* read(spec))?.workId);
+    expect(retry?.attemptId).not.toBe(first?.attemptId);
+    const explicit = { ...launch.agentTask, taskClass: "mixed", workId: "feature", attemptId: "2" };
+    expect(yield* read({ ...spec, agentTask: explicit })).toEqual(explicit);
+  }),
 );
 
 it("accepts and drops the retired demanding flag on delegate_task and agent_roles", () => {

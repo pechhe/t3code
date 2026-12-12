@@ -1075,6 +1075,9 @@ const OFFERED_AGENT_ROLES = [
 const isAgentRoleName = Schema.is(Schema.Union([AgentRole, RetiredRole]));
 export const AgentTaskWireRequest = Schema.Struct({
   ...agentTaskCallerFields,
+  taskClass: Schema.optional(AgentTaskClass),
+  workId: Schema.optional(TrimmedNonEmptyString),
+  attemptId: Schema.optional(TrimmedNonEmptyString),
   stance: Schema.optional(DelegationStance),
   role: Schema.String.check(
     Schema.makeFilter(isAgentRoleName, {

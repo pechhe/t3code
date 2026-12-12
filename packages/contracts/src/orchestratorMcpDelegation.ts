@@ -1,7 +1,11 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { type AgentTaskRequest, AgentTaskWireRequest } from "./agentPolicy.ts";
+import {
+  AgentTaskCallerRequest,
+  type AgentTaskRequest,
+  AgentTaskWireRequest,
+} from "./agentPolicy.ts";
 import { EnvironmentId, NodeId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import {
   OrchestratorMcpAdviceQuestion,
@@ -30,6 +34,26 @@ export const OrchestratorMcpDelegateTaskWireInput = Schema.Struct({
   agentTask: Schema.optional(AgentTaskWireRequest),
 });
 export type OrchestratorMcpDelegateTaskWireInput = typeof OrchestratorMcpDelegateTaskWireInput.Type;
+
+const decodeCallerTask = Schema.decodeUnknownEffect(AgentTaskCallerRequest);
+
+/** A repeat launch of an open Spec must still find its owner even with a new retry key. */
+export const decodeDelegateAgentTask = ({
+  agentTask,
+  clientRequestId,
+  forgeItem,
+}: OrchestratorMcpDelegateTaskWireInput): Effect.Effect<
+  AgentTaskCallerRequest | undefined,
+  Schema.SchemaError
+> =>
+  agentTask === undefined
+    ? Effect.undefined
+    : decodeCallerTask({
+        ...agentTask,
+        taskClass: agentTask.taskClass ?? "non-ui",
+        workId: agentTask.workId ?? (forgeItem === undefined ? clientRequestId : String(forgeItem)),
+        attemptId: agentTask.attemptId ?? clientRequestId,
+      });
 
 /** Every field is optional: a new advisor defaults to reading the caller's own workspace unpinned. */
 const OrchestratorMcpAdviceAdvisor = Schema.Struct({

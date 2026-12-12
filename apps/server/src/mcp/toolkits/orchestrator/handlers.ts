@@ -1,6 +1,6 @@
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import {
-  AgentTaskCallerRequest,
+  decodeDelegateAgentTask,
   OrchestratorMcpFailure,
   OrchestratorMcpSchedule,
 } from "@t3tools/contracts";
@@ -38,7 +38,6 @@ const refuseCheckBack = new OrchestratorMcpFailure({
   message:
     "Scheduled tasks can no longer be check-backs. To look again later, wait with `watch`: a `target` of `{kind:'time', at}` (or the event itself, such as a Production release), `expectedMinutes` for an event, and a `note` to yourself. T3 wakes the thread then. Use `schedule_task` with purpose `long_running` only for work that repeats or runs without this thread.",
 });
-const decodeAgentTask = Schema.decodeUnknownEffect(AgentTaskCallerRequest);
 
 export const handlers = {
   agent_roles: McpToolAccess.reads((input) =>
@@ -96,18 +95,15 @@ export const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      const agentTask =
-        input.agentTask === undefined
-          ? undefined
-          : yield* decodeAgentTask(input.agentTask).pipe(
-              Effect.mapError(
-                () =>
-                  new OrchestratorMcpFailure({
-                    code: "invalid_request",
-                    message: "agentTask must carry role, taskClass, workId and attemptId.",
-                  }),
-              ),
-            );
+      const agentTask = yield* decodeDelegateAgentTask(input).pipe(
+        Effect.mapError(
+          () =>
+            new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message: "Provide agentTask.role and a stable clientRequestId for managed work.",
+            }),
+        ),
+      );
       return yield* service.delegateTask(scope, { ...input, agentTask });
     }),
   ),
