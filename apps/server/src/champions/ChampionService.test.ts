@@ -52,6 +52,7 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ConversationMessage,
   ChampionReportInput,
+  championGoalHealthStatus,
   DEFAULT_CHAMPION_INSTRUCTIONS,
   type PreviewTaskResult,
   type ServerProvider,
@@ -91,7 +92,7 @@ import * as AccountAvailability from "../provider/AccountAvailability.ts";
 import * as ServerConfig from "../config.ts";
 import * as ChampionModels from "./ChampionModels.ts";
 import { readChampionShellRows, readEscalationBrief, withChampions } from "./championShell.ts";
-import { CASE_WORKSPACE_RULE } from "./championEscalation.ts";
+import { CASE_WORKSPACE_RULE, quietCaseLine } from "./championEscalation.ts";
 
 const decodeBinding = Schema.decodeSync(AgentTaskBinding);
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
@@ -413,7 +414,7 @@ const fixture = Effect.fn("test.championFixture")(() =>
           ),
         getReceipt: (id) => Effect.succeed(Option.fromUndefinedOr(receipts.get(id))),
         dispatch: (command) =>
-          Effect.sync(() => {
+          Effect.map(DateTime.now, (now) => {
             dispatches.push(command.type);
             commands.push({
               type: command.type,
@@ -421,9 +422,9 @@ const fixture = Effect.fn("test.championFixture")(() =>
             });
             const child = "threadId" in command ? children.get(command.threadId) : undefined;
             if (child !== undefined && command.type === "thread.settle")
-              children.set(child.id, { ...child, settledOverride: "settled" });
+              children.set(child.id, { ...child, settledOverride: "settled", settledAt: now });
             if (child !== undefined && command.type === "thread.unsettle")
-              children.set(child.id, { ...child, settledOverride: null });
+              children.set(child.id, { ...child, settledOverride: null, settledAt: null });
             if (child !== undefined && command.type === "thread.unarchive")
               children.set(child.id, { ...child, archivedAt: null });
             return { sequence: 1 } as never;
@@ -801,6 +802,10 @@ const fixture = Effect.fn("test.championFixture")(() =>
         children.set(threadId, { ...children.get(threadId)!, ...patch });
       },
       caseShell: (threadId: ThreadId) => children.get(threadId),
+      /** The case's thread never came to exist, as when the server stopped before launching it. */
+      loseCase: (threadId: ThreadId) => {
+        children.delete(threadId);
+      },
       /** The thread's shell read fails, as a broken projection would. */
       breakShell: (threadId: ThreadId) => {
         unreadableShells.add(threadId);
@@ -1269,6 +1274,29 @@ const accepted = Effect.fn("test.championAccepted")(function* (
     prove: false,
   });
 });
+
+it.effect(
+  "accepts an explicit insufficient trial and records the gap without a collector error",
+  () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const reading = NodePath.join(f.realProjectRoot(), "reading");
+        const gap = { status: "insufficient", value: null, evidence: "No jobs this week" } as const;
+        NodeFS.writeFileSync(reading, JSON.stringify(gap));
+        yield* service.upsert(config);
+        yield* service.changeMetrics({
+          id: config.id,
+          metrics: [collectedMetric(printsFile(reading))],
+          reason: "Count job errors",
+        });
+        yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
+        const done = yield* service.runCheck({ id: config.id });
+        assert.equal(done.champion.latestSamples?.[0]?.health, "insufficient");
+        assert.include((yield* service.history({ id: config.id })).samples[0]!, gap);
+        assert.deepEqual(done.findings, []);
+      }),
+    ),
+);
 
 it.effect(
   "reads a new or changed command once before a metric change applies and refuses the whole change when it fails",
@@ -1751,6 +1779,330 @@ it.effect("leaves a finding open when a reading recovers but its case can't be r
     }),
   ),
 );
+
+describe("case continuity (T3-1057)", () => {
+  type Fixture = Effect.Success<ReturnType<typeof fixture>>;
+  type Service = Champions.ChampionService["Service"];
+  const readAt = Effect.fn("test.readAt")(function* (
+    service: Service,
+    reading: string,
+    value: string,
+  ) {
+    NodeFS.writeFileSync(reading, value);
+    yield* TestClock.adjust("1 second");
+    return yield* service.runCheck({ id: config.id });
+  });
+  /** The case ran now, as when Henry or the server started it. */
+  const worked = Effect.fn("test.caseWorked")(function* (f: Fixture, threadId: ThreadId) {
+    f.updateCase(threadId, {
+      latestRunId: RunId.make(`run:${threadId}`),
+      latestRunRequestedAt: yield* DateTime.now,
+    } as never);
+  });
+  const settledNow = Effect.fn("test.caseSettled")(function* (
+    f: Fixture,
+    threadId: ThreadId,
+    extra: Partial<OrchestrationV2ThreadShell> = {},
+  ) {
+    f.updateCase(threadId, {
+      settledOverride: "settled",
+      settledAt: yield* DateTime.now,
+      ...extra,
+    } as never);
+  });
+  const renewedFrom = (service: Service) =>
+    service
+      .history({ id: config.id })
+      .pipe(
+        Effect.map((history) =>
+          history.activity
+            .filter((entry) => entry.kind === "case-renewed")
+            .map((entry) => entry.threadId),
+        ),
+      );
+
+  it.effect(
+    "gives a verified metric that breaches again a fresh case pointing back to its worked one, once, even after a restart",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const { reading, finding, caseThread } = yield* breachWithCase(f, service);
+          yield* worked(f, caseThread);
+          yield* service.findingAction(
+            { id: config.id, findingId: finding.id, action: "verify", reason: "Fixed" },
+            "user",
+            caseThread,
+          );
+          assert.equal(f.caseShell(caseThread)!.settledOverride, "settled");
+          yield* readAt(service, reading, "1");
+          const again = (yield* readAt(service, reading, "5")).findings.find(
+            (x) => x.id === finding.id,
+          )!;
+          assert.equal(again.status, "open");
+          assert.notEqual(again.escalationThreadId, caseThread);
+          assert.deepEqual(
+            f.escalationLaunches.map((launch) => launch.threadId),
+            [caseThread, again.escalationThreadId],
+          );
+          // The worked case keeps its history and stays settled.
+          assert.isFalse(
+            f.commands.some(
+              (command) => command.type === "thread.unsettle" && command.threadId === caseThread,
+            ),
+          );
+          assert.deepEqual(yield* renewedFrom(service), [caseThread]);
+          const sql = yield* SqlClient.SqlClient;
+          const brief = yield* readEscalationBrief(sql, again.escalationThreadId!).pipe(
+            Effect.orDie,
+          );
+          assert.include(brief, `An earlier case for this ran in thread ${caseThread}`);
+          assert.include(brief, "read 5");
+          // A second identical reading adds nothing.
+          yield* readAt(service, reading, "5");
+          assert.equal(f.escalationLaunches.length, 2);
+          // The server stopped before the new case launched: the next reading launches it.
+          f.loseCase(again.escalationThreadId!);
+          yield* readAt(service, reading, "5");
+          assert.equal(f.escalationLaunches.length, 3);
+          assert.equal(f.escalationLaunches[2]!.threadId, again.escalationThreadId);
+        }),
+      ),
+  );
+
+  it.effect(
+    "replaces a case that worked only an earlier occurrence when its open finding is confirmed again",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const { reading, finding, caseThread } = yield* breachWithCase(f, service);
+          // As before T3-1057: the finding reopened onto a case that had worked an earlier occurrence.
+          f.updateCase(caseThread, {
+            latestRunId: RunId.make("run:earlier"),
+            latestRunRequestedAt: DateTime.makeUnsafe(0),
+            settledOverride: "settled",
+            settledAt: DateTime.makeUnsafe(1500),
+          } as never);
+          const renewed = (yield* readAt(service, reading, "5")).findings.find(
+            (x) => x.id === finding.id,
+          )!;
+          assert.notEqual(renewed.escalationThreadId, caseThread);
+          assert.equal(f.escalationLaunches.length, 2);
+          yield* readAt(service, reading, "5");
+          assert.equal(f.escalationLaunches.length, 2);
+        }),
+      ),
+  );
+
+  it.effect(
+    "gives a settled worked case's finding a fresh case when its problem recovers and comes back, and only an attention line while it persists",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const { reading, finding, caseThread } = yield* breachWithCase(f, service);
+          yield* TestClock.adjust("1 second");
+          yield* worked(f, caseThread);
+          yield* TestClock.adjust("1 second");
+          yield* settledNow(f, caseThread);
+          const persisting = yield* readAt(service, reading, "5");
+          assert.equal(f.escalationLaunches.length, 1);
+          assert.include(persisting.champion.attention, quietCaseLine(finding));
+          // In target: the worked case's finding stays open.
+          const recovered = yield* readAt(service, reading, "1");
+          assert.equal(recovered.findings.find((x) => x.id === finding.id)!.status, "open");
+          const back = yield* readAt(service, reading, "5");
+          const renewed = back.findings.find((x) => x.id === finding.id)!;
+          assert.notEqual(renewed.escalationThreadId, caseThread);
+          assert.equal(renewed.firstSeenAt, renewed.lastConfirmedAt);
+          assert.include(renewed.evidence, "read 5");
+          assert.notInclude(back.champion.attention, quietCaseLine(finding));
+          assert.equal(f.escalationLaunches.length, 2);
+          yield* readAt(service, reading, "5");
+          assert.equal(f.escalationLaunches.length, 2);
+        }),
+      ),
+  );
+
+  it.effect("leaves a case waiting on Henry where it is when its problem comes back", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const { reading, finding, caseThread } = yield* breachWithCase(f, service);
+        yield* TestClock.adjust("1 second");
+        yield* worked(f, caseThread);
+        yield* settledNow(f, caseThread, {
+          ownerWait: { question: "Restore from which day?", startedAt: "1970-01-01T00:00:02.000Z" },
+        });
+        yield* readAt(service, reading, "1");
+        const back = yield* readAt(service, reading, "5");
+        assert.equal(
+          back.findings.find((x) => x.id === finding.id)!.escalationThreadId,
+          caseThread,
+        );
+        assert.equal(f.escalationLaunches.length, 1);
+        assert.notInclude(back.champion.attention, quietCaseLine(finding));
+      }),
+    ),
+  );
+
+  it.effect(
+    "launches a case whose thread never came to exist under its own id, once, and leaves an unreadable one alone",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const { reading, finding, caseThread } = yield* breachWithCase(f, service);
+          f.loseCase(caseThread);
+          const relaunched = yield* readAt(service, reading, "5");
+          assert.equal(
+            relaunched.findings.find((x) => x.id === finding.id)!.escalationThreadId,
+            caseThread,
+          );
+          assert.deepEqual(
+            f.escalationLaunches.map((launch) => launch.threadId),
+            [caseThread, caseThread],
+          );
+          yield* readAt(service, reading, "5");
+          assert.equal(f.escalationLaunches.length, 2);
+          f.breakShell(caseThread);
+          const unreadable = yield* readAt(service, reading, "5");
+          assert.equal(
+            unreadable.findings.find((x) => x.id === finding.id)!.escalationThreadId,
+            caseThread,
+          );
+          assert.equal(f.escalationLaunches.length, 2);
+        }),
+      ),
+  );
+
+  const reviewConfirms = (f: Fixture, service: Service, findingId: string, evidence: string) =>
+    Effect.gen(function* () {
+      yield* TestClock.adjust("1 second");
+      yield* service.runReview({ id: config.id });
+      return yield* service.report(f.caller(), {
+        samples: [],
+        findings: [{ existingFindingId: findingId, title: "Database backlog", evidence }],
+        summary: "Angles: queues.",
+        goalHealth: { status: "material", reasons: "Backlog.", change: "None." },
+      });
+    });
+
+  it.effect(
+    "shows a goal review's reconfirmation of a finding whose worked case settled, and leaves a case waiting on Henry",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const finding = yield* caseFinding(f, service);
+          const caseThread = finding.escalationThreadId!;
+          yield* TestClock.adjust("1 second");
+          yield* worked(f, caseThread);
+          yield* TestClock.adjust("1 second");
+          yield* settledNow(f, caseThread);
+          const quiet = yield* reviewConfirms(f, service, finding.id, "Still an hour.");
+          assert.include(quiet.champion.attention, quietCaseLine(finding));
+          assert.equal(
+            quiet.findings.find((x) => x.id === finding.id)!.escalationThreadId,
+            caseThread,
+          );
+          assert.equal(f.escalationLaunches.length, 1);
+          f.updateCase(caseThread, {
+            ownerWait: { question: "Drain it?", startedAt: "1970-01-01T00:00:09.000Z" },
+          } as never);
+          const waiting = yield* reviewConfirms(f, service, finding.id, "Still an hour.");
+          assert.notInclude(waiting.champion.attention, quietCaseLine(finding));
+          assert.equal(
+            waiting.findings.find((x) => x.id === finding.id)!.escalationThreadId,
+            caseThread,
+          );
+          assert.equal(f.escalationLaunches.length, 1);
+        }),
+      ),
+  );
+
+  it.effect(
+    "renews a lost case or one that worked only an earlier occurrence when a goal review confirms its finding",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          yield* TestClock.adjust("1 second");
+          const finding = yield* caseFinding(f, service);
+          const caseThread = finding.escalationThreadId!;
+          f.loseCase(caseThread);
+          yield* reviewConfirms(f, service, finding.id, "Still an hour.");
+          assert.deepEqual(
+            f.escalationLaunches.map((launch) => launch.threadId),
+            [caseThread, caseThread],
+          );
+          f.updateCase(caseThread, {
+            latestRunId: RunId.make("run:earlier"),
+            latestRunRequestedAt: DateTime.makeUnsafe(0),
+            settledOverride: "settled",
+            settledAt: DateTime.makeUnsafe(500),
+          } as never);
+          const renewed = (yield* reviewConfirms(
+            f,
+            service,
+            finding.id,
+            "Two hours now.",
+          )).findings.find((x) => x.id === finding.id)!;
+          assert.notEqual(renewed.escalationThreadId, caseThread);
+          assert.equal(f.escalationLaunches.length, 3);
+          assert.deepEqual(yield* renewedFrom(service), [caseThread]);
+          yield* reviewConfirms(f, service, finding.id, "Two hours now.");
+          assert.equal(f.escalationLaunches.length, 3);
+        }),
+      ),
+  );
+
+  it.effect(
+    "lets a goal review reopen a verified qualitative finding it sees again, never a dismissed one",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const finding = yield* caseFinding(f, service);
+          const caseThread = finding.escalationThreadId!;
+          yield* worked(f, caseThread);
+          yield* service.findingAction(
+            { id: config.id, findingId: finding.id, action: "verify", reason: "Queue drained" },
+            "user",
+            caseThread,
+          );
+          yield* TestClock.adjust("1 second");
+          yield* service.runReview({ id: config.id });
+          assert.isTrue(
+            f.sent.some(
+              (message) =>
+                message.text.includes("Recently verified findings") &&
+                message.text.includes(finding.id),
+            ),
+          );
+          const review = (evidence: string) =>
+            service.report(f.caller(), {
+              samples: [],
+              findings: [{ existingFindingId: finding.id, title: finding.title, evidence }],
+              summary: "Angles: queues.",
+              goalHealth: { status: "material", reasons: "Backlog again.", change: "Came back." },
+            });
+          const reopened = (yield* review("Jobs wait two hours again.")).findings.find(
+            (x) => x.id === finding.id,
+          )!;
+          assert.equal(reopened.status, "open");
+          assert.equal(reopened.evidence, "Jobs wait two hours again.");
+          assert.notEqual(reopened.escalationThreadId, caseThread);
+          assert.equal(f.escalationLaunches.length, 2);
+          yield* service.findingAction(
+            { id: config.id, findingId: finding.id, action: "dismiss", reason: "Expected load" },
+            "user",
+          );
+          yield* TestClock.adjust("1 second");
+          yield* service.runReview({ id: config.id });
+          yield* refusedWith(review("Still slow."), "A dismissed or metric finding");
+          assert.equal(
+            (yield* service.get({ id: config.id })).findings.find((x) => x.id === finding.id)!
+              .status,
+            "dismissed",
+          );
+        }),
+      ),
+  );
+});
 
 it.effect("records a breach the open-finding limit refuses as activity and attention", () =>
   withFixture((f, service) =>
@@ -4071,7 +4423,7 @@ it.effect(
         assert.equal(reopened.findings.find((x) => x.id === finding.id)!.status, "open");
 
         yield* service.runCheck({ id: config.id });
-        yield* refusedWith(act("dismiss", owner), "only observe and score");
+        yield* refusedWith(act("dismiss", owner), "only observe and assess");
         assert.equal(
           (yield* service.get({ id: config.id })).findings.find((x) => x.id === finding.id)!.status,
           "open",
@@ -6480,6 +6832,46 @@ describe("Champion folders in agent-config", () => {
   );
 
   it.effect(
+    "keeps a refused collector through unrelated edits and retries the unchanged file",
+    () =>
+      withFolders((f, service, world) =>
+        Effect.gen(function* () {
+          const reading = NodePath.join(f.realProjectRoot(), "reading");
+          const collect = printsFile(reading);
+          const path = `${FOLDER}/metrics.json`;
+          world.push(folderFiles({}));
+          yield* service.syncFolders;
+          const edited = folderFiles({ metrics: [{ ...folderMetric, collect }] })[path]!;
+          world.push({ [path]: edited });
+          yield* service.syncFolders;
+          const champion = `${FOLDER}/champion.md`;
+          world.push({
+            [champion]: world.onMain(champion)!.replace(config.purpose, "New purpose"),
+          });
+          yield* service.syncFolders;
+          const pending = (yield* service.get({ id: config.id })).champion;
+          assert.equal(pending.purpose, "New purpose");
+          assert.isTrue(
+            pending.attention.some((line) => line.includes("metrics.json not applied")),
+          );
+          assert.equal(world.onMain(path), edited.trim());
+          yield* TestClock.adjust("1 minute");
+          yield* service.syncFolders;
+          assert.equal(
+            (yield* service.get({ id: config.id })).champion.updatedAt,
+            pending.updatedAt,
+          );
+
+          NodeFS.writeFileSync(reading, "1");
+          yield* service.syncFolders;
+          const fixed = yield* service.get({ id: config.id });
+          assert.deepEqual(fixed.metrics[0]?.collect, collect);
+          assert.isFalse(fixed.champion.attention.some((line) => line.includes("agent-config")));
+        }),
+      ),
+  );
+
+  it.effect(
     "activates an active-by-file Champion once a fixed metrics.json gives it its first metrics",
     () =>
       withFolders((_f, service, world) =>
@@ -7121,7 +7513,7 @@ describe("escalation threads", () => {
   );
 
   it.effect(
-    "briefs a case with its readings history, the latest score, its times, the alarm flag, the owner thread and the workspace rule",
+    "briefs a case with its readings history, the latest goal health, its times, the alarm flag, the owner thread and the workspace rule",
     () =>
       withFixture((f, service) =>
         Effect.gen(function* () {
@@ -7137,7 +7529,11 @@ describe("escalation threads", () => {
               },
             ],
             summary: "Angles: reliability, tests.",
-            goalScore: { score: 5, reasons: "Errors keep breaching.", change: "First score." },
+            goalHealth: {
+              status: "deteriorating",
+              reasons: "Errors keep breaching.",
+              change: "First review.",
+            },
           });
           const sql = yield* SqlClient.SqlClient;
           // The upgrade released a repair child this finding had (migration 158).
@@ -7159,8 +7555,8 @@ describe("escalation threads", () => {
           for (const part of [
             "- 1970-01-01T00:00:01.000Z 5 count",
             "- 1970-01-01T00:00:00.000Z 1 count",
-            "Latest goal score: 5/10 (target 7)",
-            "Why not higher: Errors keep breaching.",
+            "Latest goal health: deteriorating",
+            "Why: Errors keep breaching.",
             `First seen ${finding.firstSeenAt}; last confirmed ${finding.lastConfirmedAt}.`,
             "This is not an alarm.",
             `run in thread ${owner}`,
@@ -7177,7 +7573,7 @@ describe("escalation threads", () => {
   );
 });
 
-describe("observe and score (T3-928)", () => {
+describe("observe and assess (T3-928)", () => {
   const routine = (over: Record<string, unknown>) => ({
     id: "task-x",
     title: "Routine",
@@ -7236,7 +7632,7 @@ describe("observe and score (T3-928)", () => {
           assert.notInclude(f.sent.at(-1)!.text, "LINKED AUTOMATIONS");
           f.automations.tasks = [routine({ title: "Linked" })];
           f.automations.fails = true;
-          yield* service.report(f.caller(), goal(8));
+          yield* service.report(f.caller(), goal());
           yield* service.runReview({ id: config.id });
           const review = f.sent.at(-1)!.text;
           assert.include(review, "GOAL REVIEW");
@@ -7244,11 +7640,93 @@ describe("observe and score (T3-928)", () => {
         }),
       ),
   );
-  const goal = (score: number, reasons = "Errors keep breaching.") => ({
+  it.effect(
+    "reviews journey evidence once under an active parent, falling back when orphaned",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          yield* definitions(service);
+          const id = "roster-journey-browser";
+          yield* service.upsert({ ...config, id, automationOf: config.id });
+          yield* service.changeMetrics({ id, metrics: [metric], reason: "Measure errors" });
+          yield* service.setLifecycle({ id, lifecycle: "active" });
+          const child = () => service.get({ id });
+          assert.isNotNull((yield* child()).champion.nextReviewAt);
+          yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
+          assert.isNull((yield* child()).champion.nextReviewAt);
+          const listed = (yield* service.list({})).champions.find((c) => c.id === id);
+          assert.isNull(listed?.nextReviewAt);
+          yield* refusedWith(service.runReview({ id }), "Review the parent goal");
+          yield* service.runCheck({ id });
+          yield* service.report(f.caller(), { samples: [sample], findings: [], summary: "Errors" });
+          yield* service.runReview({ id: config.id });
+          const review = f.launchRequests.at(-1)!.text;
+          assert.include(review, id);
+          assert.include(review, "errors: breached");
+          yield* service.report(f.caller(), goal());
+          yield* service.setLifecycle({ id: config.id, lifecycle: "paused" });
+          assert.isNotNull((yield* child()).champion.nextReviewAt);
+          yield* service.runReview({ id });
+          assert.isNotNull((yield* child()).champion.outstandingReviewId);
+        }),
+      ),
+  );
+
+  it.effect("lets current evidence override an assessment, not a maintenance finding", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        yield* definitions(service);
+        yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
+        yield* service.runReview({ id: config.id });
+        const { champion } = yield* service.report(f.caller(), {
+          ...goal(),
+          findings: [{ title: "Simplify docs", evidence: "Two copies of instructions" }],
+        });
+        assert.equal(championGoalHealthStatus(champion), "insufficient");
+        yield* service.runCheck({ id: config.id });
+        const { champion: measured } = yield* service.report(f.caller(), {
+          samples: [{ ...sample, value: 1 }],
+          findings: [],
+          summary: "Below limit",
+        });
+        assert.equal(championGoalHealthStatus(measured), "deteriorating");
+        const healthy = {
+          ...measured,
+          goalHealth: { ...measured.goalHealth!, status: "healthy" as const },
+        };
+        assert.equal(championGoalHealthStatus(healthy), "healthy");
+        assert.equal(championGoalHealthStatus({ ...healthy, latestSamples: [] }), "insufficient");
+        const child = {
+          ...measured,
+          id: "automation",
+          automationOf: measured.id,
+          nextReviewAt: null,
+        };
+        const empty = { ...child, latestSamples: [] };
+        assert.equal(championGoalHealthStatus(healthy, [empty]), "insufficient");
+        assert.equal(championGoalHealthStatus(empty), "insufficient");
+        assert.equal(championGoalHealthStatus(child), "healthy");
+        assert.equal(championGoalHealthStatus({ ...child, goalHealth: undefined }), "healthy");
+        assert.equal(championGoalHealthStatus(healthy, [child]), "healthy");
+        const broken = { ...child, attention: ["agent-config folder: missing file"] };
+        assert.equal(championGoalHealthStatus(healthy, [broken]), "insufficient");
+        assert.equal(
+          championGoalHealthStatus(healthy, [{ ...broken, hasOpenAlarm: true }]),
+          "material",
+        );
+      }),
+    ),
+  );
+
+  const goal = (reasons = "Errors keep breaching.") => ({
     samples: [],
     findings: [],
     summary: "Angles: reliability, tests, operations.",
-    goalScore: { score, reasons, change: "Compared with the last readings." },
+    goalHealth: {
+      status: "deteriorating" as const,
+      reasons,
+      change: "Compared with the last readings.",
+    },
   });
   const decodeReport = Schema.decodeUnknownExit(ChampionReportInput);
 
@@ -7271,12 +7749,12 @@ describe("observe and score (T3-928)", () => {
             assert.notInclude(text, "Delegate bounded repairs");
           }
           assert.include(readings, "READINGS");
-          assert.include(readings, "Do not score the goal");
+          assert.include(readings, "Do not assess the goal");
           assert.include(review, "GOAL REVIEW");
           assert.include(review, "Name the angles you considered");
           assert.include(review, "read the relevant code and docs");
           // A Champion on the default instructions gets the new default under the same rules.
-          yield* service.report(f.caller(), goal(8));
+          yield* service.report(f.caller(), goal());
           yield* service.upsert({ ...config, charter: {} as never });
           yield* service.runReview({ id: config.id });
           const defaulted = f.sent.at(-1)!.text;
@@ -7325,7 +7803,7 @@ describe("observe and score (T3-928)", () => {
           const context = yield* service.checkContext(f.caller());
           assert.equal(context.rhythm, "review");
           assert.deepEqual(context.metrics, []);
-          const reviewed = yield* service.report(f.caller(), goal(8));
+          const reviewed = yield* service.report(f.caller(), goal());
           assert.isNull(reviewed.champion.outstandingReviewId ?? null);
           assert.isNotNull(reviewed.champion.outstandingCheckId);
           f.runMessage(checkMessage);
@@ -7430,70 +7908,76 @@ describe("observe and score (T3-928)", () => {
   );
 
   it.effect(
-    "requires a whole 0-10 goal score with reasons and a change on a review, refuses one on readings, and keeps the series",
+    "requires a reasoned health assessment on new reviews and refuses one on readings",
     () =>
       withFixture((f, service) =>
         Effect.gen(function* () {
-          for (const goalScore of [
-            { score: 7.5, reasons: "r", change: "c" },
-            { score: 11, reasons: "r", change: "c" },
-            { score: -1, reasons: "r", change: "c" },
-            { score: 6, reasons: "", change: "c" },
-            { score: 6, reasons: "r" },
+          for (const goalHealth of [
+            { status: "great", reasons: "r", change: "c" },
+            { status: "healthy", reasons: " ", change: "c" },
+            { status: "material", reasons: "r" },
           ])
             assert.isTrue(
-              Exit.isFailure(decodeReport({ samples: [], findings: [], summary: "s", goalScore })),
-              JSON.stringify(goalScore),
+              Exit.isFailure(decodeReport({ ...goal(), goalHealth })),
+              JSON.stringify(goalHealth),
             );
           yield* definitions(service);
           yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
           yield* service.runCheck({ id: config.id });
           yield* refusedWith(
-            service.report(f.caller(), { ...goal(5), samples: [sample] }),
-            "A readings run does not score the goal",
+            service.report(f.caller(), { ...goal(), samples: [sample] }),
+            "A readings run does not assess the goal",
           );
           yield* service.report(f.caller(), { samples: [sample], findings: [], summary: "x" });
           yield* service.runReview({ id: config.id });
           yield* refusedWith(
             service.report(f.caller(), { samples: [], findings: [], summary: "No score" }),
-            "A goal review reports goalScore",
+            "A goal review reports goalHealth",
           );
-          yield* service.report(f.caller(), goal(8, "Coverage is thin."));
-          const detail = yield* service.get({ id: config.id });
-          assert.deepEqual(
-            detail.goalScores?.map(({ score, target, reasons }) => ({ score, target, reasons })),
-            [{ score: 8, target: 7, reasons: "Coverage is thin." }],
+          yield* refusedWith(
+            service.report(f.caller(), {
+              samples: [],
+              findings: [],
+              summary: "Legacy mark",
+              goalScore: { score: 9, reasons: "r", change: "c" },
+            }),
+            "A goal review reports goalHealth",
           );
-          assert.equal(detail.champion.goalScore?.score, 8);
-          assert.isTrue(
-            (yield* service.history({ id: config.id })).samples.some(
-              (entry) => entry.seriesId === "goal-score" && entry.value === 8,
-            ),
-          );
+          yield* service.submitReport(f.caller(), goal("Coverage is thin."));
+          const { champion, goalScores } = yield* service.get({ id: config.id });
+          assert.deepEqual(champion.goalHealth, {
+            ...goal("Coverage is thin.").goalHealth,
+            observedAt: champion.lastReviewAt!,
+          });
+          assert.deepEqual(goalScores, []);
+          assert.equal(championGoalHealthStatus(champion), "material");
         }),
       ),
   );
 
-  it.effect("accepts a goal review's score sent through submitReport and returns it", () =>
+  it.effect("accepts an older in-flight review as history, not current health or a finding", () =>
     withFixture((f, service) =>
       Effect.gen(function* () {
         yield* definitions(service);
         yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
-        yield* service.runCheck({ id: config.id });
-        yield* service.report(f.caller(), { samples: [sample], findings: [], summary: "x" });
         yield* service.runReview({ id: config.id });
-        yield* service.submitReport(f.caller(), goal(8, "Coverage is thin."));
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE champion_checks SET document_json = json_remove(document_json, '$.healthReview')
+          WHERE champion_id = ${config.id}`.pipe(Effect.orDie);
+        yield* service.submitReport(f.caller(), {
+          goalScore: { score: 1, reasons: "Old review", change: "First" },
+          summary: "Legacy",
+        });
         const detail = yield* service.get({ id: config.id });
-        assert.deepEqual(
-          detail.goalScores?.map(({ score, reasons }) => ({ score, reasons })),
-          [{ score: 8, reasons: "Coverage is thin." }],
-        );
+        assert.equal(detail.goalScores?.[0]?.score, 1);
+        assert.equal(championGoalHealthStatus(detail.champion), "insufficient");
+        assert.isEmpty(detail.findings);
       }),
     ),
   );
 
   it.effect(
-    "opens no :goal finding, rejects below-target reviews without findings, caps new review findings at 2, and supports decision proposals",
+    "opens no :goal finding, ignores the legacy target, caps new review findings at 2, and supports decision proposals",
     () =>
       withFixture((f, service) =>
         Effect.gen(function* () {
@@ -7501,15 +7985,9 @@ describe("observe and score (T3-928)", () => {
           yield* service.upsert({ ...config, goalReview: { target: 9 } });
           yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
           yield* service.runReview({ id: config.id });
-          const emptyBelow = yield* Effect.flip(service.report(f.caller(), goal(8))).pipe(
-            Effect.orDie,
-          );
-          assert.equal(emptyBelow.reason, "invalid");
-          assert.include(emptyBelow.detail, "below target");
-
           const tooMany = yield* Effect.flip(
             service.report(f.caller(), {
-              ...goal(6),
+              ...goal(),
               findings: [
                 { title: "One", evidence: "First" },
                 { title: "Two", evidence: "Second" },
@@ -7521,7 +7999,7 @@ describe("observe and score (T3-928)", () => {
           assert.include(tooMany.detail, "at most 2 new findings");
 
           const reported = yield* service.report(f.caller(), {
-            ...goal(6),
+            ...goal(),
             findings: [
               { title: "Slow build step", evidence: "Adds 90s per landing." },
               {
@@ -7571,7 +8049,7 @@ describe("observe and score (T3-928)", () => {
           // Reconfirming an open finding via existingFindingId satisfies below-target and does not count toward the 2-new cap.
           yield* service.runReview({ id: config.id });
           const reconfirmed = yield* service.report(f.caller(), {
-            ...goal(7),
+            ...goal(),
             findings: [
               {
                 existingFindingId: reported.findings[0]!.id,
@@ -7608,7 +8086,7 @@ describe("observe and score (T3-928)", () => {
           });
           yield* service.runReview({ id: config.id });
           const afterReview = yield* service.report(f.caller(), {
-            ...goal(6),
+            ...goal(),
             findings: [
               {
                 title: "Needs Henry decision",
@@ -7632,7 +8110,7 @@ describe("observe and score (T3-928)", () => {
       ),
   );
 
-  it.effect("settles untouched legacy :goal findings during runDue", () =>
+  it.effect("preserves untouched legacy :goal findings during runDue", () =>
     withFixture((f, service) =>
       Effect.gen(function* () {
         yield* definitions(service);
@@ -7660,7 +8138,39 @@ describe("observe and score (T3-928)", () => {
         );
         yield* service.runDue;
         const after = yield* service.get({ id: config.id });
-        assert.equal(after.findings.find((x) => x.id === `${config.id}:goal`)?.status, "dismissed");
+        assert.equal(after.findings.find((x) => x.id === `${config.id}:goal`)?.status, "open");
+      }),
+    ),
+  );
+
+  it.effect("shows a pre-upgrade open alarm on the first list and detail without a write", () =>
+    withFixture((_f, service) =>
+      Effect.gen(function* () {
+        yield* definitions(service);
+        const sql = yield* SqlClient.SqlClient;
+        const finding = {
+          id: "legacy-alarm",
+          metricId: "errors",
+          seriesId: "old-series",
+          title: "Alarm",
+          evidence: "Errors spiked",
+          alarm: true,
+          status: "working",
+          revision: null,
+          updatedAt: "1970-01-01T00:00:00.000Z",
+        };
+        yield* sql`UPDATE champions SET document_json = json_set(
+          json_remove(document_json, '$.champion.hasOpenAlarm'),
+          '$.champion.openFindingCount', 1, '$.findings', json(${json([finding])})
+        ) WHERE id = ${config.id}`.pipe(Effect.orDie);
+        assert.equal(championGoalHealthStatus((yield* service.list({})).champions[0]!), "material");
+        const { champion } = yield* service.get({ id: config.id });
+        assert.equal(championGoalHealthStatus(champion), "material");
+        yield* sql`UPDATE champions SET document_json = json_set(document_json,
+          '$.findings[0].status', 'verified', '$.champion.openFindingCount', 0
+        ) WHERE id = ${config.id}`.pipe(Effect.orDie);
+        const listed = yield* service.list({ projectId });
+        assert.equal(championGoalHealthStatus(listed.champions[0]!), "insufficient");
       }),
     ),
   );
@@ -7940,7 +8450,7 @@ describe("learnings reach their home (T3-937)", () => {
     samples: [],
     findings: [],
     summary: "Angles: reliability, tests.",
-    goalScore: { score: 9, reasons: "Mostly fine.", change: "No change." },
+    goalHealth: { status: "healthy", reasons: "Mostly fine.", change: "No change." },
     ...extra,
   });
   const review = Effect.fn("test.learningReview")(function* (

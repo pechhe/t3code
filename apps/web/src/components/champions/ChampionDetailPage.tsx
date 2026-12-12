@@ -1,6 +1,6 @@
 /* oxlint-disable t3code/no-untranslated-copy -- The fork-only Champions page predates the rule and has no translations yet. */
 import { useAtomValue } from "@effect/atom-react";
-import { championStatus, pendingChampionDecision } from "@t3tools/client-runtime/champions";
+import { pendingChampionDecision } from "@t3tools/client-runtime/champions";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { type ChampionDetail, type ChampionSummary, type EnvironmentId } from "@t3tools/contracts";
@@ -14,6 +14,7 @@ import {
   PencilIcon,
   PlayIcon,
 } from "lucide-react";
+import { useMessages } from "gt-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
@@ -40,15 +41,21 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { ChampionRunStrip } from "./ChampionHowItWorks";
 import { ChampionModelControls } from "./ChampionModels";
 import { ClampedText } from "./ClampedText";
+import { ChampionGoalHealth } from "./ChampionGoalHealth";
 import { ChampionMetricRow } from "./ChampionMetrics";
 import {
+  championActivityState,
   championActivityView,
   championCurrentThreadId,
-  goalScoreReading,
+  type ChampionEntry,
+  championEntryHealth,
+  GOAL_HEALTH_LABELS,
+  goalHealthEvidence,
   latestGoalProgress,
+  openChampionCases,
   retiredMetrics,
 } from "./champions.logic";
-import { statusBadge } from "./championsPresentation";
+import { GOAL_HEALTH_VARIANTS, statusBadge } from "./championsPresentation";
 import { ChampionMachineNotice } from "./ChampionMachineNotice";
 import {
   useChampionAction,
@@ -215,11 +222,19 @@ function RetiredMetrics(props: {
   );
 }
 
+const NO_AUTOMATIONS: ReadonlyArray<ChampionEntry> = [];
+
 export function ChampionDetailPage(props: {
   readonly environmentId: EnvironmentId;
   readonly summary: ChampionSummary;
+  /** Champions grouped under this one as its automations. */
+  readonly automations?: ReadonlyArray<ChampionEntry>;
+  /** The champion this one is an automation of. */
+  readonly parent?: ChampionEntry | null;
 }) {
   const { environmentId, summary } = props;
+  const automations = props.automations ?? NO_AUTOMATIONS;
+  const resolve = useMessages();
   const { id } = summary;
   const navigate = useNavigate();
   const detailQuery = useEnvironmentQuery(
@@ -299,8 +314,15 @@ export function ChampionDetailPage(props: {
   const noLongerTracked = retiredMetrics(metrics, history.definitions);
   const currentThreadId = championCurrentThreadId(champion, checkRunning);
   const goalProgress = latestGoalProgress(history.activity);
-  const goalScore = goalScoreReading(champion);
-  const badge = statusBadge(championStatus(champion, nowMs));
+  const health = championEntryHealth({ environmentId, champion }, automations);
+  const activityState = championActivityState(champion, nowMs);
+  // Attention lines show under Goal health, so a second "Needs attention" pill would repeat them.
+  const activityBadge =
+    activityState === null || activityState === "attention" ? null : statusBadge(activityState);
+  const evidence =
+    detail === null
+      ? null
+      : goalHealthEvidence(metrics, detail.latestSamples ?? champion.latestSamples, nowMs, resolve);
   const paused = champion.lifecycle === "paused";
   // A repository-hosted Champion changes only by a landing in its repository.
   const hostedIn =
@@ -435,13 +457,6 @@ export function ChampionDetailPage(props: {
           Defined in {hostedIn}. Edit it there and land it.
         </p>
       ) : null}
-      {attention.length > 0 ? (
-        <ul className="flex flex-col gap-0.5 text-warning-foreground text-xs">
-          {attention.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
-      ) : null}
       {setupRunning && !retired ? (
         <SetupStatus
           environmentId={environmentId}
@@ -474,16 +489,6 @@ export function ChampionDetailPage(props: {
         </div>
       ) : hasMetrics ? (
         <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
-          <ChampionMetricRow
-            environmentId={environmentId}
-            metric={goalScore.metric}
-            lifecycle={champion.lifecycle}
-            schedule={champion.schedule}
-            latestSamples={goalScore.latest}
-            definitions={[]}
-            samples={history.samples}
-            hasOlder={history.hasOlder}
-          />
           {metrics.map((metric) => (
             <ChampionMetricRow
               key={metric.id}
@@ -535,6 +540,18 @@ export function ChampionDetailPage(props: {
         />
       ) : null}
     </section>
+  );
+  const healthSection = retired ? null : (
+    <ChampionGoalHealth
+      environmentId={environmentId}
+      champion={champion}
+      health={health}
+      evidence={evidence}
+      problems={attention}
+      automations={automations}
+      parent={props.parent ?? null}
+      cases={openChampionCases(activity)}
+    />
   );
   const activitySection = (
     <section className="flex flex-col gap-2" aria-label="Activity">
@@ -612,7 +629,6 @@ export function ChampionDetailPage(props: {
             <h2 className="min-w-0 flex-1 wrap-break-word font-semibold text-lg">
               {champion.name}
             </h2>
-            <Badge variant={badge.variant}>{badge.label}</Badge>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {retired ? (
@@ -698,12 +714,39 @@ export function ChampionDetailPage(props: {
             )}
           </div>
         </div>
+        {health !== null || activityBadge !== null ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {health === null ? null : (
+              <Badge variant={GOAL_HEALTH_VARIANTS[health]}>
+                {resolve(GOAL_HEALTH_LABELS[health])}
+              </Badge>
+            )}
+            {activityBadge === null ? null : (
+              <Badge variant={activityBadge.variant}>{activityBadge.label}</Badge>
+            )}
+          </div>
+        ) : null}
         <ChampionMachineNotice environmentId={environmentId} />
         <div className="flex flex-col gap-1">
           <p className="text-sm">
             <span className="text-muted-foreground">Goal: </span>
             {champion.purpose}
           </p>
+          {props.parent ? (
+            <p className="text-sm">
+              <span className="text-muted-foreground">Automation of </span>
+              <Link
+                to="/champions"
+                search={{
+                  environmentId: props.parent.environmentId,
+                  id: props.parent.champion.id,
+                }}
+                className="underline-offset-2 hover:underline"
+              >
+                {props.parent.champion.name}
+              </Link>
+            </p>
+          ) : null}
           {goalProgress ? (
             <ClampedText
               className="line-clamp-1 text-muted-foreground text-sm"
@@ -759,11 +802,16 @@ export function ChampionDetailPage(props: {
       ) : (
         <div className="grid gap-5 @2xl/champion:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @2xl/champion:items-start">
           <div className="flex flex-col gap-5">
+            {healthSection}
             {pendingDecisions > 0 ? decisionsSection : metricsSection}
           </div>
           <div className="flex flex-col gap-5">
             {pendingDecisions > 0 ? metricsSection : null}
-            <ChampionAutomations environmentId={environmentId} championId={id} />
+            <ChampionAutomations
+              environmentId={environmentId}
+              championId={id}
+              automations={automations}
+            />
             {activitySection}
           </div>
         </div>

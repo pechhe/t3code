@@ -39,6 +39,7 @@ const folder = (): ChampionFolder => ({
     charter: {
       instructions: "Henry wants improvement.\n\nMeasure honestly: unknown, never zero.",
     } as never,
+    automationOf: "roster-user-journeys",
     goalReview: { schedule: { type: "fixed_time", timeOfDay: "06:30", weekdays: [1] }, target: 8 },
   },
   metrics: [

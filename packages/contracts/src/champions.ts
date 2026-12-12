@@ -19,14 +19,13 @@ import { ScheduledTaskUpsertSchedule } from "./scheduledTask.ts";
 export const ChampionText = Schema.String.check(Schema.isMaxLength(8000));
 export const ChampionLabel = TrimmedNonEmptyString.check(Schema.isMaxLength(500));
 export const DEFAULT_CHAMPION_INSTRUCTIONS =
-  "Observe and score; never repair. Read and measure in the project's main checkout without editing it. Raise what needs work as a finding with evidence a stranger can act on: the server opens a case for it in Henry's Inbox, where an agent diagnoses, fixes, files a Spec or asks Henry. Record unavailable tools and failures honestly.";
+  "Observe and assess; never repair. Read and measure in the project's main checkout without editing it. Raise what needs work as a finding with evidence a stranger can act on: the server opens a case for it in Henry's Inbox, where an agent diagnoses, fixes, files a Spec or asks Henry. Record unavailable tools and failures honestly.";
 /** Earlier defaults; stored instructions equal to one of them read as the current default. */
 export const PAST_DEFAULT_CHAMPION_INSTRUCTIONS: ReadonlyArray<string> = [
+  "Observe and score; never repair. Read and measure in the project's main checkout without editing it. Raise what needs work as a finding with evidence a stranger can act on: the server opens a case for it in Henry's Inbox, where an agent diagnoses, fixes, files a Spec or asks Henry. Record unavailable tools and failures honestly.",
   "Inspect and measure without editing the shared root. Delegate bounded repairs into isolated workspaces, independently review their pinned handoff with the appropriate reviewer (and UI verifier when needed), apply fixes, then adopt and land once through normal SlipJay. A returned worker commit is a handoff, not delivery. Record the confirmed landing operation before verification; verify a fresh observation on the running revision. Use an advisor on the configured stronger selection for larger work, then shape a Forge Spec and delegate its lead; the lead allocates its own Spec workspace. Record unavailable tools and failures honestly.",
   "Inspect and measure without editing the shared root. Delegate bounded repairs into isolated workspaces, independently review their pinned handoff with the appropriate reviewer (and a browser task when needed), apply fixes, then adopt and land once through normal SlipJay. A returned worker commit is a handoff, not delivery. Record the confirmed landing operation before verification; verify a fresh observation on the running revision. Use an advisor on the configured stronger selection for larger work, then shape a Forge Spec and delegate its lead; the lead allocates its own Spec workspace. Record unavailable tools and failures honestly.",
 ];
-/** The reserved series a goal review's score is stored under, beside the Champion's readings; never a metric id. */
-export const GOAL_SCORE_SERIES = "goal-score";
 export const DEFAULT_GOAL_SCORE_TARGET = 7;
 
 export const ChampionLifecycle = Schema.Literals(["active", "paused", "retired"]);
@@ -150,7 +149,7 @@ export type ChampionSchedule = typeof ChampionSchedule.Type;
 export const ChampionGoalScoreValue = Schema.Int.check(
   Schema.isBetween({ minimum: 0, maximum: 10 }),
 );
-/** A Champion's goal review: its own schedule (UTC; default weekly on Mondays at a spread time) and its score target (default 7). */
+/** A Champion's goal review: its own schedule (UTC; default weekly on Mondays at a spread time) and optional legacy target. */
 export const ChampionGoalReviewConfig = Schema.Struct({
   schedule: Schema.optional(ChampionSchedule),
   target: Schema.optional(ChampionGoalScoreValue),
@@ -166,6 +165,7 @@ export const ChampionConfig = Schema.Struct({
   models: Schema.optional(ChampionModelOverrides),
   charter: ChampionCharter,
   journeys: Schema.optional(ChampionJourneyConfig),
+  automationOf: Schema.optional(ChampionId),
   goalReview: Schema.optional(ChampionGoalReviewConfig),
 });
 export type ChampionConfig = typeof ChampionConfig.Type;
@@ -220,6 +220,16 @@ export const ChampionGoalScore = Schema.Struct({
   at: IsoDateTime,
 });
 export type ChampionGoalScore = typeof ChampionGoalScore.Type;
+const ChampionAssessment = Schema.Struct({
+  status: Schema.Literals(["healthy", "deteriorating", "material", "insufficient"]),
+  reasons: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
+  change: TrimmedNonEmptyString.check(Schema.isMaxLength(8000)),
+});
+export const ChampionGoalHealth = Schema.Struct({
+  ...ChampionAssessment.fields,
+  observedAt: IsoDateTime,
+});
+export type ChampionGoalHealth = typeof ChampionGoalHealth.Type;
 export const ChampionSummary = Schema.Struct({
   ...ChampionConfig.fields,
   /** Filled in when read: the models the next check and advice will use. */
@@ -234,6 +244,7 @@ export const ChampionSummary = Schema.Struct({
   outstandingSetupId: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
   attention: Schema.Array(Schema.String),
   openFindingCount: Schema.Int,
+  hasOpenAlarm: Schema.optional(Schema.Boolean),
   updatedAt: IsoDateTime,
   folder: Schema.optional(ChampionFolderState),
   /** Readings runs in a row that ended without a clean report; three make the Champion stuck. */
@@ -247,8 +258,54 @@ export const ChampionSummary = Schema.Struct({
   /** The UTC Monday time this Champion's default review runs at, spread apart from the others'. */
   reviewTime: Schema.optional(Schema.String.check(Schema.isMaxLength(5))),
   goalScore: Schema.optional(ChampionGoalScore),
+  goalHealth: Schema.optional(ChampionGoalHealth),
 });
 export type ChampionSummary = typeof ChampionSummary.Type;
+
+export function championAutomationBelongsTo(child: ChampionSummary, parent: ChampionSummary) {
+  return (
+    child.automationOf === parent.id &&
+    child.projectId === parent.projectId &&
+    parent.automationOf === undefined &&
+    parent.lifecycle === "active" &&
+    !parent.attention.some((line) => line.startsWith("Defined twice:"))
+  );
+}
+
+/** A child's readings inform its parent, not the child's superseded independent review. */
+export function championGoalHealthStatus(
+  summary: ChampionSummary,
+  children: ReadonlyArray<ChampionSummary> = [],
+): ChampionGoalHealth["status"] {
+  // A grouped automation has no independent review slot; an orphan resumes its own reviews.
+  const assessment =
+    summary.automationOf !== undefined && summary.nextReviewAt == null
+      ? "healthy"
+      : (summary.goalHealth?.status ?? "insufficient");
+  let missing = assessment === "insufficient";
+  if (assessment === "material") return "material";
+  for (const member of [summary, ...children]) {
+    if (member.lifecycle === "retired" && member !== summary) continue;
+    if (member.hasOpenAlarm) return "material";
+    if (
+      member.attention.some((line) =>
+        /^(agent-config folder:|Defined twice:|Not saved to agent-config:|The last journey check did not finish:)/.test(
+          line,
+        ),
+      ) ||
+      (member.consecutiveCheckFailures ?? 0) > 0
+    )
+      missing = true;
+    let hasEvidence = false;
+    for (const sample of member.latestSamples ?? []) {
+      if (sample.health === "breached") return "material";
+      if (sample.health === "healthy" || sample.health === "untargeted") hasEvidence = true;
+      else if (sample.required) missing = true;
+    }
+    if (!hasEvidence) missing = true;
+  }
+  return missing ? "insufficient" : assessment;
+}
 /** Henry's own words, typed in the agent thread that completed an approval for him. */
 export const ChampionRelayedApproval = Schema.Struct({
   quote: ChampionText,
@@ -494,7 +551,7 @@ export const ChampionCheckContext = Schema.Struct({
   metrics: Schema.Array(ChampionMetric),
   /** What the server's commands read for this check, failures included. */
   collected: Schema.optional(Schema.Array(ChampionSample)),
-  /** `readings` measures; `review` scores the goal and measures nothing. */
+  /** `readings` measures; `review` assesses the goal and measures nothing. */
   rhythm: Schema.optional(Schema.Literals(["readings", "review"])),
   measureOnly: Schema.Boolean,
 });
@@ -521,7 +578,8 @@ export const ChampionReportInput = Schema.Struct({
     Schema.Array(ChampionLearningCandidateInput).check(Schema.isMaxLength(5)),
   ),
   summary: ChampionText,
-  /** A goal review's score, required on a review and refused on a readings run. */
+  goalHealth: Schema.optional(ChampionAssessment),
+  /** Only for completing claims issued before health assessments. */
   goalScore: Schema.optional(
     Schema.Struct({
       score: ChampionGoalScoreValue,

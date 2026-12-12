@@ -9,6 +9,7 @@ import * as Schema from "effect/Schema";
 import type * as SqlClient from "effect/sql/SqlClient";
 
 import {
+  CASE_RENEWED,
   classifyFinding,
   NOT_SAVED_PREFIX,
   escalationShells,
@@ -154,7 +155,7 @@ export const withChampions = (rows: ReadonlyArray<ChampionShellRow>) => {
 
 /**
  * The brief for a case's first message, or "" for any other thread. Read from the full Champion
- * document and its readings because it needs the finding's evidence, history and the goal score.
+ * document and its readings because it needs the finding's evidence, history and the goal health.
  */
 export const readEscalationBrief = Effect.fn("Champions.readEscalationBrief")(function* (
   sql: SqlClient.SqlClient,
@@ -259,6 +260,16 @@ export const readEscalationBrief = Effect.fn("Champions.readEscalationBrief")(fu
             AND json_extract(document_json, '$.kind') = 'repair-released'
             AND json_extract(document_json, '$.findingId') = ${finding.id}
             AND json_extract(document_json, '$.threadId') IS NOT NULL`).map((row) => row.thread_id);
+  // The cases this one replaced, which the case renewal records as activity (CASE_RENEWED).
+  const earlierCaseThreadIds = (yield* sql<{ thread_id: string }>`
+      SELECT json_extract(document_json, '$.threadId') AS thread_id FROM champion_activity
+      WHERE champion_id = ${doc.champion.id}
+        AND json_extract(document_json, '$.kind') = ${CASE_RENEWED}
+        AND json_extract(document_json, '$.findingId') IS ${finding?.id ?? null}
+        AND json_extract(document_json, '$.threadId') IS NOT ${threadId}
+      ORDER BY json_extract(document_json, '$.at') DESC LIMIT 3`)
+    .map((row) => row.thread_id)
+    .toReversed();
   // A tidy-up finding's learnings are the candidates it carries; any other finding carries its own.
   const learnings =
     finding === undefined
@@ -282,8 +293,10 @@ export const readEscalationBrief = Effect.fn("Champions.readEscalationBrief")(fu
     ownerThreadId: doc.champion.ownerThreadId,
     repository: doc.champion.folder?.repository,
     readings,
+    goalHealth: doc.champion.goalHealth,
     goalScore: doc.champion.goalScore,
     failures,
     releasedRepairThreadIds,
+    earlierCaseThreadIds,
   });
 });

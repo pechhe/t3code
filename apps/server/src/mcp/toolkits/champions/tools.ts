@@ -73,7 +73,7 @@ const models = Tool.make("t3_champions_models", {
 const get = Tool.make("t3_champions_get", {
   ...shared,
   description:
-    "Read champion configuration, metrics, open findings (each with its case thread) and the goal-score series, here or in a linked environment named with environmentId. Set include to runtime_state for bounded execution provenance and measurements instead.",
+    "Read config, metrics, open findings with cases, goal health and legacy scores. For run provenance and measurements instead set include: runtime_state. Use environmentId for a linked host.",
   parameters: Schema.Struct({
     ...ChampionGetInput.fields,
     environmentId: OrchestratorMcpEnvironmentTarget,
@@ -123,11 +123,12 @@ const metrics = Tool.make("t3_champions_metrics", {
 const report = Tool.make("t3_champions_report", {
   ...shared,
   description:
-    "Complete a readings run, goal review or setup. Readings: use frozen methods from t3_champions_check_context (copy metricId, version, unit, source; evidence holds commands/paths; failed is value null, status error; include every required metric once; server-collected refused). Reviews: samples [], goalScore (0-10, reasons, change), max 2 new findings (min 1 below target; optional decision), max 3 learnings/finding and learningCandidates (readings refuse these). Pass existingFindingId to update an open finding.",
+    "Send summary. Readings: follow t3_champions_check_context; copy metricId/version/unit/source, cite commands/paths, report each required metric once except server-collected; failure: null value, status error. Reviews: samples [], goalHealth (status, reasons, change), up to 2 new findings, 3 learnings per finding and learningCandidates. existingFindingId updates an open finding or reopens a verified qualitative recurrence.",
   parameters: Schema.Struct({
     samples: Schema.optional(ChampionReportInput.fields.samples),
     findings: Schema.optional(ChampionReportInput.fields.findings),
     summary: Schema.optional(ChampionReportInput.fields.summary),
+    goalHealth: ChampionReportInput.fields.goalHealth,
     goalScore: ChampionReportInput.fields.goalScore,
     learningCandidates: ChampionReportInput.fields.learningCandidates,
     journeys: Schema.optional(ChampionReportInput.fields.journeys),
@@ -279,7 +280,7 @@ const history = Tool.make("t3_champions_history", {
 const upsert = Tool.make("t3_champions_upsert", {
   ...shared,
   description:
-    "Create a paused champion draft or edit its name, purpose, readings schedule, charter, goal review and own models (models.checks for its readings, models.advice for its goal reviews and metric setup; each replaces the machine default, which keeps its backup; omit models to keep them, pass {} to clear both). goalReview sets the review's schedule (default weekly on Mondays at a time spread apart from other Champions, in UTC) and its score target (default 7).",
+    "Create a paused draft or edit. goalReview defaults to staggered weekly Mondays (UTC). models.checks runs readings; models.advice runs reviews and setup. Overrides keep the machine backup. Omit models to keep overrides or pass {} to clear.",
   parameters: Schema.Struct({
     ...ChampionUpsertInput.fields,
     environmentId: OrchestratorMcpEnvironmentTarget,

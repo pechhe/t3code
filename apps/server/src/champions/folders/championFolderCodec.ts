@@ -24,6 +24,7 @@ export interface ChampionFolderDefinition {
   charter: ChampionConfig["charter"];
   models?: ChampionConfig["models"];
   journeys?: ChampionConfig["journeys"];
+  automationOf?: ChampionConfig["automationOf"];
   goalReview?: ChampionConfig["goalReview"];
 }
 
@@ -97,6 +98,7 @@ const DefinitionFrontmatter = Schema.Struct({
   schedule: ChampionConfig.fields.schedule,
   models: ChampionConfig.fields.models,
   journeys: ChampionConfig.fields.journeys,
+  automationOf: ChampionConfig.fields.automationOf,
   goalReview: ChampionConfig.fields.goalReview,
 });
 
@@ -248,6 +250,7 @@ export const renderChampionFolder = (folder: ChampionFolder): ReadonlyArray<Fold
             schedule: definition.schedule,
             models: definition.models,
             journeys: definition.journeys,
+            automationOf: definition.automationOf,
             goalReview: definition.goalReview,
           },
           [
@@ -260,6 +263,7 @@ export const renderChampionFolder = (folder: ChampionFolder): ReadonlyArray<Fold
             "schedule",
             "models",
             "journeys",
+            "automationOf",
             "goalReview",
           ],
         ),

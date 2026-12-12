@@ -16,6 +16,11 @@ it.each([
   ["12 files", null],
   ["NaN", null],
   ['{"value":"3"}', null],
+  ['{"value":null,"evidence":"missing status"}', null],
+  ['{"status":"insufficient","value":1,"evidence":"no data"}', null],
+  ['{"status":"insufficient","value":null,"evidence":"  "}', null],
+  ['{"status":"insufficient","value":null}', null],
+  ['{"status":"insufficient","evidence":"missing value"}', null],
   ["[1]", null],
 ])("reads %j as %j", (stdout, expected) => {
   assert.deepEqual(parseReading(stdout), expected);

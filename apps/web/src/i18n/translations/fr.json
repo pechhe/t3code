@@ -9558,6 +9558,13 @@
   ],
   "91b23fa866cedfe2": ["Cooling down for ", ["models"], " until ", ["until"]],
   "5650da32dc8944ed": "Essayer maintenant",
+  "cb6e74e6f7272ee8": [
+    "Jusqu’à ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "6299380f954608f7": "Impossible de joindre cet environnement. Réessayez.",
   "697606d455431465": "Ce lien de connexion est incomplet",
   "f3232d0fa98c4014": "Fermez cette page et relancez la connexion depuis votre agent.",
@@ -9846,6 +9853,18 @@
   ],
   "6e978f9ce3bc7ce7": "Loading activity…",
   "1ee925ba57b01826": "Nothing else has happened yet.",
+  "495ebcc661cc83a9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " open finding"],
+        "other": [["count"], " open findings"]
+      }
+    ]
+  ],
+  "9a846ab3fcde34c3": "Not checked yet",
+  "529ea7cc6def5f66": "Its checks are failing",
   "b713456071163d79": "Champion",
   "0fa7c77c5bb8ff37": "This changed before your approval arrived, so it wasn't sent.",
   "d38f851e4464ce03": "Investigate this finding and propose or implement a fix.",
@@ -9901,7 +9920,7 @@
   "4c363d865e9f082e": "Choisir un projet",
   "d75fe2fe96b110f6": "Set up metrics with AI",
   "0e83cf995240b1c1": "Name this champion",
-  "21b81adeabaff732": "What should it look at closely? It observes and scores; what needs work opens a case in your Inbox.",
+  "d7e2f92da3d8250d": "What should it look at closely? It observes and assesses; what needs work opens a case in your Inbox.",
   "40fc073912ab957b": "Cadence",
   "76a1231ee98bf2db": "every",
   "cb20a44dabc40ee5": "minutes",
@@ -9922,6 +9941,89 @@
   "c06066c0bb8d383a": "Setup reads your remit and the evidence available in this project, then sets what to track and starts the champion.",
   "02dafe1ec9a9f053": "Advanced settings",
   "d4b3fe97dd0501a8": "Instructions",
+  "5ac0570a618bffca": "Goal health",
+  "78246c4c342dd9b6": "its checks are failing",
+  "60333474bf4b63d2": "Latest review",
+  "22f257d19888e1d5": "Now",
+  "5e258cadc58568b4": "Why",
+  "ee88fc0957ebdee2": "What changed",
+  "4f72c3cb44235aec": "Alarm",
+  "86beb9cb988f6d2a": "Came back after it was settled",
+  "7ac455bb35959b3d": "Goal health",
+  "8c197faa29a3a7f4": "An alarm is open: a reading went past its alarm value.",
+  "2b6034864c1c009f": [
+    "Outside target: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " at ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "f15b868c7b2bfdef": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": "Missing evidence:"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " (",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    ")"
+  ],
+  "fe332b03eb1fe862": [
+    "Automation",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "needs attention:",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "92a7981e9e43f13c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": what is wrong now outranks this review."
+  ],
+  "6350fe0eba144f2b": [
+    "Reviewed with its parent,",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0b6658fdb1761e6b": "No goal review has assessed its health yet.",
+  "8bc1142f862045ab": [
+    "Historic review from before health assessments (",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "). It doesn't count as current health."
+  ],
+  "a015a79ccc9c6054": "Open findings and their cases",
+  "68caa179c5d33ed1": "Open case",
+  "1772c30d498978e0": "No case yet",
   "22f15e86489219fe": [
     {
       "t": "span",
@@ -9997,13 +10099,17 @@
   ],
   "c7ea9f2de09ae99b": "How it works",
   "0826b0f01c6366ab": "How champions work",
-  "bc408bdd93266ad8": "A champion owns one goal for a project. It observes and scores; it never repairs.",
+  "1fb32230ddce24e7": "A champion owns one goal for a project. It observes and assesses; it never repairs.",
   "d7d163fd89acdb97": "Readings",
   "70538d65c68b77f8": "On its schedule, or when you press Check now, the server reads every scripted metric. The readings model wakes only to measure what no script can. Readings run on the checks model you choose under Champion models, with an optional backup.",
   "dabbce93b1309c79": "Goal reviews",
-  "5238991237ae73e9": "Weekly by default, a goal review on the stronger model reads the goal, the readings, recent changes and the code, scores the goal from 0 to 10 and raises findings. The same model sets up metrics. When a model reaches its usage limit the backup takes over; when neither can run, the run is skipped and the page says why.",
+  "388c9586251d3f88": "Weekly by default, a goal review on the stronger model reads the goal, the readings, recent changes and the code, says why the goal is Healthy, Deteriorating, a Material problem or has Insufficient evidence and what changed, and raises findings. The same model sets up metrics. When a model reaches its usage limit the backup takes over; when neither can run, the run is skipped and the page says why.",
+  "0b931543718c4d6e": "Health",
+  "8e4323c90d88b356": "What is wrong now outranks the last review. A reading outside target or an open alarm is a Material problem; a missing or out-of-date required reading, a failing check or a folder that can't be saved is Insufficient evidence. It shows Healthy only when the last review found it healthy and every required reading is current.",
   "8432e5096cfadb0e": "Cases",
-  "109ff1cce37b6235": "Every finding that needs work opens a case in your Inbox, with a brief an agent can act on. While you are attended a case waits for you to start it; while you are away, and for alarms, it starts on its own.",
+  "6e02afe0ffff4596": "Every finding that needs work opens a case in your Inbox, with a brief an agent can act on. While you are attended a case waits for you to start it; while you are away, and for alarms, it starts on its own. A problem that comes back after it was settled returns to a live case.",
+  "a3bf9c945c7318bb": "Automations",
+  "abc190543f5969d6": "A champion can run others as its automations, such as separate journey runs. Each keeps its own checks, findings and history and opens from its parent. A failing automation shows on the parent.",
   "6e1cf7870eb5af9c": "Paused",
   "1015d1e3fed9c020": "A paused champion skips its schedule. Check now still measures and reports.",
   "6766eb12182104a9": "Metrics",
@@ -10041,6 +10147,16 @@
   "a678fb7fe9c446cb": "Choose a model for this Champion",
   "cdabd41788a7e465": "Change models",
   "6f1d40dd8535f56d": "The default's backup still applies when this model is at its limit.",
+  "7e0d7cc45170c572": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " automation needs attention"],
+        "other": [["count"], " automations need attention"]
+      }
+    ]
+  ],
   "471fac952ca657c1": "Observed only",
   "08ddf06b78581902": [["minimum"], " to ", ["maximum"]],
   "a8c5255d9224a101": "No target yet",
@@ -10115,10 +10231,13 @@
   ],
   "9e13c21a2cb6113f": ["Can't reach ", ["machine"]],
   "5e901588f9cac36a": ["Can't reach ", ["machine"], ", so champions there aren't shown."],
-  "96d0de4fa6002ec7": "Goal score",
-  "6a4aafaacaad80d8": "How well the area meets the whole goal, from 0 to 10, scored by the latest goal review.",
-  "eecccde6e7f3de0d": "score out of 10",
-  "9c531632638c580c": "goal review",
+  "58a0c42f358a106d": "Material problem",
+  "8994e6ccc101e9ef": "Insufficient evidence",
+  "f4628056532226f7": "Deteriorating",
+  "e2564071fd4217cc": "Healthy",
+  "222febaf80bd2401": "Out of date",
+  "77ae7d43de967b5d": "No current reading",
+  "d2ec2ab38a5b0803": "Read under an earlier definition",
   "27e6ed72e1b6097f": "Open champions",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
@@ -10615,11 +10734,6 @@
   "6df4c22a9ae17336": "Gérer l’utilisation",
   "14374bf4b44ea64c": "Clipboard API is unavailable while copying code.",
   "5f5cb4cbeefe67a0": "Failed to copy code to the clipboard.",
-  "90f531e74be9f1ea": ["Que devons-nous construire dans ", ["project"], " ?"],
-  "24238e75a1740bba": "What should we build without a project?",
-  "99c183d2407cd36d": "Ajoutez un projet pour commencer",
-  "dbbf1d348bb2e44b": "What should we build in",
-  "cf13d3cec58613fb": "Aucun projet",
   "2c283e575bd29741": "Médias",
   "b03fcaabf3fbb5a4": "Afficher la capture d’écran",
   "f25f86888fdd2484": "Afficher le JSON d’accessibilité",
@@ -10655,6 +10769,11 @@
       }
     ]
   ],
+  "90f531e74be9f1ea": ["Que devons-nous construire dans ", ["project"], " ?"],
+  "24238e75a1740bba": "What should we build without a project?",
+  "99c183d2407cd36d": "Ajoutez un projet pour commencer",
+  "dbbf1d348bb2e44b": "What should we build in",
+  "cf13d3cec58613fb": "Aucun projet",
   "63f75ec36920cae5": "L’API Presse-papiers n’est pas disponible pour copier le lien invité.",
   "c7ba48a2a49be332": "Impossible de copier le lien invité dans le presse-papiers.",
   "8d28dd7db37deb81": "Impossible de créer un lien invité.",
@@ -10758,6 +10877,9 @@
   "a68431d9e759a865": "Vos modifications seront perdues. Appuyez de nouveau sur Échap ou sur Annuler pour quitter, ou sur ⌘↩ pour ajouter les repères.",
   "3beed69a8bec1a73": "Faites glisser du point de départ jusqu’à l’endroit que la flèche doit viser.",
   "6d5fe7d5486753d9": "Cliquez pour placer un point · faites glisser pour tracer un cadre · maintenez ⌘ pour tracer une flèche · ⌘Z annule · ⌘↩ ajoute les repères",
+  "f0b98bfec9cb3338": "Model name",
+  "d229eeb21f06175a": "Reset model name",
+  "5340a246d58fb391": "Reset to default name",
   "a6acbdd310cb0a6e": "Associer une machine à cet environnement",
   "3b9e74970ae903b3": ["Associer ", ["target"], " à cet environnement"],
   "6f9afd26b0a99540": "Choisir une machine…",
@@ -10999,16 +11121,13 @@
     " tokens"
   ],
   "5e304d3afa0b58f1": "Interrompu par une réorientation",
-  "f0b98bfec9cb3338": "Model name",
-  "d229eeb21f06175a": "Reset model name",
-  "5340a246d58fb391": "Reset to default name",
   "a060187e70ab99ff": "Nouveau modèle",
   "9c02cb24883723b8": "Nouveau",
-  "307386d306dde6f6": "Rename model",
-  "f8e8bf114d763ebf": "Rename model (F2)",
   "6be60e9733a1cef6": "Retirer des favoris",
   "3cd02de4e4cc8443": "Ajouter aux favoris",
   "5c07d8f2e865bc06": "Indisponible",
+  "307386d306dde6f6": "Rename model",
+  "f8e8bf114d763ebf": "Rename model (F2)",
   "d0caab10e0d663f5": ["Modèle ", ["label"]],
   "fb5da2e7b41533ea": ["Configurer ", ["provider"]],
   "b89a621d9a9fe022": "Ouvrir la configuration du fournisseur",
@@ -24715,6 +24834,5 @@
         "v": "v"
       }
     }
-  ],
-  "cb6e74e6f7272ee8": ["Jusqu’à ", { "i": 1, "v": "v" }]
+  ]
 }

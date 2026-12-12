@@ -7,6 +7,7 @@ import {
   ThreadId,
   type ChampionActivity,
   type ChampionFinding,
+  type ChampionLatestSample,
   type ChampionMetric,
   type ChampionRuntimeState,
   type ChampionSample,
@@ -43,6 +44,9 @@ import {
   validateChampionsSearch,
   championCurrentThreadId,
   championModelEffort,
+  goalHealthEvidence,
+  groupChampionAutomations,
+  openChampionCases,
 } from "./champions.logic";
 
 const ENV = EnvironmentId.make("env-a");
@@ -216,15 +220,173 @@ describe("orderChampions", () => {
   });
 
   it("orders what needs someone first and retired last", () => {
-    const ordered = orderChampions(
+    const ordered = orderChampions([
+      { environmentId: ENV, champion: summary({ id: "r", lifecycle: "retired" }) },
+      { environmentId: ENV, champion: summary({ id: "h" }) },
+      { environmentId: ENV, champion: summary({ id: "p", attention: ["Look"] }) },
+    ]);
+    expect(ordered.map((item) => item.champion.id)).toEqual(["p", "h", "r"]);
+  });
+});
+
+const latest = (patch: Partial<ChampionLatestSample> = {}): ChampionLatestSample => ({
+  metricId: "open",
+  name: "Open time",
+  version: 2,
+  seriesId: "series-2",
+  unit: "ms",
+  required: true,
+  value: 50,
+  status: "measured",
+  health: "healthy",
+  observedAt: "2026-11-01T00:00:00.000Z",
+  collectedAt: "2026-11-01T00:00:00.000Z",
+  revision: null,
+  staleAt: "2026-11-03T00:00:00.000Z",
+  ...patch,
+});
+
+const healthy = (patch: Partial<ChampionSummary> = {}) =>
+  summary({
+    latestSamples: [latest()],
+    goalHealth: {
+      status: "healthy",
+      reasons: "All in target",
+      change: "Nothing",
+      observedAt: "2026-11-01T00:00:00.000Z",
+    },
+    ...patch,
+  });
+
+describe("groupChampionAutomations", () => {
+  const parent = { environmentId: ENV, champion: healthy({ id: "journeys" }) };
+  const child = (patch: Partial<ChampionSummary>, environmentId = ENV) => ({
+    environmentId,
+    champion: healthy({ automationOf: "journeys", ...patch }),
+  });
+
+  it("puts an automation under its parent and keeps it reachable", () => {
+    const run = child({ id: "attack" });
+    const groups = groupChampionAutomations([parent, run]);
+    expect(groups.topLevel).toEqual([parent]);
+    expect(groups.childrenOf(parent)).toEqual([run]);
+    expect(groups.parentOf(run)).toBe(parent);
+  });
+
+  it("keeps an orphan, another project's, another machine's and a retired child in the list", () => {
+    const orphan = child({ id: "orphan", automationOf: "missing" });
+    const otherProject = child({ id: "other", projectId: ProjectId.make("p2") });
+    const otherMachine = child({ id: "far" }, OTHER_ENV);
+    const retired = child({ id: "old", lifecycle: "retired" });
+    const groups = groupChampionAutomations([parent, orphan, otherProject, otherMachine, retired]);
+    expect(groups.topLevel.map((entry) => entry.champion.id)).toEqual([
+      "journeys",
+      "orphan",
+      "other",
+      "far",
+      "old",
+    ]);
+    expect(groups.childrenOf(parent)).toEqual([]);
+  });
+
+  it("puts a parent whose automation's check is failing first, as needing someone", () => {
+    const broken = child({ id: "attack", consecutiveCheckFailures: 1 });
+    const groups = groupChampionAutomations([
+      {
+        environmentId: ENV,
+        champion: healthy({
+          id: "a-breached",
+          name: "A",
+          latestSamples: [latest({ health: "breached" })],
+        }),
+      },
+      parent,
+      broken,
+    ]);
+    expect(
+      orderChampions(groups.topLevel, groups.childrenOf).map((entry) => entry.champion.id),
+    ).toEqual(["journeys", "a-breached"]);
+  });
+});
+
+describe("orderChampions by health", () => {
+  it("puts a live breach before missing evidence before deteriorating before healthy", () => {
+    const ordered = orderChampions([
+      { environmentId: ENV, champion: healthy({ id: "fine", name: "A" }) },
+      {
+        environmentId: ENV,
+        champion: healthy({
+          id: "worse",
+          name: "B",
+          goalHealth: {
+            status: "deteriorating",
+            reasons: "Slower",
+            change: "Up 10%",
+            observedAt: "2026-11-01T00:00:00.000Z",
+          },
+        }),
+      },
+      {
+        environmentId: ENV,
+        champion: healthy({ id: "blind", name: "C", latestSamples: [latest({ health: "stale" })] }),
+      },
+      {
+        environmentId: ENV,
+        champion: healthy({
+          id: "broken",
+          name: "D",
+          latestSamples: [latest({ health: "breached" })],
+        }),
+      },
+    ]);
+    expect(ordered.map((entry) => entry.champion.id)).toEqual(["broken", "blind", "worse", "fine"]);
+  });
+});
+
+describe("goalHealthEvidence", () => {
+  it("names breaches and missing required readings, and leaves optional gaps out", () => {
+    const evidence = goalHealthEvidence(
       [
-        { environmentId: ENV, champion: summary({ id: "r", lifecycle: "retired" }) },
-        { environmentId: ENV, champion: summary({ id: "h" }) },
-        { environmentId: ENV, champion: summary({ id: "p", attention: ["Look"] }) },
+        metric({ id: "open", name: "Open time" }),
+        metric({ id: "load", name: "Load", seriesId: "load-1" }),
+        metric({ id: "extra", name: "Extra", seriesId: "extra-1", required: false }),
+        metric({ id: "fresh", name: "Fresh", seriesId: "fresh-1" }),
+      ],
+      [
+        latest({ metricId: "open", value: 150, health: "breached" }),
+        latest({ metricId: "load", seriesId: "load-1", staleAt: "2026-10-01T00:00:00.000Z" }),
+        latest({ metricId: "fresh", seriesId: "fresh-1" }),
       ],
       RECENT,
     );
-    expect(ordered.map((item) => item.champion.id)).toEqual(["p", "h", "r"]);
+    expect(evidence.breached).toEqual([{ name: "Open time", reading: "150 ms" }]);
+    expect(evidence.missing).toEqual([{ name: "Load", why: "Out of date" }]);
+  });
+
+  it("says a reading is unavailable when the server sent none, rather than missing", () => {
+    expect(goalHealthEvidence([metric()], undefined, RECENT).missing).toEqual([
+      { name: "Open time", why: "Reading unavailable" },
+    ]);
+  });
+});
+
+describe("openChampionCases", () => {
+  it("marks an open finding that came back after it was verified", () => {
+    const view = championActivityView(
+      [
+        finding({ id: "back" }),
+        finding({ id: "new", updatedAt: "2026-10-04T00:00:00.000Z" }),
+        finding({ id: "done", status: "verified" }),
+      ],
+      [
+        event({ id: "a", kind: "finding-verified", findingId: "back" }),
+        event({ id: "b", kind: "finding-open", findingId: "back" }),
+      ],
+    );
+    expect(openChampionCases(view).map((item) => [item.finding.id, item.returned])).toEqual([
+      ["back", true],
+      ["new", false],
+    ]);
   });
 });
 
@@ -352,6 +514,20 @@ describe("sparklineGeometry", () => {
 });
 
 describe("mergeHistoryPages", () => {
+  it("keeps an old review's words and drops its retired score", () => {
+    const merged = mergeHistoryPages([
+      {
+        findings: [],
+        definitions: [],
+        samples: [],
+        activity: [
+          event({ id: "old", kind: "review-reported", text: "Goal score 6/10. Backups lag." }),
+        ],
+      },
+    ]);
+    expect(merged.activity.map((item) => item.text)).toEqual(["Backups lag."]);
+  });
+
   it("drops the repeats overlapping pages can carry", () => {
     const shared = sample({ day: 1 });
     const merged = mergeHistoryPages([

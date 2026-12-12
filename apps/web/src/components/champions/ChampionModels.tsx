@@ -102,7 +102,10 @@ export function ChampionModelDefaultsControl(props: {
         render={
           <Button size="xs" variant="outline">
             <SlidersHorizontalIcon className="size-3" />
-            <T>Champion models</T>
+            {/* Narrow headers keep only the icon; the label stays as the button's accessible name. */}
+            <span className="max-sm:sr-only">
+              <T>Champion models</T>
+            </span>
             {needsModels ? (
               <span aria-label={gt`Models needed`} className="size-1.5 rounded-full bg-warning" />
             ) : null}
