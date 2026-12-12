@@ -17,7 +17,7 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 /** `ask_advice`'s definition; the toolkit adds its shared dependencies. */
 export const askAdviceToolOptions = {
   description:
-    "Consult your managed parent (default) or explicit advisor after investigating consequential ambiguity, a brief conflict or shared contracts. Decide routine reversible details locally. Supply question and stable clientRequestId; include the investigation and recommendation in the question or separate optional fields. blocking defaults true; set false when independent work can continue. Reuse the existing answer instead of acknowledging or repeating it. Blocking pending: end your turn; the answer wakes you. Nonblocking: continue independent work. read/answer/cancel use requestId and workerThreadId; only the immediate parent answers. Follow-ups need a fresh id, followsRequestId and newEvidence. A new advisor reads your workspace; sourceRevision pins it; taskId reuses that advisor. Advice grants no authority or human approval.",
+    "Consult your managed parent (default) or explicit advisor for decisions. Check the workspace and decide routine reversible details locally. Ask only for a consequential decision (ambiguous intent, brief conflict, regression or unresolved shared boundary), never for status or signature relays. Bundle related questions, findings and your recommendation with reasons (or explain why none is possible). Supply question and stable clientRequestId. Nonblocking by default: continue independent work, not the disputed change. Set blocking:true when no safe work remains. Reuse the existing answer instead of acknowledging or repeating it. Blocking pending: end your turn; the answer wakes you. Nonblocking: continue independent work. read/answer/cancel use requestId and workerThreadId; only the immediate parent answers. Follow-ups need a fresh id, followsRequestId and newEvidence. A new advisor reads your workspace; sourceRevision pins it; taskId reuses that advisor. Advice grants no authority or human approval.",
   parameters: OrchestratorMcpAskAdviceWireInput,
   success: Schema.Union([OrchestratorMcpAdvice, OrchestratorMcpDelegateTaskResult]),
   failure: OrchestratorMcpFailure,
@@ -53,7 +53,7 @@ export const executeAdvice = Effect.fn("AdviceMcp.execute")(function* (
         new OrchestratorMcpFailure({
           code: "invalid_request",
           message:
-            "Ask requires structured question, evidence, recommendation, blocking and clientRequestId; read/cancel require requestId; answer also requires workerThreadId and answer.",
+            "Ask requires question and clientRequestId; read/cancel require requestId; answer also requires workerThreadId and answer.",
         }),
     ),
   );

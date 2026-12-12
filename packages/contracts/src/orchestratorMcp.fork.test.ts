@@ -21,7 +21,7 @@ describe("orchestrator MCP contracts", () => {
     ).toMatchObject({
       evidence: "Not supplied separately.",
       recommendation: "No recommendation supplied.",
-      blocking: true,
+      blocking: false,
     });
     expect(
       decode({
@@ -30,12 +30,12 @@ describe("orchestrator MCP contracts", () => {
         question: "Which contract?",
         evidence: "Read both callers.",
         recommendation: "Keep v1.",
-        blocking: false,
+        blocking: true,
       }),
     ).toMatchObject({
       evidence: "Read both callers.",
       recommendation: "Keep v1.",
-      blocking: false,
+      blocking: true,
     });
     // A thread with no checkout, such as one in No project, has no revision to pin.
     expect(

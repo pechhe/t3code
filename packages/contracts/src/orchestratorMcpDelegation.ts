@@ -78,7 +78,7 @@ const adviceQuestionInputFields = {
   recommendation: OrchestratorMcpAdviceQuestion.fields.recommendation.pipe(
     Schema.withDecodingDefault(Effect.succeed("No recommendation supplied.")),
   ),
-  blocking: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  blocking: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
 };
 
 export const OrchestratorMcpAskAdviceInput = Schema.Union([

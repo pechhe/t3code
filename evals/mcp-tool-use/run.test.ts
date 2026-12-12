@@ -998,7 +998,7 @@ it("keeps advice mock identities and state consistent with answered prior consul
       question: "Which shared contract?",
     }),
   );
-  assert.equal(concise.blocking, true);
+  assert.equal(concise.blocking, false);
   assert.equal(concise.evidence, "Not supplied separately.");
 });
 
