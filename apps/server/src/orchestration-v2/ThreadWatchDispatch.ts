@@ -21,6 +21,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Ref from "effect/Ref";
 import type { ServerSettingsService } from "../serverSettings.ts";
+import { runWaitDeadlineRefusal } from "./arcRun.ts";
 import type { EffectOutboxError, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import {
   type NextTurnItemOrdinal,
@@ -128,6 +129,10 @@ export function makeThreadWatchDispatch<TMessageError, TCancelError, TFollowupEr
         : { kind: "thread" as const, threadId: command.watchedThreadId });
     const waits = thread.parkedWaits ?? [];
     const now = yield* DateTime.now;
+    if (command.watching && command.requestedByAgent && target?.kind !== "owner") {
+      const refusal = runWaitDeadlineRefusal(thread, now);
+      if (refusal !== undefined) return yield* refuse(refusal);
+    }
     const emitThread = (payload: OrchestrationV2AppThread) =>
       emit(
         events,

@@ -1,4 +1,5 @@
 import {
+  DEFAULT_AUTONOMOUS_RUN_DURATION_MS,
   type CommandId,
   MessageId,
   type OrchestrationV2AppThread,
@@ -24,10 +25,13 @@ import {
   arcRunScopesOverlap,
   arcRunStallMessage,
   arcRunWakeMessage,
+  DEADLINE_WRAP_UP_MESSAGE_PREFIX,
   decideArcRunWake,
   isArcRunHeld,
   isArcRunObject,
   latestArcRunTurn,
+  queuedRunMayPassDeadline,
+  runDeadlinePassed,
   trimDecisionField,
 } from "./arcRun.ts";
 import { ARC_RUN_WAKE_MESSAGE_PREFIX } from "./serverContinuation.ts";
@@ -73,6 +77,12 @@ export interface AutonomousRunDispatchDeps<
       readonly payload: OrchestrationV2AppThread;
     },
   ) => Effect.Effect<unknown, TDispatchError>;
+  readonly holdQueuedRuns: (
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    command: OrchestrationV2ServerCommand,
+    runs: ReadonlyArray<OrchestrationV2Run>,
+    now: DateTime.Utc,
+  ) => Effect.Effect<void, TDispatchError>;
   readonly cancelQueuedRun: (
     command: {
       readonly type: "queued-run.cancel";
@@ -256,6 +266,32 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
         return yield* refuse("Starting a run accepts only one of arc, spec, or label.");
       }
 
+      const namedDeadline =
+        command.deadlineAt !== undefined || command.durationMinutes !== undefined;
+      const deadlineMs =
+        command.deadlineAt === undefined
+          ? DateTime.toEpochMillis(now) +
+            (command.durationMinutes === undefined
+              ? DEFAULT_AUTONOMOUS_RUN_DURATION_MS
+              : command.durationMinutes * 60_000)
+          : Date.parse(command.deadlineAt);
+      if (
+        currentAny === undefined &&
+        (!Number.isFinite(deadlineMs) || deadlineMs > 253402300799999)
+      ) {
+        return yield* refuse("The run deadline is outside the supported date range.");
+      }
+      if (currentAny === undefined && deadlineMs <= DateTime.toEpochMillis(now)) {
+        return yield* refuse("The run deadline must be in the future.");
+      }
+      const deadlineFields =
+        currentAny === undefined
+          ? {
+              deadlineAt: DateTime.formatIso(DateTime.makeUnsafe(deadlineMs)),
+              ...(namedDeadline ? { namedDeadline: true as const } : {}),
+            }
+          : {};
+
       if (command.arc !== undefined) {
         if (currentAuto !== undefined) {
           return yield* refuse(
@@ -323,6 +359,7 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
           startedAt: currentArc?.startedAt ?? nowIso,
           progressAt: currentArc?.progressAt ?? nowIso,
           ceilingSince: currentArc?.ceilingSince ?? nowIso,
+          ...deadlineFields,
         };
       } else if (command.spec !== undefined) {
         if (currentArc !== undefined) {
@@ -363,6 +400,7 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
           startedAt: currentAuto?.startedAt ?? nowIso,
           progressAt: currentAuto?.progressAt ?? nowIso,
           ceilingSince: currentAuto?.ceilingSince ?? nowIso,
+          ...deadlineFields,
         };
       } else {
         if (currentArc !== undefined) {
@@ -384,6 +422,7 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
           startedAt: currentAuto?.startedAt ?? nowIso,
           progressAt: currentAuto?.progressAt ?? nowIso,
           ceilingSince: currentAuto?.ceilingSince ?? nowIso,
+          ...deadlineFields,
         };
       }
       break;
@@ -516,7 +555,11 @@ export const dispatchAutonomousRunWake = Effect.fn("orchestrationV2.dispatch.arc
     // Its parent owns the outcome, so this thread gets no lead wake.
     if (deps.isDelegatedTaskThread(thread)) return;
     const now = yield* DateTime.now;
+    const decision = decideArcRunWake(state, command.trigger, now);
+    const deadline = decision?.kind === "attention" && decision.reason === "deadline";
+    if (command.deadlineOnly === true && !deadline) return;
     if (
+      !deadline &&
       command.trigger !== "event" &&
       thread.snoozedUntil != null &&
       DateTime.isGreaterThan(thread.snoozedUntil, now)
@@ -545,7 +588,7 @@ export const dispatchAutonomousRunWake = Effect.fn("orchestrationV2.dispatch.arc
         Effect.map(({ messages }) => messages.some((message) => message.id === messageId)),
       );
     if (command.stall !== undefined) {
-      if (decideArcRunWake(state, command.trigger)?.kind === "attention") return;
+      if (decision?.kind === "attention" || runDeadlinePassed(run, now)) return;
       const messageId = MessageId.make(
         `${ARC_RUN_WAKE_MESSAGE_PREFIX}stall:${command.stall.childThreadId}:${command.stall.lastEventSequence}`,
       );
@@ -553,7 +596,6 @@ export const dispatchAutonomousRunWake = Effect.fn("orchestrationV2.dispatch.arc
       yield* queueWake(messageId, arcRunStallMessage({ arcRun: run, stall: command.stall }));
       return;
     }
-    const decision = decideArcRunWake(state, command.trigger);
     if (decision === undefined) return;
     if (decision.kind !== "attention") {
       const continuations = yield* deps.projectionStore
@@ -562,23 +604,49 @@ export const dispatchAutonomousRunWake = Effect.fn("orchestrationV2.dispatch.arc
       if (continuations.length > 0) return;
     }
     const latest = latestArcRunTurn(state.runs);
-    if (latest === undefined) return;
+    if (!deadline && latest === undefined) return;
     if (
-      yield* deps
+      !deadline &&
+      latest !== undefined &&
+      (yield* deps
         .childAwaitsRestartContinuation(state.runs, latest)
         .pipe(
           Effect.mapError((cause) =>
             deps.makeProjectionError({ threadId: command.threadId, cause }),
           ),
-        )
+        ))
     ) {
       return;
     }
-    const messageId = MessageId.make(`${ARC_RUN_WAKE_MESSAGE_PREFIX}${decision.kind}:${latest.id}`);
-    if (yield* alreadySent(messageId)) return;
+    const messageId = MessageId.make(
+      deadline
+        ? `${DEADLINE_WRAP_UP_MESSAGE_PREFIX}${command.commandId}`
+        : `${ARC_RUN_WAKE_MESSAGE_PREFIX}${decision.kind}:${latest!.id}`,
+    );
+    if (!deadline && (yield* alreadySent(messageId))) return;
     const { resumed: _resumed, ...settled } = run;
     const updatedRun =
-      decision.kind === "attention" ? { ...settled, state: "attention" as const } : settled;
+      decision.kind === "attention"
+        ? {
+            ...settled,
+            state: "attention" as const,
+            ...(deadline ? { deadlineWrapUpSent: true as const } : {}),
+          }
+        : settled;
+    if (deadline) {
+      delete updatedRun.drainingParkedWake;
+      yield* deps.holdQueuedRuns(
+        events,
+        command,
+        state.runs.filter(
+          (queued) =>
+            queued.status === "queued" &&
+            queued.queueHeld !== true &&
+            !queuedRunMayPassDeadline(run, queued),
+        ),
+        now,
+      );
+    }
     if (updatedRun.state !== run.state || run.resumed === true) {
       const payload: OrchestrationV2AppThread = isArcRunObject(run)
         ? { ...thread, arcRun: updatedRun as OrchestrationV2ThreadArcRun, updatedAt: now }
@@ -594,6 +662,7 @@ export const dispatchAutonomousRunWake = Effect.fn("orchestrationV2.dispatch.arc
         payload,
       });
     }
+    if (deadline && run.deadlineWrapUpSent === true) return;
     yield* queueWake(
       messageId,
       decision.kind === "attention"

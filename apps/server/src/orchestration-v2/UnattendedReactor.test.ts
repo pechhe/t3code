@@ -369,7 +369,8 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
       const { messages } = yield* runs(threadId);
       const message = messages.find((candidate) => candidate.id === queued[0]!.userMessageId)!;
       assert.equal(message.createdBy, "agent");
-      assert.include(message.text, "Continue the remaining work");
+      assert.include(message.text, "This automatic wake is not a new request.");
+      assert.include(message.text, "continue only the remaining work");
     }),
   );
 

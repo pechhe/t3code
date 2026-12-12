@@ -10,8 +10,10 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import { parseForgeReference } from "@t3tools/shared/forgeLinks";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { RUN_WAIT_DEADLINE_REFUSAL, runWaitDeadlineRefusal } from "../orchestration-v2/arcRun.ts";
 import { DEFAULT_WAIT_MS, parkedWaitTargetsEqual } from "../orchestration-v2/parkedWait.ts";
 import type { ProjectionRecords } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -208,15 +210,18 @@ export const make = ({
       operation: watching ? "watch" : "unwatch",
     });
     const dispatchWatch = (command: Parameters<typeof threadManagement.dispatch>[0]) =>
-      threadManagement
-        .dispatch(command)
-        .pipe(
-          Effect.mapError((error) =>
-            isThreadManagementError(error)
-              ? threadManagementFailure(error)
-              : failure("orchestration_error", `Unable to update watch: ${errorMessage(error)}`),
-          ),
-        );
+      threadManagement.dispatch(command).pipe(
+        Effect.mapError((error) => {
+          if (
+            error._tag === "OrchestratorDispatchError" &&
+            error.cause === RUN_WAIT_DEADLINE_REFUSAL
+          )
+            return failure("invalid_request", RUN_WAIT_DEADLINE_REFUSAL);
+          return isThreadManagementError(error)
+            ? threadManagementFailure(error)
+            : failure("orchestration_error", `Unable to update watch: ${errorMessage(error)}`);
+        }),
+      );
     if (input.target.kind === "owner") {
       const question = input.target.question;
       yield* dispatchWatch({
@@ -231,6 +236,10 @@ export const make = ({
         watching,
         wasWatching: watcher.ownerWait !== undefined,
       };
+    }
+    if (watching) {
+      const refusal = runWaitDeadlineRefusal(watcher, yield* DateTime.now);
+      if (refusal !== undefined) return yield* failure("invalid_request", refusal);
     }
     // A watch keeps the canonical number, however the agent named the item.
     const named = input.target;
@@ -352,6 +361,7 @@ export const make = ({
       target,
       ...(title === undefined ? {} : { title }),
       watching,
+      ...(watching ? { requestedByAgent: true as const } : {}),
       ...(watching && expectedMinutes !== undefined
         ? { expectedMs: expectedMinutes * 60_000 }
         : {}),

@@ -1,17 +1,18 @@
 /* oxlint-disable t3code/no-em-dash-copy -- model-facing prompt instructions, not UI copy */
-import type {
-  OrchestrationV2AppThread,
-  OrchestrationV2Notification,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2Run,
-  OrchestrationV2ServerCommand,
-  OrchestrationV2Subagent,
-  OrchestrationV2ThreadArcRun,
-  OrchestrationV2ThreadAutonomousRun,
-  OrchestrationV2ThreadDecisionEntry,
-  OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
+import {
+  autonomousRunDeadlineAt,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2Notification,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadArcRun,
+  type OrchestrationV2ThreadAutonomousRun,
+  type OrchestrationV2ThreadDecisionEntry,
+  type OrchestrationV2TurnItem,
+  type RunId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -29,8 +30,6 @@ import {
  * own instruction to re-read state guarantees one.
  */
 export const ARC_RUN_NO_PROGRESS_CAP = 5;
-/** Turns since the start or the owner's last message, however busy the checkpoints look. */
-export const ARC_RUN_TURN_CEILING = 200;
 
 export const ARC_RUN_WATCHDOG_MINUTES = 30;
 /** A child with nothing open that has been silent this long is worth telling its lead about. */
@@ -51,10 +50,10 @@ export const AWAY_ANSWER = `The owner is away and this thread is unattended, so 
 export const AWAY_LEAD_ANSWER = `The owner is away and this thread is unattended, so nobody will answer questions. Decide reversible choices yourself from the evidence, testing and the governing intent — including UI/UX look-and-feel on develop, previews or behind gates. Record each consequential assumption or decision in your close-out report. Hold only what is truly hard to reverse (${HARD_STOP_BOUNDARY}) as an owner wait, and carry on with all other work.`;
 
 /** Continuation prompt when a non-run thread stops mid-work while global Away is on. */
-export const AWAY_CONTINUE_PROMPT = `This thread is unattended while the owner is away. Continue the remaining work: decide reversible choices yourself by judgement or testing, log consequential assumptions or decisions with t3_thread_update (action arc_run, op decision), and start an autonomous run (op start) if multi-step work remains. End with a '🟢 Status: Done' line (listing the decisions and assumptions made) once finished, or record an owner watch if only hard-to-reverse holds (${HARD_STOP_BOUNDARY}) remain.`;
+export const AWAY_CONTINUE_PROMPT = `This automatic wake is not a new request. This thread is unattended while the owner is away. If the requested outcome is already complete, do not repeat the report or start more work: end with a '🟢 Status: Done' line. Otherwise continue only the remaining work: decide reversible choices yourself by judgement or testing, log consequential assumptions or decisions with t3_thread_update (action arc_run, op decision), and start an autonomous run (op start) if multi-step work remains. End with a '🟢 Status: Done' line (listing the decisions and assumptions made) once finished, or record an owner watch if only hard-to-reverse holds (${HARD_STOP_BOUNDARY}) remain.`;
 
 /** Continuation prompt when a delegated Spec lead stops mid-work while global Away is on. */
-export const AWAY_LEAD_CONTINUE_PROMPT = `This thread is unattended while the owner is away. Continue the remaining work: decide reversible choices yourself by judgement or testing, and record consequential assumptions or decisions in your close-out report. End with a '🟢 Status: Done' line (listing the decisions and assumptions made) once finished, or record an owner watch if only hard-to-reverse holds (${HARD_STOP_BOUNDARY}) remain.`;
+export const AWAY_LEAD_CONTINUE_PROMPT = `This automatic wake is not a new request. This thread is unattended while the owner is away. If the requested outcome is already complete, do not repeat the report or start more work: end with a '🟢 Status: Done' line. Otherwise continue only the remaining work: decide reversible choices yourself by judgement or testing, and record consequential assumptions or decisions in your close-out report. End with a '🟢 Status: Done' line (listing the decisions and assumptions made) once finished, or record an owner watch if only hard-to-reverse holds (${HARD_STOP_BOUNDARY}) remain.`;
 
 const AUTONOMOUS_AUTHORITY_NOTE = `Unattended authority: decide reversible choices yourself from evidence, testing and governing intent — including UI/UX look-and-feel on develop, previews or behind gates (show screenshots in your report). Hold only hard-to-reverse actions (${HARD_STOP_BOUNDARY}). Log each consequential assumption or decision with t3_thread_update (action arc_run, op decision) and surface the full list in your closing report. Do not stop until the work is finished (call op end) or only hard-to-reverse holds remain.`;
 
@@ -64,13 +63,26 @@ const AWAY_LEAD_TURN_NOTE = `Global Away is on: the owner is away and this threa
 
 export type AnyThreadRun = OrchestrationV2ThreadArcRun | OrchestrationV2ThreadAutonomousRun;
 
+export const DEADLINE_WRAP_UP_MESSAGE_PREFIX = `${ARC_RUN_WAKE_MESSAGE_PREFIX}deadline:`;
+
+export function queuedRunMayPassDeadline(run: AnyThreadRun, queued: OrchestrationV2Run): boolean {
+  return (
+    run.drainingParkedWake === true ||
+    // Converted waits keep their original ids, including the two older prefixes.
+    ["wait:", "parked-wait:", "thread-watch:"].some((prefix) =>
+      queued.userMessageId.startsWith(`message:${queued.threadId}:${prefix}`),
+    ) ||
+    queued.userMessageId.startsWith(DEADLINE_WRAP_UP_MESSAGE_PREFIX)
+  );
+}
+
 export type ArcRunTrigger = "event" | "watchdog" | "startup";
 
 export type ArcRunWakeDecision =
   | { readonly kind: "continue" }
   | { readonly kind: "failed-run" }
   | { readonly kind: "no-next-trigger" }
-  | { readonly kind: "attention"; readonly reason: "no-progress" | "ceiling" };
+  | { readonly kind: "attention"; readonly reason: "no-progress" | "deadline" };
 
 const LIVE_RUN: ReadonlySet<OrchestrationV2Run["status"]> = new Set([
   "queued",
@@ -197,11 +209,40 @@ function arcRunNoProgressWakes(
   ).length;
 }
 
-function arcRunTurns(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  runState: Pick<AnyThreadRun, "ceilingSince">,
-): number {
-  return runs.filter((run) => !isCompactionRun(run) && ranSince(run, runState.ceilingSince)).length;
+export function runDeadlinePassed(run: AnyThreadRun, now: DateTime.Utc): boolean {
+  return Date.parse(autonomousRunDeadlineAt(run)) <= DateTime.toEpochMillis(now);
+}
+
+export const RUN_WAIT_DEADLINE_REFUSAL =
+  "This run's deadline has passed. It cannot ask for a new wait other than an owner wait.";
+
+export function runWaitDeadlineRefusal(
+  thread: Parameters<typeof activeRunOf>[0],
+  now: DateTime.Utc,
+): string | undefined {
+  const run = activeRunOf(thread);
+  return run !== undefined && runDeadlinePassed(run, now) ? RUN_WAIT_DEADLINE_REFUSAL : undefined;
+}
+
+const deadlineDisplay = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeStyle: "short",
+  timeZone: "Europe/London",
+});
+
+function deadlineTurnNote(run: AnyThreadRun, now: DateTime.Utc): string {
+  const deadline = Date.parse(autonomousRunDeadlineAt(run));
+  const remaining = deadline - DateTime.toEpochMillis(now);
+  const minutes = Math.ceil(remaining / 60_000);
+  const time = `${deadlineDisplay.format(deadline)} (London time)`;
+  if (remaining <= 0)
+    return `Your run deadline (${time}) has passed. Finish the work already in hand; start no new work.`;
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const duration = [days > 0 ? `${days}d` : "", hours > 0 ? `${hours}h` : "", `${minutes % 60}m`]
+    .filter(Boolean)
+    .join(" ");
+  return `Run deadline: ${time}. Time remaining: ${duration}. You cannot extend it.`;
 }
 
 export function latestArcRunTurn(
@@ -253,15 +294,25 @@ function arcRunHasNextTrigger(state: ArcRunState): boolean {
 export function decideArcRunWake(
   state: ArcRunState,
   trigger: ArcRunTrigger,
+  now: DateTime.Utc,
 ): ArcRunWakeDecision | undefined {
   const runState = activeRunOf(state.thread);
   if (runState === undefined || runState.state !== "active") return undefined;
+  if (runDeadlinePassed(runState, now)) {
+    // A parked wake and the queue it released must drain before expiry re-holds the run.
+    if (
+      state.runs.some(
+        (run) =>
+          LIVE_RUN.has(run.status) &&
+          (run.status !== "queued" ||
+            (run.queueHeld !== true && queuedRunMayPassDeadline(runState, run))),
+      )
+    )
+      return undefined;
+    return { kind: "attention", reason: "deadline" };
+  }
   const latest = latestArcRunTurn(state.runs);
   if (latest === undefined) return undefined;
-  // The ceiling bounds busy runs too: a lead that always has a task out still spends turns.
-  if (arcRunTurns(state.runs, runState) >= ARC_RUN_TURN_CEILING) {
-    return { kind: "attention", reason: "ceiling" };
-  }
   if (arcRunHasNextTrigger(state)) return undefined;
   let kind: "continue" | "failed-run" | "no-next-trigger";
   if (latest.status === "completed") kind = "continue";
@@ -392,7 +443,7 @@ export function arcRunWakeMessage(input: {
     : arcRun.kind === "spec"
       ? `Spec ${label} from Forge`
       : "the current workspace and task state";
-  const body = `${describeAnyRun(arcRun)} T3 resumed this thread because ${CONDITION[input.decision.kind]}.${resumed} Re-read ${reread}, reconcile what is actually delivered and who owns what before dispatching anything, decide within your authority and continue. ${YIELD_RULE}`;
+  const body = `${describeAnyRun(arcRun)} T3 resumed this thread because ${CONDITION[input.decision.kind]}.${resumed} This automatic wake is not a new request. If the previous report says the outcome is complete and there is no known unfinished work, treat the run as finished; do not re-verify the report. Your only action is t3_thread_update with action arc_run and op end. After it succeeds, end the turn with no recap. If you need to send text, say only 'Run ended.' If work remains, re-read ${reread}, reconcile delivery and ownership, and continue only the outstanding work. ${YIELD_RULE}`;
   const text = input.answersQuestion ? `${ARC_RUN_ANSWER}\n\n${body}` : body;
   const prefix = isArc ? `Arc ${label}` : `Run ${label}`;
   return {
@@ -418,7 +469,7 @@ export function arcRunStallMessage(input: {
   const { stall } = input;
   const label = runLabel(input.arcRun);
   const prefix = isArcRunObject(input.arcRun) ? `Arc ${label}` : `Run ${label}`;
-  const text = `${describeAnyRun(input.arcRun)} Your delegated task "${stall.title}" (thread ${stall.childThreadId}) has been silent for ${stall.quietMinutes} minutes${stall.openWork ? " with a command or tool still open, which can be legitimate" : " with nothing open"}. T3 has changed nothing. Read that thread, then decide: leave it, send it a correction, or cancel and replace it. ${YIELD_RULE}`;
+  const text = `${describeAnyRun(input.arcRun)} Your delegated task "${stall.title}" (thread ${stall.childThreadId}) has been silent for ${stall.quietMinutes} minutes${stall.openWork ? " with a command or tool still open, which can be legitimate" : " with nothing open"}. This automatic wake is not a new request. T3 has changed nothing. Read that thread, then decide: leave it, send it a correction, or cancel and replace it. ${YIELD_RULE}`;
   return {
     text,
     notification: {
@@ -432,18 +483,22 @@ export function arcRunStallMessage(input: {
 
 export function arcRunAttentionMessage(input: {
   readonly arcRun: AnyThreadRun;
-  readonly reason: "no-progress" | "ceiling";
+  readonly reason: "no-progress" | "deadline";
   readonly decisionLog?: ReadonlyArray<OrchestrationV2ThreadDecisionEntry> | undefined;
 }): { readonly text: string; readonly notification: OrchestrationV2Notification } {
   const label = runLabel(input.arcRun);
   const prefix = isArcRunObject(input.arcRun) ? `Arc ${label}` : `Run ${label}`;
   const why =
-    input.reason === "ceiling"
-      ? `this run has reached its limit of ${ARC_RUN_TURN_CEILING} turns without a message from the owner`
+    input.reason === "deadline"
+      ? `its deadline (${deadlineDisplay.format(Date.parse(autonomousRunDeadlineAt(input.arcRun)))} London time) has passed`
       : `T3 woke you ${ARC_RUN_NO_PROGRESS_CAP} times with no checkpoint advancing to a new phase or current Spec`;
   const decisions = formatDecisionLog(input.decisionLog);
   const decisionSuffix = decisions === "" ? "" : `\n\n${decisions}`;
-  const text = `${describeAnyRun(input.arcRun)} T3 has stopped waking this thread for ${prefix} because ${why}. This is your last turn until the owner replies. Start no new work. Tell him plainly what is done, what is stuck and what you need from him, then end your turn.${decisionSuffix}`;
+  const next =
+    input.reason === "deadline"
+      ? "This is the deadline wrap-up, not a new request. Existing waits and helpers are not cancelled. Start no new work. Report what is landed, what is held, and the recorded decisions, then end your turn."
+      : "This automatic wake is not a new request. This is your last turn until the owner replies. Start no new work. Tell him plainly what is done, what is stuck and what you need from him, then end your turn.";
+  const text = `${describeAnyRun(input.arcRun)} T3 has stopped waking this thread for ${prefix} because ${why}. ${next}${decisionSuffix}`;
   return {
     text,
     notification: {
@@ -481,14 +536,14 @@ export function evaluateRunOnMessageDispatch(input: {
 } {
   const run = activeRunOf(input.thread);
   const held = isArcRunHeld(run);
-  const parkedWakeResumesRun =
-    held &&
-    input.command.creationSource === "server" &&
-    input.command.notification?.parked !== undefined;
+  const parkedWake =
+    input.command.creationSource === "server" && input.command.notification?.parked !== undefined;
+  const parkedWakeResumesRun = held && parkedWake;
+  const deadlinePassed = run !== undefined && runDeadlinePassed(run, input.now);
   const runHoldsMessage =
-    held &&
+    (held || deadlinePassed) &&
     !input.resumesThread &&
-    !parkedWakeResumesRun &&
+    !parkedWake &&
     input.command.idleCompaction === undefined &&
     !input.command.messageId.startsWith(ARC_RUN_WAKE_MESSAGE_PREFIX);
 
@@ -509,6 +564,12 @@ export function evaluateRunOnMessageDispatch(input: {
       ceilingSince: nowIso,
       ...(run.state === "paused" ? { resumed: true as const } : {}),
     };
+    delete resumedRun.drainingParkedWake;
+    if (run.namedDeadline !== true || deadlinePassed) {
+      resumedRun.deadlineAt = autonomousRunDeadlineAt({ ceilingSince: nowIso });
+      delete resumedRun.namedDeadline;
+      delete resumedRun.deadlineWrapUpSent;
+    }
     const updatedThread: OrchestrationV2AppThread = isArcRunObject(run)
       ? { ...input.thread, arcRun: resumedRun as OrchestrationV2ThreadArcRun }
       : { ...input.thread, autonomousRun: resumedRun as OrchestrationV2ThreadAutonomousRun };
@@ -520,8 +581,12 @@ export function evaluateRunOnMessageDispatch(input: {
     };
   }
 
-  if (parkedWakeResumesRun) {
-    const resumedRun = { ...run, state: "active" as const };
+  if (parkedWakeResumesRun || (parkedWake && deadlinePassed)) {
+    const resumedRun = {
+      ...run,
+      state: "active" as const,
+      ...(deadlinePassed ? { drainingParkedWake: true as const } : {}),
+    };
     const updatedThread: OrchestrationV2AppThread = isArcRunObject(run)
       ? { ...input.thread, arcRun: resumedRun as OrchestrationV2ThreadArcRun }
       : { ...input.thread, autonomousRun: resumedRun as OrchestrationV2ThreadAutonomousRun };
@@ -612,6 +677,7 @@ export const resolveUnattendedTurnNote = Effect.fnUntraced(function* <E1, E2>(in
   readonly slashCommand: boolean;
   readonly goalCommand: boolean;
   readonly messageId: string;
+  readonly parkedWake?: boolean;
   readonly getAway: Effect.Effect<boolean, E1>;
   readonly getThread: (threadId: ThreadId) => Effect.Effect<OrchestrationV2AppThread, E2>;
 }) {
@@ -625,7 +691,10 @@ export const resolveUnattendedTurnNote = Effect.fnUntraced(function* <E1, E2>(in
           Effect.map((parent) => activeRunOf(parent) !== undefined),
           Effect.orElseSucceed(() => false),
         );
-  return describeUnattendedTurnNote({
+  const run = activeRunOf(input.thread);
+  const deadline =
+    run === undefined || input.goalCommand ? "" : deadlineTurnNote(run, yield* DateTime.now);
+  const unattended = describeUnattendedTurnNote({
     thread: input.thread,
     away,
     skipForWake:
@@ -634,4 +703,9 @@ export const resolveUnattendedTurnNote = Effect.fnUntraced(function* <E1, E2>(in
       input.messageId.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX),
     reportsToParentRun,
   });
+  const parkedWake =
+    run !== undefined && input.parkedWake === true && !input.goalCommand
+      ? "This automatic wake is not a new request."
+      : "";
+  return [unattended, parkedWake, deadline].filter(Boolean).join("\n\n");
 });

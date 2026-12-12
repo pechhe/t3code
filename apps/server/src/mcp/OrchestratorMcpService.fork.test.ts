@@ -75,6 +75,57 @@ const layerOrchestratorService = orchestratorServiceWith({
 });
 
 describe("OrchestratorMcpService", () => {
+  it.effect("refuses an agent watch after its run deadline before dispatching it", () =>
+    Effect.gen(function* () {
+      const watcherId = ThreadId.make("thread:expired-watch");
+      const shell = {
+        ...liveThreadShell(watcherId),
+        autonomousRun: {
+          kind: "task",
+          label: "Work",
+          state: "active",
+          startedAt: "1970-01-01T00:00:00.000Z",
+          progressAt: "1970-01-01T00:00:00.000Z",
+          ceilingSince: "1970-01-01T00:00:00.000Z",
+          deadlineAt: "1970-01-01T00:00:00.000Z",
+        } as const,
+      };
+      const dependencies = Layer.mergeAll(
+        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+        Layer.mock(ThreadManagementService.ThreadManagementService)({
+          getThreadShell: () => Effect.succeed(shell),
+        }),
+        ServerSettings.layerTest(),
+        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+        Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
+        Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(SecretRequests.SecretRequests)({}),
+        Layer.mock(ReleaseApprovals.ReleaseApprovals)({}),
+        Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+      );
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("environment:watch"),
+        requestNamespace: "expired-watch",
+        thread: {
+          threadId: watcherId,
+          providerSessionId: "watch-test",
+          providerInstanceId: ProviderInstanceId.make("codex"),
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 1,
+      };
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+        Effect.provide(layerOrchestratorService.pipe(Layer.provide(dependencies))),
+      );
+      const result = yield* service
+        .watchThread(scope, { target: { kind: "time", at: "2030-01-01T00:00:00.000Z" } }, true)
+        .pipe(Effect.flip);
+      assert.equal(result.code, "invalid_request");
+      assert.include(result.message, "deadline has passed");
+    }).pipe(Effect.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({}))),
+  );
+
   it.effect("refuses a Build watch without T3's Weave connection", () =>
     Effect.gen(function* () {
       const watcherId = ThreadId.make("thread:build-watch-refusal");

@@ -459,6 +459,56 @@ it.effect("a launch steps an inherited mode down to the provider's, and refuses 
   }).pipe(Effect.provide(Layer.mergeAll(Layer.mock(WorkspaceProvider.WorkspaceProvider)({})))),
 );
 
+it.effect("an expired run can launch a worker but cannot arm a wait on that launch", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "full-access",
+      launched,
+      callerThread: {
+        id: ThreadId.make("thread:expired-launcher"),
+        projectId: ProjectId.make("project:client-target"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-opus",
+        },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        lineage: { parentThreadId: null, relationshipToParent: null },
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        activeRunId: "run:caller",
+        autonomousRun: { state: "active", deadlineAt: "1970-01-01T00:00:00.000Z" },
+        archivedAt: null,
+        deletedAt: null,
+      } as unknown as OrchestrationV2ThreadShell,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = (watch: boolean) =>
+      toolkit
+        .handle("t3_thread_launch", {
+          projectId,
+          title: "Worker",
+          modelSelection,
+          userAsked: "Launch a worker",
+          watch,
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    const denied = yield* launch(true);
+    expect(denied.at(-1)?.result).toMatchObject({
+      code: "invalid_request",
+      message: expect.stringContaining("deadline has passed"),
+    });
+    expect(launched).toHaveLength(0);
+    yield* launch(false);
+    expect(launched).toHaveLength(1);
+  }).pipe(Effect.provide(Layer.mock(WorkspaceProvider.WorkspaceProvider)({}))),
+);
+
 it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
   Effect.gen(function* () {
     const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];

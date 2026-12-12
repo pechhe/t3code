@@ -3039,6 +3039,7 @@ export const layer: Layer.Layer<
           slashCommand,
           goalCommand,
           messageId: message.id,
+          parkedWake: message.notification?.parked !== undefined,
           getAway: serverSettings.getSettings.pipe(Effect.map((settings) => settings.away)),
           getThread: (id) => projectionStore.getThread(id),
         });

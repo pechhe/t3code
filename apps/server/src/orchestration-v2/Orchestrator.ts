@@ -215,9 +215,12 @@ import {
   isDelegatedRecoverableFailure,
 } from "./DelegatedTaskRecovery.ts";
 import {
+  activeRunOf,
   evaluateRunOnMessageDispatch,
   evaluateRunOnStop,
   isExclusiveRunStartCommand,
+  queuedRunMayPassDeadline,
+  runDeadlinePassed,
   withoutThreadRun,
 } from "./arcRun.ts";
 import { dispatchAutonomousRun, dispatchAutonomousRunWake } from "./autonomousRunDispatch.ts";
@@ -1241,8 +1244,11 @@ function worktreeSetupPending(
 
 function nextQueuedRun(
   projection: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
+  eligible?: (run: OrchestrationV2Run) => boolean,
 ): OrchestrationV2Run | undefined {
-  return queuedRunsInDeliveryOrder(projection).find((run) => run.queueHeld !== true);
+  return queuedRunsInDeliveryOrder(projection).find(
+    (run) => run.queueHeld !== true && (eligible === undefined || eligible(run)),
+  );
 }
 
 // Delegated completions, monitor notifications and queued messages that name no model never choose a
@@ -2892,11 +2898,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (yield* cancelStaleQuestionWakes(projection)) {
         projection = yield* readCommandProjection(threadId, recentRuns);
       }
+      const autonomousRun = activeRunOf(projection.thread);
+      const eligible =
+        options?.userStarted !== true &&
+        autonomousRun !== undefined &&
+        runDeadlinePassed(autonomousRun, yield* DateTime.now)
+          ? (run: OrchestrationV2Run) => queuedRunMayPassDeadline(autonomousRun, run)
+          : undefined;
       let storedQueuedRun =
         options?.queuedRunId === undefined
-          ? nextQueuedRun(projection)
+          ? nextQueuedRun(projection, eligible)
           : projection.runs.find(
-              (run) => run.id === options.queuedRunId && run.status === "queued",
+              (run) =>
+                run.id === options.queuedRunId &&
+                run.status === "queued" &&
+                (eligible === undefined || eligible(run)),
             );
       while (
         storedQueuedRun !== undefined &&
@@ -2906,7 +2922,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           queuedRunCancellationEvents(projection, storedQueuedRun, yield* DateTime.now),
         );
         projection = yield* readCommandProjection(threadId, recentRuns);
-        storedQueuedRun = nextQueuedRun(projection);
+        storedQueuedRun = nextQueuedRun(projection, eligible);
       }
       // A wake that outlived some of its pull requests tells only the current ones.
       const currentWake =
@@ -3935,13 +3951,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       worktreeSetupPending(projection)
     )
       return;
+    const now = yield* DateTime.now;
+    const run = activeRunOf(projection.thread);
+    if (run !== undefined && runDeadlinePassed(run, now)) return;
     const { messages } = projection;
     const unattended = new Set(
       messages
         .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
         .map((message) => message.id),
     );
-    const now = yield* DateTime.now;
     const released = held.filter((run) => unattended.has(run.userMessageId));
     if (released.length === 0) return;
     yield* writeSystemEvents(
@@ -18624,6 +18642,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               readonly payload: OrchestrationV2AppThread;
             },
           ) => emit(evts, cmd)({ type: "thread.metadata-updated", ...event }),
+          holdQueuedRuns: (
+            evts: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+            cmd: OrchestrationV2ServerCommand,
+            runs: ReadonlyArray<OrchestrationV2Run>,
+            occurredAt: DateTime.Utc,
+          ) =>
+            Effect.forEach(
+              runs,
+              (run) =>
+                emit(
+                  evts,
+                  cmd,
+                )({
+                  type: "run.updated",
+                  threadId: run.threadId,
+                  runId: run.id,
+                  providerInstanceId: run.providerInstanceId,
+                  occurredAt,
+                  payload: { ...run, queueHeld: true },
+                }),
+              { discard: true },
+            ),
           cancelQueuedRun: dispatchQueuedRunCancel,
           dispatchMessage,
           childAwaitsRestartContinuation,

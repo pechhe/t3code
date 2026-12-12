@@ -1,5 +1,6 @@
 import * as SqlClient from "effect/sql/SqlClient";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -23,6 +24,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -41,11 +43,11 @@ import {
   ARC_RUN_ANSWER,
   ARC_RUN_NO_PROGRESS_CAP,
   ARC_RUN_STALL_IDLE_MINUTES,
-  ARC_RUN_TURN_CEILING,
   decideArcRunWake,
   arcRunWakeMessage,
   arcRunStallMessage,
   arcRunAttentionMessage,
+  resolveUnattendedTurnNote,
 } from "./arcRun.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
@@ -66,31 +68,37 @@ const adapter = {
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed"),
 } as ProviderAdapter.ProviderAdapterV2["Service"];
-const layerDatabase = SqlitePersistence.layerMemory;
-const layerTest = Layer.mergeAll(
-  ArcRunReactor.layer,
-  ThreadWatchReactor.layer,
-  UnattendedReactor.layer,
-  DelegatedTaskQuestionReactor.layer,
-  StalledChildReactor.layer,
-).pipe(
-  Layer.provideMerge(
-    Layer.mergeAll(
-      layerDatabase,
-      NodeCrypto.layer,
-      ServerSettings.ServerSettingsService.layerTest(),
-      ProjectionStore.layer.pipe(
-        Layer.provide(NodeCrypto.layerDigest),
-        Layer.provide(layerDatabase),
-      ),
-      ProviderReplayHarness.layerWithRegistry(
-        { name: "arc-run" },
-        ProviderAdapterRegistry.layerFromAdapters([adapter]),
-        { databaseLayer: layerDatabase, runEffectWorker: false },
+const makeTestLayer = (
+  layerDatabase: NonNullable<
+    NonNullable<Parameters<typeof ProviderReplayHarness.layerWithRegistry>[2]>["databaseLayer"]
+  >,
+) =>
+  Layer.mergeAll(
+    ArcRunReactor.layer,
+    ThreadWatchReactor.layer,
+    UnattendedReactor.layer,
+    DelegatedTaskQuestionReactor.layer,
+    StalledChildReactor.layer,
+  ).pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        layerDatabase,
+        NodeCrypto.layer,
+        ServerSettings.ServerSettingsService.layerTest(),
+        ProjectionStore.layer.pipe(
+          Layer.provide(NodeCrypto.layerDigest),
+          Layer.provide(layerDatabase),
+        ),
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "arc-run" },
+          ProviderAdapterRegistry.layerFromAdapters([adapter]),
+          { databaseLayer: layerDatabase, runEffectWorker: false },
+        ),
       ),
     ),
-  ),
-);
+  );
+
+const layerTest = makeTestLayer(SqlitePersistence.layerMemory);
 
 let arcNumbers = 7000;
 let eventIds = 0;
@@ -150,6 +158,8 @@ const arcRunCommand = Effect.fn(function* (
     readonly phase?: string;
     readonly plan?: ReadonlyArray<number>;
     readonly current?: number | null;
+    readonly deadlineAt?: string;
+    readonly durationMinutes?: number;
   },
 ) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -408,6 +418,105 @@ const buildWakes = (threadId: ThreadId) =>
     messages.filter((message) => message.notification?.source.kind === "build_item"),
   );
 
+it.effect(
+  "reopens the store after expiry, wraps up once and still delivers a parked wake and held message",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const filename = `${yield* fs.makeTempDirectoryScoped()}/state.sqlite`;
+      const server = () =>
+        makeTestLayer(
+          SqlitePersistence.layerFromPath(filename).pipe(Layer.provide(NodeServices.layer)),
+        );
+      const { threadId, deadlineAt, at, heldId } = yield* Effect.gen(function* () {
+        const engine = yield* Orchestrator.OrchestratorV2;
+        const reactor = yield* ArcRunReactor.ArcRunReactor;
+        const threadId = yield* createThread("deadline-restart");
+        const now = yield* DateTime.now;
+        const deadlineAt = DateTime.formatIso(DateTime.add(now, { minutes: 1 }));
+        const at = DateTime.formatIso(DateTime.add(now, { minutes: 3 }));
+        yield* arcRunCommand(threadId, "start", { op: "start", arc: { number: 9910 }, deadlineAt });
+        yield* arcRunCommand(threadId, "start-again", {
+          op: "start",
+          arc: { number: 9910 },
+          durationMinutes: 99,
+        });
+        yield* arcRunCommand(threadId, "checkpoint", { op: "checkpoint", phase: "Test" });
+        assert.equal((yield* arcRunOf(threadId))?.deadlineAt, deadlineAt);
+        yield* send(threadId, "start");
+        const lead = yield* latestRun(threadId);
+        yield* engine.dispatch({
+          type: "thread.thread-watch",
+          commandId: CommandId.make("deadline-restart:watch"),
+          threadId,
+          target: { kind: "time", at },
+          watching: true,
+          requestedByAgent: true,
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* reactor.sweep("watchdog");
+        assert.equal((yield* arcRunOf(threadId))?.state, "active");
+        assert.lengthOf(yield* wakes(threadId), 0);
+        yield* send(threadId, "pending-result", "agent");
+        const held = yield* latestRun(threadId);
+        assert.isTrue(held.queueHeld);
+        yield* reactor.handle(yield* finish(lead));
+        assert.equal((yield* arcRunOf(threadId))?.state, "attention");
+        assert.lengthOf(yield* wakes(threadId), 1);
+        const wrapUp = yield* latestRun(threadId);
+        yield* reactor.handle(yield* finish(wrapUp));
+        return { threadId, deadlineAt, at, heldId: held.id };
+      }).pipe(Effect.provide(server()));
+
+      yield* Effect.gen(function* () {
+        const engine = yield* Orchestrator.OrchestratorV2;
+        const reactor = yield* ArcRunReactor.ArcRunReactor;
+        const watches = yield* ThreadWatchReactor.ThreadWatchReactor;
+        yield* reactor.sweep("startup");
+        yield* watches.sweep;
+        assert.lengthOf(yield* wakes(threadId), 1);
+        assert.include((yield* wakes(threadId))[0]!.text, "deadline wrap-up");
+        const wakeEvent = yield* engine.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.threadId === threadId &&
+              event.type === "message.updated" &&
+              event.payload.notification?.parked === "woke",
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* TestClock.adjust("2 minutes");
+        const [event] = yield* Fiber.join(wakeEvent);
+        assert.equal(DateTime.formatIso(event!.occurredAt), at);
+        const { thread, runs, messages } = yield* records(threadId);
+        assert.equal(thread.arcRun?.state, "active");
+        assert.equal(thread.arcRun?.deadlineAt, deadlineAt);
+        assert.notEqual(runs.find((run) => run.id === heldId)?.queueHeld, true);
+        const parkedMessage = messages.find((message) => message.notification?.parked === "woke")!;
+        const note = yield* resolveUnattendedTurnNote({
+          thread,
+          messageId: parkedMessage.id,
+          slashCommand: false,
+          goalCommand: false,
+          getAway: Effect.succeed(false),
+          getThread: () => Effect.succeed(thread),
+        });
+        assert.match(note, /run deadline .* has passed/);
+        for (const run of runs.filter(
+          (run) => run.id === heldId || run.userMessageId === parkedMessage.id,
+        )) {
+          yield* reactor.handle(yield* finish(run));
+        }
+        yield* reactor.sweep("watchdog");
+        assert.equal((yield* arcRunOf(threadId))?.deadlineAt, deadlineAt);
+        assert.equal((yield* arcRunOf(threadId))?.state, "attention");
+        assert.lengthOf(yield* wakes(threadId), 1);
+      }).pipe(Effect.provide(server()));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
 it.layer(layerTest)("ArcRunReactor", (it) => {
   it.effect("wakes a completed Arc run with Away off, naming the Arc and its role", () =>
     Effect.gen(function* () {
@@ -419,7 +528,7 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
       assert.equal(sent.length, 1);
       assert.include(sent[0]!.text, `YS-ARC-${number}`);
       assert.include(sent[0]!.text, "Arc lead");
-      assert.include(sent[0]!.text, "Re-read");
+      assert.include(sent[0]!.text, "not a new request");
       assert.include(sent[0]!.text, "No plan is recorded");
       assert.include(sent[0]!.text, "No current Spec is recorded");
       // A second look at the same ended turn changes nothing.
@@ -1026,43 +1135,86 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
     }),
   );
 
-  it.effect("a child stall notice cannot bypass the Arc turn ceiling", () =>
+  it.effect(
+    "a paused run keeps its named deadline, declines new agent waits after it, and resets for its owner",
+    () =>
+      Effect.gen(function* () {
+        const engine = yield* Orchestrator.OrchestratorV2;
+        const reactor = yield* ArcRunReactor.ArcRunReactor;
+        const threadId = yield* createThread("paused-at-deadline");
+        const start = yield* DateTime.now;
+        yield* arcRunCommand(threadId, "start", {
+          op: "start",
+          arc: { number: 9911 },
+          durationMinutes: 2,
+        });
+        const deadlineAt = DateTime.formatIso(DateTime.add(start, { minutes: 2 }));
+        assert.equal((yield* arcRunOf(threadId))?.deadlineAt, deadlineAt);
+        yield* TestClock.adjust("1 minute");
+        yield* send(threadId, "first-owner-message");
+        assert.equal((yield* arcRunOf(threadId))?.deadlineAt, deadlineAt);
+        yield* finish(yield* latestRun(threadId));
+        yield* arcRunCommand(threadId, "pause", { op: "pause" });
+        yield* TestClock.adjust("1 minute");
+        yield* reactor.sweep("watchdog");
+        assert.equal((yield* arcRunOf(threadId))?.state, "paused");
+        assert.lengthOf(yield* wakes(threadId), 0);
+
+        const watch = {
+          type: "thread.thread-watch",
+          threadId,
+          watching: true,
+        } as const;
+        const declined = yield* engine
+          .dispatch({
+            ...watch,
+            commandId: CommandId.make("paused-at-deadline:agent-watch"),
+            target: {
+              kind: "time",
+              at: DateTime.formatIso(DateTime.add(yield* DateTime.now, { minutes: 1 })),
+            },
+            requestedByAgent: true,
+          })
+          .pipe(Effect.result);
+        assert.equal(declined._tag, "Failure");
+        if (declined._tag === "Failure") {
+          assert.equal(declined.failure._tag, "OrchestratorDispatchError");
+          assert.include(String(declined.failure.cause), "deadline has passed");
+        }
+        assert.isEmpty((yield* records(threadId)).thread.parkedWaits ?? []);
+        yield* engine.dispatch({
+          ...watch,
+          commandId: CommandId.make("paused-at-deadline:owner-watch"),
+          target: { kind: "owner", question: "Can I continue?" },
+          requestedByAgent: true,
+        });
+        assert.equal((yield* records(threadId)).thread.ownerWait?.question, "Can I continue?");
+
+        const now = yield* DateTime.now;
+        yield* send(threadId, "second-owner-message");
+        assert.equal(
+          (yield* arcRunOf(threadId))?.deadlineAt,
+          DateTime.formatIso(DateTime.add(now, { days: 7 })),
+        );
+        assert.equal((yield* arcRunOf(threadId))?.state, "active");
+      }),
+  );
+
+  it.effect("a child stall notice cannot bypass the Arc deadline", () =>
     Effect.gen(function* () {
       const reactor = yield* ArcRunReactor.ArcRunReactor;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const parent = yield* setup("ceiling-stalled-child");
-      const now = yield* DateTime.now;
-      yield* (yield* EventSink.EventSinkV2).write({
-        events: Array.from({ length: ARC_RUN_TURN_CEILING }, (_, index) => {
-          const ordinal = index + 2;
-          const run = {
-            ...parent.run,
-            id: RunId.make(`run:${parent.threadId}:ceiling:${ordinal}`),
-            ordinal,
-            userMessageId: MessageId.make(`message:${parent.threadId}:ceiling:${ordinal}`),
-            status: "completed" as const,
-            requestedAt: now,
-            startedAt: now,
-            completedAt: now,
-          };
-          return {
-            id: EventId.make(`event:run:${parent.threadId}:ceiling:${ordinal}`),
-            type: "run.updated" as const,
-            threadId: parent.threadId,
-            runId: run.id,
-            occurredAt: now,
-            payload: run,
-          };
-        }),
-      });
+      const parent = yield* setup("deadline-stalled-child");
+      yield* finish(parent.run);
+      yield* TestClock.adjust("7 days");
 
       yield* orchestrator.dispatch({
         type: "thread.arc-run.wake",
-        commandId: CommandId.make("ceiling:stall-must-yield-to-attention"),
+        commandId: CommandId.make("deadline:stall-must-yield-to-attention"),
         threadId: parent.threadId,
         trigger: "watchdog",
         stall: {
-          childThreadId: ThreadId.make("thread:ceiling-stalled-child"),
+          childThreadId: ThreadId.make("thread:deadline-stalled-child"),
           title: "A silent child",
           lastEventSequence: 1,
           quietMinutes: ARC_RUN_STALL_IDLE_MINUTES + 1,
@@ -1105,16 +1257,29 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
   it.effect("the watchdog stays quiet over a waiting run, then wakes it once that changes", () =>
     Effect.gen(function* () {
       const reactor = yield* ArcRunReactor.ArcRunReactor;
+      const engine = yield* Orchestrator.OrchestratorV2;
       const { threadId, run } = yield* setup("quiet");
       yield* send(threadId, "behind", "server");
+      const queued = yield* latestRun(threadId);
+      const started = yield* engine.streamDomainEvents.pipe(
+        Stream.filter(
+          (event) =>
+            event.type === "run.updated" &&
+            event.runId === queued.id &&
+            event.payload.status === "starting",
+        ),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
       yield* finish(run);
+      yield* Fiber.join(started);
       const before = (yield* records(threadId)).runs.length;
       yield* reactor.sweep("watchdog");
       assert.equal((yield* records(threadId)).runs.length, before);
       assert.equal((yield* wakes(threadId)).length, 0);
 
-      const queued = yield* latestRun(threadId);
-      yield* finish(queued);
+      yield* finish(yield* latestRun(threadId));
       yield* reactor.sweep("watchdog");
       assert.equal((yield* wakes(threadId)).length, 1);
     }),
@@ -1161,6 +1326,73 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
       yield* reactor.sweep("watchdog");
       assert.lengthOf(yield* wakes(threadId), 0);
     }),
+  );
+
+  it.effect(
+    "delivers a parked wake queued before expiry without starting ordinary queued work",
+    () =>
+      Effect.gen(function* () {
+        const reactor = yield* ArcRunReactor.ArcRunReactor;
+        const watches = yield* ThreadWatchReactor.ThreadWatchReactor;
+        const engine = yield* Orchestrator.OrchestratorV2;
+        const threadId = yield* createThread("queued-parked-wake-at-deadline");
+        const now = yield* DateTime.now;
+        const deadlineAt = DateTime.formatIso(DateTime.add(now, { minutes: 2 }));
+        const at = DateTime.formatIso(DateTime.add(now, { minutes: 1 }));
+        yield* arcRunCommand(threadId, "start", { op: "start", arc: { number: 9912 }, deadlineAt });
+        yield* send(threadId, "start");
+        const lead = yield* latestRun(threadId);
+        yield* send(threadId, "ordinary", "agent");
+        const ordinary = yield* latestRun(threadId);
+        assert.equal(ordinary.status, "queued");
+        assert.notEqual(ordinary.queueHeld, true);
+        yield* engine.dispatch({
+          type: "thread.thread-watch",
+          commandId: CommandId.make("queued-parked-wake:watch"),
+          threadId,
+          target: { kind: "time", at },
+          watching: true,
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* watches.sweep;
+        const queuedWake = yield* latestRun(threadId);
+        assert.equal(queuedWake.status, "queued");
+        assert.equal(
+          (yield* records(threadId)).messages.find(
+            (message) => message.id === queuedWake.userMessageId,
+          )?.notification?.parked,
+          "woke",
+        );
+
+        yield* TestClock.adjust("1 minute");
+        const started = yield* engine.streamDomainEvents.pipe(
+          Stream.filter(
+            (event) =>
+              event.type === "run.updated" &&
+              event.runId === queuedWake.id &&
+              event.payload.status === "starting",
+          ),
+          Stream.take(1),
+          Stream.runCollect,
+          Effect.forkScoped,
+        );
+        yield* reactor.handle(yield* finish(lead));
+        const [event] = yield* Fiber.join(started);
+        assert.lengthOf(yield* wakes(threadId), 0);
+        assert.equal(
+          (yield* records(threadId)).runs.find((run) => run.id === ordinary.id)?.status,
+          "queued",
+        );
+        if (event?.type !== "run.updated") throw new Error("Expected the parked wake to start");
+        yield* reactor.handle(yield* finish(event.payload));
+        yield* reactor.sweep("watchdog");
+        assert.equal((yield* arcRunOf(threadId))?.state, "attention");
+        assert.equal((yield* arcRunOf(threadId))?.deadlineAt, deadlineAt);
+        assert.lengthOf(yield* wakes(threadId), 1);
+        assert.isTrue(
+          (yield* records(threadId)).runs.find((run) => run.id === ordinary.id)?.queueHeld,
+        );
+      }),
   );
 
   it.effect("a parked time wait holds an Arc wake until its timer fires once", () =>
@@ -2317,9 +2549,8 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
             const arcRun = (yield* arcRunOf(threadId))!;
             assert.equal(arcRun.state, "active");
             if (resumer === "parked-wake") {
-              // The parked wake is the thread's own, so the run's turn budget carries on.
               assert.equal(arcRun.progressAt, before.progressAt);
-              assert.equal(arcRun.ceilingSince, before.ceilingSince);
+              assert.equal(arcRun.deadlineAt, before.deadlineAt);
               assert.isUndefined(arcRun.resumed);
               yield* send(threadId, "after-wake", "server");
               assert.notEqual((yield* latestRun(threadId)).queueHeld, true);
@@ -2591,7 +2822,7 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
     }),
   );
 
-  it("decideArcRunWake counts an undelivered result as a next trigger, and enforces the ceiling", () => {
+  it("an undelivered result suppresses continuation, but neither it nor turn count controls the deadline", () => {
     const now = DateTime.makeUnsafe("2026-11-08T12:00:00Z");
     const iso = DateTime.formatIso(now);
     const run = (ordinal: number, userMessageId = `message:${ordinal}`) =>
@@ -2646,7 +2877,7 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
       providerThreads: [],
       turnItems: [],
     };
-    assert.deepEqual(decideArcRunWake(state, "event"), { kind: "continue" });
+    assert.deepEqual(decideArcRunWake(state, "event", now), { kind: "continue" });
     assert.isUndefined(
       decideArcRunWake(
         {
@@ -2664,6 +2895,7 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
           },
         },
         "event",
+        now,
       ),
       "a future parked time wait already promises to wake the Arc lead",
     );
@@ -2686,6 +2918,7 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
           },
         },
         "event",
+        now,
       ),
       "a parked Build wait already promises to wake the Arc lead",
     );
@@ -2702,6 +2935,7 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
           ],
         },
         "event",
+        now,
       ),
     );
     // Idle compaction is neither a turn to continue from nor one that counts.
@@ -2709,6 +2943,7 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
       decideArcRunWake(
         { ...state, runs: [run(1), run(2, "idle-compact:thread:pure:run:1")] },
         "event",
+        now,
       ),
       { kind: "continue" },
     );
@@ -2716,23 +2951,23 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
       decideArcRunWake(
         {
           ...state,
-          runs: Array.from({ length: ARC_RUN_TURN_CEILING }, (_, index) => run(index + 1)),
+          runs: Array.from({ length: 201 }, (_, index) => run(index + 1)),
         },
         "event",
+        now,
       ),
-      { kind: "attention", reason: "ceiling" },
+      { kind: "continue" },
     );
-    // A lead that always has a task out still spends turns.
     assert.deepEqual(
       decideArcRunWake(
         {
           ...state,
-          runs: Array.from({ length: ARC_RUN_TURN_CEILING }, (_, index) => run(index + 1)),
           subagents: [{ origin: "app_owned", status: "running" } as never],
         },
         "event",
+        DateTime.add(now, { days: 7 }),
       ),
-      { kind: "attention", reason: "ceiling" },
+      { kind: "attention", reason: "deadline" },
     );
   });
 

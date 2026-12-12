@@ -223,6 +223,7 @@ it.effect("arc_run dispatches for the caller's own thread and refuses any other"
         specs: [101, 102],
         plan: [102, 101],
         current: 102,
+        deadlineAt: "2026-12-12T09:00:00+01:00",
       },
     }).pipe(Effect.exit);
     expect(sent).toHaveLength(1);
@@ -233,13 +234,20 @@ it.effect("arc_run dispatches for the caller's own thread and refuses any other"
       specs: [101, 102],
       plan: [102, 101],
       current: 102,
+      deadlineAt: "2026-12-12T09:00:00+01:00",
     });
+
+    yield* update({
+      action: "arc_run",
+      arcRun: { op: "start", label: "Verify", durationMinutes: 60 },
+    }).pipe(Effect.exit);
+    expect(sent[1]).toMatchObject({ type: "thread.arc-run", op: "start", durationMinutes: 60 });
 
     yield* update({
       action: "arc_run",
       arcRun: { op: "checkpoint", phase: "Implementing", plan: [101, 102], current: null },
     }).pipe(Effect.exit);
-    expect(sent[1]).toMatchObject({
+    expect(sent[2]).toMatchObject({
       type: "thread.arc-run",
       op: "checkpoint",
       plan: [101, 102],
@@ -252,7 +260,7 @@ it.effect("arc_run dispatches for the caller's own thread and refuses any other"
       arcRun: { op: "pause" },
     }).pipe(Effect.flip);
     expect(refused.code).toBe("capability_denied");
-    expect(sent).toHaveLength(2);
+    expect(sent).toHaveLength(3);
   }),
 );
 

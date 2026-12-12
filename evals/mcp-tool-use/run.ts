@@ -45,6 +45,7 @@ import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationCo
 import * as McpToolExposure from "../../apps/server/src/mcp/McpToolExposure.ts";
 import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
+import { arcRunWakeMessage } from "../../apps/server/src/orchestration-v2/arcRun.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
@@ -381,6 +382,7 @@ export const McpToolUseCase = Schema.Struct({
   privacy: Schema.optional(Schema.Literals(["commit-safe", "private"])),
   setup: Schema.Struct({
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
+    arcRunWake: Schema.optional(Schema.Literal(true)),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** The Linked environments beta is on, so T3 lists its link tools. */
@@ -1426,14 +1428,26 @@ export const buildMessages = (sample: Sample) => {
     if (turn.text) push(turn.role, text(turn.text));
   }
   const userText =
-    testCase.promptContext === undefined
-      ? testCase.prompt
-      : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+    testCase.setup.arcRunWake === true
+      ? arcRunWakeMessage({
+          arcRun: {
+            kind: "task",
+            label: "Acme export validation",
+            state: "active",
+            startedAt: "2026-12-01T09:00:00.000Z",
+            progressAt: "2026-12-01T09:00:00.000Z",
+            ceilingSince: "2026-12-01T09:00:00.000Z",
+          },
+          decision: { kind: "continue" },
+          answersQuestion: false,
+        }).text
+      : testCase.promptContext === undefined
+        ? testCase.prompt
+        : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
   const prompt =
     sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
-  if (testCase.prompt !== "")
-    push("user", text(role === "delegated-child" ? childPrompt() : prompt));
+  if (userText !== "") push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.
   if (native && base.subagentContext) {
     push("user", reminder(`SubagentStart hook additional context: ${base.subagentContext}`));

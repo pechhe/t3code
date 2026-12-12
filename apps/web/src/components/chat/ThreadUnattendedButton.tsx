@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Legacy Unattended menu predates the translation rule; the deadline copy is in RunDeadline. */
 import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { MoonIcon, SunIcon } from "lucide-react";
 import { useState } from "react";
@@ -8,6 +9,7 @@ import { useAway } from "~/state/away";
 import { useThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { RunDeadline } from "../arcRun/RunDeadline";
 import { Button } from "../ui/button";
 import {
   Menu,
@@ -114,14 +116,18 @@ export function ThreadUnattendedButton(props: {
         aria-label={`This thread: ${label}`}
         render={<Button type="button" size="xs" variant="outline" />}
         className={cn(
+          // oxlint-disable-next-line shadcn/no-restyle -- Keep the legacy trigger spacing.
           "shrink-0 gap-1.5 [-webkit-app-region:no-drag]",
           mode === "run" &&
             !runHeld &&
+            // oxlint-disable-next-line shadcn/no-restyle -- Preserve the existing running treatment.
             "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
           runHeld &&
+            // oxlint-disable-next-line shadcn/no-restyle, shadcn/no-raw-colors -- Preserve the existing paused treatment.
             "border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/15 dark:text-amber-400",
           mode === "away" &&
             envAway &&
+            // oxlint-disable-next-line shadcn/no-restyle -- Preserve the existing Away treatment.
             "border-primary/30 bg-primary/5 text-primary/80 hover:bg-primary/10 hover:text-primary",
         )}
       >
@@ -133,7 +139,11 @@ export function ThreadUnattendedButton(props: {
         <span className="hidden sm:inline">{label}</span>
         {mode === "run" ? (
           <span
-            className={cn("size-1.5 rounded-full", runHeld ? "bg-amber-500" : "bg-primary")}
+            className={cn(
+              "size-1.5 rounded-full",
+              // oxlint-disable-next-line shadcn/no-raw-colors -- Preserve the existing paused indicator.
+              runHeld ? "bg-amber-500" : "bg-primary",
+            )}
             aria-hidden="true"
           />
         ) : null}
@@ -165,7 +175,9 @@ export function ThreadUnattendedButton(props: {
                 icon={<MoonIcon className="size-4" aria-hidden="true" />}
                 title={runHeld ? "Unattended (paused)" : "Unattended until done"}
                 detail="Keeps going on its own until it finishes, whether or not Away is on."
-              />
+              >
+                {run === null ? null : <RunDeadline run={run} />}
+              </ModeRow>
             </MenuRadioItem>
           </MenuRadioGroup>
         </MenuGroup>
@@ -192,13 +204,19 @@ export function ThreadUnattendedButton(props: {
   );
 }
 
-function ModeRow(props: { icon: React.ReactNode; title: string; detail: string }) {
+function ModeRow(props: {
+  icon: React.ReactNode;
+  title: string;
+  detail: string;
+  children?: React.ReactNode;
+}) {
   return (
     <span className="flex items-start gap-2 py-0.5">
       <span className="mt-0.5 text-muted-foreground">{props.icon}</span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span>{props.title}</span>
         <span className="text-muted-foreground text-xs leading-snug">{props.detail}</span>
+        {props.children}
       </span>
       <MenuRadioItemIndicator className="mt-0.5" />
     </span>

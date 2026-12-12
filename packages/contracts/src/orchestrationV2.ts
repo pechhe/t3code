@@ -4627,6 +4627,7 @@ export const OrchestrationV2Command = Schema.Union([
     ),
     title: Schema.optional(TrimmedNonEmptyString),
     watching: Schema.Boolean,
+    requestedByAgent: Schema.optional(Schema.Literal(true)),
     /** How long the event is expected to take; the wait gives up at twice this. Absent: it never does. */
     expectedMs: Schema.optional(PositiveInt),
     note: Schema.optional(Schema.String),

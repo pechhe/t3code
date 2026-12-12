@@ -1,3 +1,4 @@
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import {
   CommandId,
@@ -18,10 +19,42 @@ export type OrchestrationV2ThreadRunCheckpoint = typeof OrchestrationV2ThreadRun
 export const OrchestrationV2ThreadRunState = Schema.Literals(["active", "paused", "attention"]);
 export type OrchestrationV2ThreadRunState = typeof OrchestrationV2ThreadRunState.Type;
 
-/**
- * A thread's responsibility for an Arc, which outlasts its turns and is independent of Away.
- * Kept unchanged on the wire so shipped clients and ArcRunChip/ArcRunView decode and render safely.
- */
+const runDeadlineFields = {
+  deadlineAt: Schema.optional(IsoDateTime),
+  namedDeadline: Schema.optional(Schema.Literal(true)),
+  deadlineWrapUpSent: Schema.optional(Schema.Literal(true)),
+  drainingParkedWake: Schema.optional(Schema.Literal(true)),
+};
+
+export const DEFAULT_AUTONOMOUS_RUN_DURATION_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function autonomousRunDeadlineAt(run: {
+  readonly deadlineAt?: string | undefined;
+  readonly ceilingSince: string;
+}): string {
+  return (
+    run.deadlineAt ??
+    DateTime.formatIso(
+      DateTime.makeUnsafe(Date.parse(run.ceilingSince) + DEFAULT_AUTONOMOUS_RUN_DURATION_MS),
+    )
+  );
+}
+
+export const runDeadlineStartFields = {
+  deadlineAt: Schema.optional(
+    IsoDateTime.check(
+      Schema.makeFilter((value) =>
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
+        Number.isFinite(Date.parse(value))
+          ? true
+          : "Use an ISO date-time with a time zone offset for deadlineAt.",
+      ),
+    ),
+  ),
+  durationMinutes: Schema.optional(PositiveInt),
+};
+
+/** A thread's responsibility for an Arc, independent of Away. */
 export const OrchestrationV2ThreadArcRun = Schema.Struct({
   arc: Schema.Struct({
     number: PositiveInt,
@@ -40,8 +73,9 @@ export const OrchestrationV2ThreadArcRun = Schema.Struct({
   startedAt: IsoDateTime,
   /** The last advancing checkpoint or message from the owner; bounds the no-progress wakes. */
   progressAt: IsoDateTime,
-  /** The start or the owner's last message; bounds all of the run's turns. */
+  /** The start or the owner's last message; retained for older stored runs and shipped clients. */
   ceilingSince: IsoDateTime,
+  ...runDeadlineFields,
   checkpoint: Schema.optional(OrchestrationV2ThreadRunCheckpoint),
   /** The owner's message resumed a stopped run; the next wake says what that may have left. */
   resumed: Schema.optional(Schema.Literal(true)),
@@ -65,6 +99,7 @@ export const OrchestrationV2ThreadAutonomousRun = Schema.Struct({
   startedAt: IsoDateTime,
   progressAt: IsoDateTime,
   ceilingSince: IsoDateTime,
+  ...runDeadlineFields,
   checkpoint: Schema.optional(OrchestrationV2ThreadRunCheckpoint),
   resumed: Schema.optional(Schema.Literal(true)),
 });
@@ -108,6 +143,7 @@ export const OrchestrationV2ThreadArcRunCommand = Schema.Struct({
     }),
   ),
   label: Schema.optional(TrimmedNonEmptyString),
+  ...runDeadlineStartFields,
   specs: OrchestrationV2ThreadArcRun.fields.specs,
   plan: OrchestrationV2ThreadArcRun.fields.plan,
   /** Null clears the current Spec; absent leaves it as it is. */
@@ -127,6 +163,7 @@ export const OrchestrationV2ThreadArcRunWakeCommand = Schema.Struct({
   commandId: CommandId,
   threadId: ThreadId,
   trigger: Schema.Literals(["event", "watchdog", "startup"]),
+  deadlineOnly: Schema.optional(Schema.Literal(true)),
   stall: Schema.optional(
     Schema.Struct({
       childThreadId: ThreadId,

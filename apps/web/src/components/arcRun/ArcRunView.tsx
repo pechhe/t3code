@@ -1,3 +1,4 @@
+/* oxlint-disable t3code/no-untranslated-copy -- Legacy Arc view predates the translation rule; the deadline copy is in RunDeadline. */
 import {
   type ArcRunPresentation,
   type ArcRunRow,
@@ -17,6 +18,7 @@ import { cn } from "~/lib/utils";
 import { useThreadArcRunDetail } from "~/state/forgeWorkItems";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { ARC_RUN_STATE_LABEL, ArcRunStateDot, ArcSpecGlyph } from "./ArcRunGlyphs";
+import { RunDeadline } from "./RunDeadline";
 
 const BAR_TONE = {
   "not-started": "bg-muted-foreground/25",
@@ -75,6 +77,7 @@ export function ArcRunView(props: {
               Arc {shown.arcLabel}
             </p>
           )}
+          <RunDeadline run={arcRun} />
         </div>
         <span
           className={cn(

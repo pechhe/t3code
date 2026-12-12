@@ -27,6 +27,7 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as SlipJayLandings from "../../../project/SlipJayLandings.ts";
+import { runWaitDeadlineRefusal } from "../../../orchestration-v2/arcRun.ts";
 import { threadWatchRefusal } from "../../../orchestration-v2/threadWatch.ts";
 import * as WorkspaceProvider from "../../../project/WorkspaceProvider.ts";
 import { admitLinkedLaunch, recordLinkedPick } from "../../../peer/LinkedRoleAdmission.ts";
@@ -575,7 +576,8 @@ const launchesThread = McpToolAccess.startsThreads(
         const refusal =
           caller === undefined
             ? "Only a thread can watch the thread it launches."
-            : threadWatchRefusal(caller, threadId);
+            : ((replaying ? undefined : runWaitDeadlineRefusal(caller, yield* DateTime.now)) ??
+              threadWatchRefusal(caller, threadId));
         if (refusal !== undefined)
           return yield* new OrchestratorMcpFailure({ code: "invalid_request", message: refusal });
       }

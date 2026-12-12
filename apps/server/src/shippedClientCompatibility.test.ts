@@ -438,29 +438,35 @@ it.effect(
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
-it.effect("a shipped client decodes a shell carrying an Arc run plan and current Spec", () =>
-  Effect.gen(function* () {
-    const shipped = yield* loadShippedThreadShellSchema;
-    const arcRun: OrchestrationV2ThreadArcRun = {
-      arc: { number: 12, ref: "T3-ARC-12" },
-      specs: [101, 102],
-      plan: [102, 101],
-      current: 102,
-      state: "active",
-      startedAt: "2026-11-13T09:00:00.000Z",
-      progressAt: "2026-11-13T09:00:00.000Z",
-      ceilingSince: "2026-11-13T09:00:00.000Z",
-    };
-    const stanceChoice = { stance: "orchestrate", chosenBy: "agent" };
-    const sent = encodeForkShell({ arcRun, stanceChoice });
-    assert.deepEqual(sent.stanceChoice, stanceChoice);
-    assert.deepEqual(decodeForkShell(sent).stanceChoice, stanceChoice);
-    assert.deepEqual(sent.arcRun, arcRun);
-    assert.deepEqual(violations(sent, shipped, "shell"), []);
-    assert.deepEqual(decodeForkShell(sent).arcRun, arcRun);
-    assert.notProperty(shipped.properties ?? {}, "arcRun");
-    assert.notProperty(shipped.properties ?? {}, "stanceChoice");
-  }).pipe(Effect.provide(NodeServices.layer)),
+it.effect(
+  "a shipped client decodes a shell carrying an Arc run plan, current Spec and deadline",
+  () =>
+    Effect.gen(function* () {
+      const shipped = yield* loadShippedThreadShellSchema;
+      const arcRun: OrchestrationV2ThreadArcRun = {
+        arc: { number: 12, ref: "T3-ARC-12" },
+        specs: [101, 102],
+        plan: [102, 101],
+        current: 102,
+        state: "active",
+        startedAt: "2026-11-13T09:00:00.000Z",
+        progressAt: "2026-11-13T09:00:00.000Z",
+        ceilingSince: "2026-11-13T09:00:00.000Z",
+        deadlineAt: "2026-11-13T18:00:00.000Z",
+        namedDeadline: true,
+        deadlineWrapUpSent: true,
+        drainingParkedWake: true,
+      };
+      const stanceChoice = { stance: "orchestrate", chosenBy: "agent" };
+      const sent = encodeForkShell({ arcRun, stanceChoice });
+      assert.deepEqual(sent.stanceChoice, stanceChoice);
+      assert.deepEqual(decodeForkShell(sent).stanceChoice, stanceChoice);
+      assert.deepEqual(sent.arcRun, arcRun);
+      assert.deepEqual(violations(sent, shipped, "shell"), []);
+      assert.deepEqual(decodeForkShell(sent).arcRun, arcRun);
+      assert.notProperty(shipped.properties ?? {}, "arcRun");
+      assert.notProperty(shipped.properties ?? {}, "stanceChoice");
+    }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 const decodeStanding = Schema.decodeUnknownSync(OrchestrationV2ThreadStanding);
@@ -755,6 +761,7 @@ it("a shipped client ignores additive autonomous run and decision log metadata",
       startedAt: "2026-11-22T12:00:00.000Z",
       progressAt: "2026-11-22T12:00:00.000Z",
       ceilingSince: "2026-11-22T12:00:00.000Z",
+      deadlineAt: "2026-11-29T12:00:00.000Z",
     },
     decisionLog: [
       {

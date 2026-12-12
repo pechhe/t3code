@@ -3255,57 +3255,66 @@ effectIt.effect.each([true, false])(
 );
 
 for (const kind of ["ordinary", "wake", "compact", "goal"] as const) {
-  effectIt.effect(`Arc run context is delivered only on ordinary provider turns: ${kind}`, () =>
-    Effect.gen(function* () {
-      const harness = makeLocalCommandHarness({
-        text:
-          kind === "compact" ? "/compact" : kind === "goal" ? "/goal Finish the Arc" : "Continue",
-        deliverTurn: true,
-        previousMessages: ["Earlier work"],
-        ...(kind === "compact" ? { nativeSession: true } : {}),
-      });
-      const projection = harness.projection();
-      const messageId =
-        kind === "wake"
-          ? MessageId.make("message:arc-run-wake:continue:earlier-run")
-          : projection.runs.at(-1)!.userMessageId;
-      harness.setProjection({
-        ...projection,
-        thread: {
-          ...projection.thread,
-          arcRun: {
-            arc: { number: 12, ref: "T3-ARC-12" },
-            plan: [102, 101],
-            current: 102,
-            state: "active",
-            startedAt: "2026-09-04T10:00:00.000Z",
-            progressAt: "2026-09-04T10:00:00.000Z",
-            ceilingSince: "2026-09-04T10:00:00.000Z",
-            checkpoint: { phase: "Implementing", at: "2026-09-04T10:00:00.000Z" },
+  effectIt.effect(
+    `Arc context and its deadline reach the provider message when applicable: ${kind}`,
+    () =>
+      Effect.gen(function* () {
+        const harness = makeLocalCommandHarness({
+          text:
+            kind === "compact" ? "/compact" : kind === "goal" ? "/goal Finish the Arc" : "Continue",
+          deliverTurn: true,
+          previousMessages: ["Earlier work"],
+          ...(kind === "compact" ? { nativeSession: true } : {}),
+        });
+        const projection = harness.projection();
+        const messageId =
+          kind === "wake"
+            ? MessageId.make("message:arc-run-wake:continue:earlier-run")
+            : projection.runs.at(-1)!.userMessageId;
+        harness.setProjection({
+          ...projection,
+          thread: {
+            ...projection.thread,
+            arcRun: {
+              arc: { number: 12, ref: "T3-ARC-12" },
+              plan: [102, 101],
+              current: 102,
+              state: "active",
+              startedAt: "2026-09-04T10:00:00.000Z",
+              progressAt: "2026-09-04T10:00:00.000Z",
+              ceilingSince: "2026-09-04T10:00:00.000Z",
+              deadlineAt: "2099-09-04T10:00:00.000Z",
+              checkpoint: { phase: "Implementing", at: "2026-09-04T10:00:00.000Z" },
+            },
           },
-        },
-        messages: projection.messages.map((message) =>
-          message.id === projection.runs.at(-1)!.userMessageId
-            ? { ...message, id: messageId }
-            : message,
-        ),
-        runs: projection.runs.map((run) =>
-          run.id === projection.runs.at(-1)!.id ? { ...run, userMessageId: messageId } : run,
-        ),
-      });
-      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
-      yield* harness.start;
-      expect(harness.startTurn).toHaveBeenCalledOnce();
-      const text = harness.startTurn.mock.calls[0]![0].message.text;
-      if (kind === "ordinary") {
-        expect(text).toContain("Arc lead for T3-ARC-12");
-        expect(text).toContain("#102 → #101");
-        expect(text).toContain("current Spec: #102");
-        expect(text).toContain("last checkpoint: Implementing");
-      } else {
-        expect(text).not.toContain("Arc lead for T3-ARC-12");
-        expect(text).not.toContain("Your plan, in order");
-      }
-    }),
+          messages: projection.messages.map((message) =>
+            message.id === projection.runs.at(-1)!.userMessageId
+              ? { ...message, id: messageId }
+              : message,
+          ),
+          runs: projection.runs.map((run) =>
+            run.id === projection.runs.at(-1)!.id ? { ...run, userMessageId: messageId } : run,
+          ),
+        });
+        harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+        yield* harness.start;
+        expect(harness.startTurn).toHaveBeenCalledOnce();
+        const text = harness.startTurn.mock.calls[0]![0].message.text;
+        if (kind === "ordinary" || kind === "wake") {
+          expect(text).toContain("Run deadline: 4 Sept 2099");
+          expect(text).toContain("Time remaining:");
+        } else {
+          expect(text).not.toContain("Run deadline:");
+        }
+        if (kind === "ordinary") {
+          expect(text).toContain("Arc lead for T3-ARC-12");
+          expect(text).toContain("#102 → #101");
+          expect(text).toContain("current Spec: #102");
+          expect(text).toContain("last checkpoint: Implementing");
+        } else {
+          expect(text).not.toContain("Arc lead for T3-ARC-12");
+          expect(text).not.toContain("Your plan, in order");
+        }
+      }),
   );
 }

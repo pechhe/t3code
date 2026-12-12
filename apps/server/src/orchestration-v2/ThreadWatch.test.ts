@@ -2454,6 +2454,37 @@ const makeLandingHarness = Effect.gen(function* () {
 });
 
 it.layer(layerTest)("landing watches", (it) => {
+  it.effect("T3 arms its own landing wait and delivers the outcome after a run's deadline", () =>
+    Effect.gen(function* () {
+      const h = yield* makeLandingHarness;
+      const engine = yield* Orchestrator.OrchestratorV2;
+      const thread = yield* createWorkspaceThread("expired-landing", "/workspaces/expired-landing");
+      yield* engine.dispatch({
+        type: "thread.arc-run",
+        commandId: CommandId.make("command:start-expired-landing-run"),
+        threadId: thread,
+        op: "start",
+        label: "Land the change",
+        durationMinutes: 1,
+      });
+      yield* TestClock.adjust("1 minute");
+      h.roots.set("ws-expired-landing", "/workspaces/expired-landing");
+      h.submit("ws-expired-landing");
+      yield* h.reactor.sweep;
+      assert.deepEqual(
+        (yield* watchesOf(thread)).map(({ target }) => target),
+        [{ kind: "landing", operationId: "op_1" }],
+      );
+      h.finish("op_1", { status: "landed", commitId: "abc1234" });
+      yield* h.reactor.sweep;
+      assert.deepEqual(
+        (yield* h.messages(thread)).map(({ notification }) => notification?.outcome),
+        ["completed"],
+      );
+      assert.isEmpty(yield* watchesOf(thread));
+    }),
+  );
+
   it.effect("wakes the thread that submitted a failed landing once, naming the failure", () =>
     Effect.gen(function* () {
       const h = yield* makeLandingHarness;
@@ -4299,7 +4330,7 @@ it.layer(layerTest)("parked waits", (it) => {
   );
 
   it.effect(
-    "a parked wait wakes a paused or out-of-turns Arc run at its time, keeping its budget",
+    "a parked wait wakes a paused or attention Arc run at its time, keeping its deadline",
     () =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -4329,7 +4360,7 @@ it.layer(layerTest)("parked waits", (it) => {
                 op: "pause",
               });
             } else {
-              // Running out of turns is the reactor's decision; only its outcome matters here.
+              // Reaching attention is the reactor's decision; only its outcome matters here.
               const { thread: shell } = yield* orchestrator.getThreadRecords(thread, []);
               yield* eventSink.write({
                 commandId: CommandId.make(`command:${name}:arc-attention`),
@@ -4366,7 +4397,7 @@ it.layer(layerTest)("parked waits", (it) => {
           const after = (yield* orchestrator.getThreadShell(thread))!.arcRun!;
           assert.equal(after.state, "active");
           assert.equal(after.progressAt, before.progressAt);
-          assert.equal(after.ceilingSince, before.ceilingSince);
+          assert.equal(after.deadlineAt, before.deadlineAt);
           assert.notEqual((yield* runOf(thread, wake!.id)).queueHeld, true);
         }
 

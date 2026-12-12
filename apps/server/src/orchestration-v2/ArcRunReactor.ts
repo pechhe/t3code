@@ -63,14 +63,29 @@ const make = Effect.gen(function* () {
 
   // A cheap read picks the moment; the orchestrator decides again under the thread's lock. A
   // question asked after the turn ended travels with the wake, which answers it.
-  const evaluate = Effect.fnUntraced(function* (threadId: ThreadId, trigger: ArcRunTrigger) {
+  const evaluate = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    trigger: ArcRunTrigger,
+    expiryOnly = false,
+  ) {
     const records = yield* projections.getThreadRecords(
       threadId,
       ["runs", "subagents", "providerThreads", "turnItems", "runtimeRequests"],
       PENDING_ITEMS,
     );
-    const decision = decideArcRunWake(records, trigger);
+    const decision = decideArcRunWake(records, trigger, yield* DateTime.now);
     if (decision === undefined) return;
+    if (decision.kind === "attention" && decision.reason === "deadline") {
+      yield* engine.dispatch({
+        type: "thread.arc-run.wake",
+        commandId: yield* newCommandId(threadId),
+        threadId,
+        trigger,
+        deadlineOnly: true,
+      });
+      return;
+    }
+    if (expiryOnly) return;
     if (
       decision.kind !== "attention" &&
       (yield* projections.getManagedChildContinuations(threadId)).length > 0
@@ -133,9 +148,10 @@ const make = Effect.gen(function* () {
       PENDING_ITEMS,
     );
     if (activeRunOf(state.thread)?.state !== "active") return;
-    if (decideArcRunWake(state, "watchdog")?.kind === "attention") return;
+    const clock = yield* DateTime.now;
+    if (decideArcRunWake(state, "watchdog", clock)?.kind === "attention") return;
 
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
+    const now = DateTime.toEpochMillis(clock);
     const candidates = new Map<
       ThreadId,
       { readonly task: (typeof state.subagents)[number]; readonly runId: RunId | null }
@@ -224,10 +240,19 @@ const make = Effect.gen(function* () {
   // Untraced: it runs once per domain event, so a span per event would swamp traces.
   const handle: ArcRunReactor["Service"]["handle"] = Effect.fnUntraced(
     function* (event) {
-      if (event.type !== "run.updated" || event.payload.status !== "completed") return;
+      if (event.type !== "run.updated") return;
+      const status = event.payload.status;
+      if (
+        status !== "completed" &&
+        status !== "failed" &&
+        status !== "interrupted" &&
+        status !== "cancelled" &&
+        status !== "rolled_back"
+      )
+        return;
       const thread = yield* projections.getThread(event.threadId);
-      if (hasActiveRun(thread)) yield* evaluate(event.threadId, "event");
-      if (thread.lineage.relationshipToParent !== "subagent") return;
+      if (hasActiveRun(thread)) yield* evaluate(event.threadId, "event", status !== "completed");
+      if (status !== "completed" || thread.lineage.relationshipToParent !== "subagent") return;
       const parentThreadId = thread.lineage.parentThreadId;
       if (parentThreadId === null) return;
       const parent = yield* projections.getThread(parentThreadId);

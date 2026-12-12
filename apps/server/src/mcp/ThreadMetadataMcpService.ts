@@ -285,6 +285,12 @@ const make = Effect.gen(function* () {
                     },
                   }),
               ...(arcRunInput!.label === undefined ? {} : { label: arcRunInput!.label }),
+              ...(arcRunInput!.deadlineAt === undefined
+                ? {}
+                : { deadlineAt: arcRunInput!.deadlineAt }),
+              ...(arcRunInput!.durationMinutes === undefined
+                ? {}
+                : { durationMinutes: arcRunInput!.durationMinutes }),
               ...(arcRunInput!.specs === undefined ? {} : { specs: arcRunInput!.specs }),
               ...(arcRunInput!.plan === undefined ? {} : { plan: arcRunInput!.plan }),
               ...(arcRunInput!.current === undefined ? {} : { current: arcRunInput!.current }),
