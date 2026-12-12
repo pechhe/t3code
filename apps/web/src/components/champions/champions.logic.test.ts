@@ -44,6 +44,9 @@ import {
   validateChampionsSearch,
   championCurrentThreadId,
   championModelEffort,
+  automationProblems,
+  championEntryHealth,
+  groupOpenFindingCount,
   goalHealthEvidence,
   groupChampionAutomations,
   openChampionCases,
@@ -258,6 +261,45 @@ const healthy = (patch: Partial<ChampionSummary> = {}) =>
     ...patch,
   });
 
+describe("championEntryHealth", () => {
+  const health = (patch: Partial<ChampionSummary>) =>
+    championEntryHealth({ environmentId: ENV, champion: healthy(patch) }, [], RECENT);
+
+  it.each([
+    { consecutiveReviewFailures: 3 },
+    { nextReviewAt: "2026-11-01T11:59:00.000Z" },
+    { attention: ["Skipped this review: no Champion models are set."] },
+    { attention: ["Review report overdue or ownership lost."] },
+    { attention: ["Review run ended without an authenticated report."] },
+    { attention: ["Open finding limit reached. Reconcile existing findings before opening more."] },
+  ])("does not trust an older healthy review after %j", (patch) => {
+    expect(health(patch)).toBe("insufficient");
+  });
+
+  it("puts a returned problem or alarm ahead of missing review evidence", () => {
+    expect(health({ attention: ["Still happening after its case was settled: Timeout"] })).toBe(
+      "material",
+    );
+    expect(health({ consecutiveReviewFailures: 1, hasOpenAlarm: true })).toBe("material");
+  });
+
+  it("doesn't penalise optional readings, routine findings or a superseded child review", () => {
+    expect(
+      health({
+        openFindingCount: 1,
+        attention: ["Some measurements are unknown, insufficient, or failed."],
+        latestSamples: [
+          latest(),
+          latest({ metricId: "optional", required: false, health: "error" }),
+        ],
+      }),
+    ).toBe("healthy");
+    expect(
+      health({ automationOf: "parent", nextReviewAt: null, consecutiveReviewFailures: 3 }),
+    ).toBe("healthy");
+  });
+});
+
 describe("groupChampionAutomations", () => {
   const parent = { environmentId: ENV, champion: healthy({ id: "journeys" }) };
   const child = (patch: Partial<ChampionSummary>, environmentId = ENV) => ({
@@ -289,8 +331,29 @@ describe("groupChampionAutomations", () => {
     expect(groups.childrenOf(parent)).toEqual([]);
   });
 
-  it("puts a parent whose automation's check is failing first, as needing someone", () => {
-    const broken = child({ id: "attack", consecutiveCheckFailures: 1 });
+  it("attributes otherwise silent problems to the automation and counts its findings once", () => {
+    const children = [
+      child({ id: "alarm", name: "Errors", hasOpenAlarm: true, openFindingCount: 2 }),
+      child({ id: "ok", name: "Routine", openFindingCount: 1 }),
+      child({ id: "slow", name: "Latency", latestSamples: [latest({ health: "breached" })] }),
+      child({ id: "gap", name: "Coverage", latestSamples: [] }),
+    ];
+    const problems = automationProblems(children, RECENT);
+    expect(problems.map(({ child, problem }) => [child.champion.name, problem])).toEqual([
+      ["Errors", "Alarm reached"],
+      ["Latency", expect.stringContaining("Open time")],
+      ["Coverage", "Insufficient evidence"],
+    ]);
+    expect(groupOpenFindingCount(healthy({ openFindingCount: 1 }), children)).toBe(4);
+  });
+
+  it.each([
+    { consecutiveCheckFailures: 1 },
+    { hasOpenAlarm: true },
+    { latestSamples: [latest({ health: "breached" })] },
+    { latestSamples: [] },
+  ])("puts a parent whose automation needs attention first: %j", (patch) => {
+    const broken = child({ id: "attack", ...patch });
     const groups = groupChampionAutomations([
       {
         environmentId: ENV,

@@ -314,7 +314,7 @@ export function ChampionDetailPage(props: {
   const noLongerTracked = retiredMetrics(metrics, history.definitions);
   const currentThreadId = championCurrentThreadId(champion, checkRunning);
   const goalProgress = latestGoalProgress(history.activity);
-  const health = championEntryHealth({ environmentId, champion }, automations);
+  const health = championEntryHealth({ environmentId, champion }, automations, nowMs);
   const activityState = championActivityState(champion, nowMs);
   // Attention lines show under Goal health, so a second "Needs attention" pill would repeat them.
   const activityBadge =
@@ -547,6 +547,7 @@ export function ChampionDetailPage(props: {
       champion={champion}
       health={health}
       evidence={evidence}
+      nowMs={nowMs}
       problems={attention}
       automations={automations}
       parent={props.parent ?? null}
@@ -800,7 +801,7 @@ export function ChampionDetailPage(props: {
       {tab === "learnings" ? (
         <ChampionLearnings environmentId={environmentId} championId={id} />
       ) : (
-        <div className="grid gap-5 @2xl/champion:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @2xl/champion:items-start">
+        <div className="grid grid-cols-1 gap-5 @2xl/champion:grid-cols-2 @2xl/champion:items-start">
           <div className="flex flex-col gap-5">
             {healthSection}
             {pendingDecisions > 0 ? decisionsSection : metricsSection}

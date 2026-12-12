@@ -50,16 +50,23 @@ import { invalidOptionSelections } from "../provider/modelSelectionValidation.ts
 import * as ChampionModels from "./ChampionModels.ts";
 import * as Escalation from "./championEscalation.ts";
 import { isUsageLimitFailure } from "../orchestration-v2/AccountFailover.ts";
+import {
+  isAutoSettlementCandidate,
+  isSnoozed,
+} from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AccountAvailability from "../provider/AccountAvailability.ts";
 import {
   isProviderOverloadedFailureCode,
+  CHAMPION_ATTENTION,
+  championRunFailurePrefixes,
   ChampionExecutionAttempt,
   type ChampionModelDefaults,
   ChampionModelDefaults as ChampionModelDefaultsSchema,
   type ChampionSetModelsInput,
   ChampionSummary,
   type ChampionLatestSample,
+  type OrchestrationV2ThreadShell,
   ChampionDetail,
   ChampionMetric,
   ChampionMetricChange,
@@ -125,6 +132,7 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import { ProjectionStoreThreadNotFoundError } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -192,8 +200,7 @@ const outstandingField = (kind: Rhythm) =>
 const outstandingOf = (champion: ChampionSummary, kind: Rhythm) =>
   champion[outstandingField(kind)] ?? null;
 /** How attention lines and messages name a rhythm's run. */
-const runLabel = (kind: Rhythm) =>
-  kind === "setup" ? "Setup" : kind === "review" ? "Review" : "Check";
+const runLabel = (kind: Rhythm) => CHAMPION_ATTENTION.runLabel[kind];
 const runWhat = (kind: Rhythm) =>
   kind === "setup" ? "setup" : kind === "review" ? "review" : "check";
 /** Setup and goal reviews run on the advice model; readings on the checks model. */
@@ -250,7 +257,7 @@ const reachesAlarm = (metric: ChampionMetricInput, value: number) =>
 /** A claim's own retries stop here, so a lasting outage cannot keep spending on it. */
 const MAX_AUTOMATIC_CHECK_RETRIES = 3;
 /** Opens the attention line and activity entry a skipped run leaves. */
-const SKIPPED = "Skipped this ";
+const skippedPrefix = CHAMPION_ATTENTION.skipped;
 /** How long a check waits for the server's account failover to continue it before retrying it itself. */
 const FAILOVER_GRACE_MS = 2 * 60 * 1000;
 const CHAMPION_MODELS_GUIDANCE =
@@ -289,6 +296,7 @@ function checkRunMessages(run: OrchestrationV2Run, runs: ReadonlyMap<RunId, Orch
 }
 
 const isChampionError = Schema.is(ChampionError);
+const isProjectionStoreThreadNotFoundError = Schema.is(ProjectionStoreThreadNotFoundError);
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 const wordCharacter = /[\p{L}\p{N}]/u;
 /** Whether `quote` appears in `text` word for word: whole words, any run of spaces alike. */
@@ -668,8 +676,8 @@ const make = Effect.gen(function* () {
   const here = Option.isSome(serverEnvironment)
     ? yield* serverEnvironment.value.getEnvironmentId
     : null;
-  const DEFINED_TWICE = "Defined twice: ";
-  const FOLDER_PROBLEM = "agent-config folder: ";
+  const DEFINED_TWICE = `${CHAMPION_ATTENTION.duplicate} `;
+  const FOLDER_PROBLEM = `${CHAMPION_ATTENTION.folder} `;
   const NOT_SAVED = Escalation.NOT_SAVED_PREFIX;
   /** True unless the Champion's folder names another machine as its runner, or it is defined in two places. */
   const runsHere = (champion: Pick<ChampionSummary, "folder" | "attention">) =>
@@ -864,11 +872,9 @@ const make = Effect.gen(function* () {
             ? stuckThreadId
             : (doc.findings.find((f) => f.id === target.findingId)?.escalationThreadId ?? null);
         if (threadId !== null && step.action === "ensure") {
-          // A case the user archived or deleted stays gone while its finding stays open. A new
-          // occurrence never goes to a case that already worked an earlier one and went idle: it gets
-          // a fresh case that links back (it could never take a brief or start). One at work or
-          // waiting on Henry keeps it.
-          const fresh = step.fresh === true || target.kind === "stuck";
+          // Only fresh work (including an alarm upgrade) supersedes an archived or deleted case.
+          // A worked case can't take another brief or auto-start. Keep live work and waits intact.
+          const fresh = step.fresh === true || step.start === true || target.kind === "stuck";
           const state = yield* caseState(threadId);
           if (state.kind === "gone") {
             if (!fresh) continue;
@@ -1558,7 +1564,7 @@ const make = Effect.gen(function* () {
     if (slot === null)
       return yield* new ChampionError({
         reason: "unavailable",
-        detail: `${SKIPPED}${runWhat(check.kind)}: no Champion models are set. Choose them at the top of the Champions screen.`,
+        detail: `${skippedPrefix(check.kind)} no Champion models are set. Choose them at the top of the Champions screen.`,
       });
     const source = yield* modelSource;
     const picked = ChampionModels.pickSlot(slot.slot, source, { failed });
@@ -1606,7 +1612,10 @@ const make = Effect.gen(function* () {
       const resolved = yield* resolveAttempt(doc, check).pipe(Effect.result);
       if (resolved._tag === "Failure") {
         const detail = resolved.failure.detail;
-        if (resolved.failure.reason === "unavailable" && detail?.startsWith(SKIPPED))
+        if (
+          resolved.failure.reason === "unavailable" &&
+          detail?.startsWith(skippedPrefix(check.kind))
+        )
           return yield* recordSkip({
             id: check.championId,
             kind: check.kind,
@@ -1716,10 +1725,11 @@ const make = Effect.gen(function* () {
             return;
           yield* saveCheck({ ...latest, cancelled: true, skipped: input.message });
         }
+        const prefixes = championRunFailurePrefixes(input.kind);
         const ended = (line: string) =>
-          line.startsWith(`${SKIPPED}${runWhat(input.kind)}`) ||
-          line.startsWith(`${runLabel(input.kind)} dispatch unavailable.`) ||
-          line.startsWith(`${runLabel(input.kind)} run ended without`);
+          line.startsWith(prefixes.skipped) ||
+          line.startsWith(prefixes.dispatch) ||
+          line.startsWith(prefixes.ended);
         const advanced = input.advance && doc.champion.lifecycle === "active";
         yield* write({
           ...doc,
@@ -1892,6 +1902,7 @@ const make = Effect.gen(function* () {
                           },
                     ),
                   };
+                  const prefixes = championRunFailurePrefixes(kind);
                   yield* saveCheck(retry);
                   yield* write({
                     ...doc,
@@ -1899,9 +1910,9 @@ const make = Effect.gen(function* () {
                       ...doc.champion,
                       attention: doc.champion.attention.filter(
                         (attention) =>
-                          !attention.startsWith(
-                            `${runLabel(kind)} run ended without an authenticated report.`,
-                          ) && !attention.startsWith(`${runLabel(kind)} automatic retr`),
+                          !attention.startsWith(prefixes.ended) &&
+                          !attention.startsWith(prefixes.retry) &&
+                          !attention.startsWith(prefixes.retries),
                       ),
                     },
                   });
@@ -1972,6 +1983,7 @@ const make = Effect.gen(function* () {
               ),
             );
             if (attempt !== undefined) check = { ...check, executionAttempt: attempt };
+            const prefixes = championRunFailurePrefixes(kind);
             yield* saveCheck(check);
             yield* write({
               ...doc,
@@ -1980,8 +1992,7 @@ const make = Effect.gen(function* () {
                 setupThreadId: kind === "setup" ? setupThreadId : doc.champion.setupThreadId,
                 attention: doc.champion.attention.filter(
                   (line) =>
-                    !line.startsWith(`${SKIPPED}${runWhat(kind)}`) &&
-                    !line.startsWith(`${runLabel(kind)} dispatch unavailable.`),
+                    !line.startsWith(prefixes.skipped) && !line.startsWith(prefixes.dispatch),
                 ),
                 [outstandingField(kind)]: checkId,
                 nextCheckAt:
@@ -2011,7 +2022,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError((cause) => (isChampionError(cause) ? cause : failure(cause)))),
     ).pipe(
       Effect.tapError((error) =>
-        error.reason !== "unavailable" || !error.detail?.startsWith(SKIPPED)
+        error.reason !== "unavailable" || !error.detail?.startsWith(skippedPrefix(kind))
           ? Effect.void
           : recordSkip({ id, kind, message: error.detail, advance: scheduled }),
       ),
@@ -2035,7 +2046,7 @@ const make = Effect.gen(function* () {
                 attention: [
                   ...new Set([
                     ...doc.champion.attention,
-                    `${runLabel(check.kind)} dispatch unavailable. Retry uses the same durable claim and resolves its model again.`,
+                    `${championRunFailurePrefixes(check.kind).dispatch}. Retry uses the same durable claim and resolves its model again.`,
                   ]),
                 ],
               },
@@ -2531,6 +2542,28 @@ const make = Effect.gen(function* () {
       updatedAt: at,
     };
   };
+  // Reuse settlement's live-work and wait guards, not its Inbox organisation preferences.
+  const caseBusy = (shell: OrchestrationV2ThreadShell, nowMs: number) =>
+    shell.activeRunId != null ||
+    shell.blockedOnThreadWait === true ||
+    (shell.standing !== undefined &&
+      shell.standing.state !== "finished" &&
+      shell.standing.reason !== "failed") ||
+    (shell.pendingReleaseApprovals?.length ?? 0) > 0 ||
+    shell.hasActionableProposedPlan ||
+    (shell.runningSubagentCount ?? 0) > 0 ||
+    (shell.limitRecovery?.autoResume === true && shell.limitRecovery.runId === shell.latestRunId) ||
+    (shell.usageLimitResetAt != null && Date.parse(shell.usageLimitResetAt) > nowMs) ||
+    !isAutoSettlementCandidate(
+      {
+        ...shell,
+        archivedAt: null,
+        settledOverride: null,
+        pinnedAt: null,
+        autoSettleDisabledAt: null,
+      },
+      nowMs,
+    );
   /**
    * Whether a case has worked this occurrence of its finding; a worked case is closed by its agent,
    * never by a reading. A run that ended before the occurrence began worked an earlier one. A failed
@@ -2539,11 +2572,12 @@ const make = Effect.gen(function* () {
   const caseHasRun = Effect.fn("ChampionService.caseHasRun")(function* (finding: ChampionFinding) {
     if (finding.escalationThreadId == null) return false;
     const firstSeen = finding.firstSeenAt ?? finding.updatedAt;
+    const nowMs = yield* Clock.currentTimeMillis;
     return yield* threads.getThreadShell(finding.escalationThreadId).pipe(
       Effect.map(
         (shell) =>
           shell !== null &&
-          (shell.activeRunId != null ||
+          (caseBusy(shell, nowMs) ||
             (shell.latestRunId != null &&
               (shell.latestRunRequestedAt == null ||
                 DateTime.formatIso(shell.latestRunRequestedAt) >= firstSeen))),
@@ -2558,11 +2592,21 @@ const make = Effect.gen(function* () {
   const caseState = Effect.fn("ChampionService.caseState")(function* (threadId: ThreadId) {
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.option);
     if (Option.isNone(shell)) return { kind: "unknown" } as const;
-    if (shell.value === null) return { kind: "missing" } as const;
+    // Deleted threads disappear from the shell, but their ids cannot be launched again.
+    if (shell.value === null)
+      return yield* threads.getThreadRecords(threadId, []).pipe(
+        Effect.match({
+          onSuccess: ({ thread }) =>
+            thread.deletedAt != null ? ({ kind: "gone" } as const) : ({ kind: "missing" } as const),
+          onFailure: (error) =>
+            isProjectionStoreThreadNotFoundError(error.cause)
+              ? ({ kind: "missing" } as const)
+              : ({ kind: "unknown" } as const),
+        }),
+      );
     const value = shell.value;
     if (value.deletedAt !== null || value.archivedAt !== null) return { kind: "gone" } as const;
-    if (value.activeRunId != null || value.ownerWait != null || value.pendingRuntimeRequest != null)
-      return { kind: "busy" } as const;
+    if (caseBusy(value, yield* Clock.currentTimeMillis)) return { kind: "busy" } as const;
     const settledAt =
       value.settledOverride === "active" || value.settledAt == null
         ? null
@@ -2577,17 +2621,21 @@ const make = Effect.gen(function* () {
     } as const;
   });
   /**
-   * An open finding confirmed again must reach a case that will work it (T3-1057): a worked case settled
-   * before the problem recovered and came back gives way to a fresh one; one at work or waiting on Henry
-   * stays put; one settled while the problem merely persists becomes an attention line. True when a new
-   * occurrence began.
+   * Reconfirmation gets a case if it had none. Recovery since the previous breach marks a new
+   * occurrence, even before settlement; uninterrupted trouble after settlement gets attention
+   * without reopening. Never replace live work or a wait. Returns whether the problem recurred.
    */
   const followThrough = Effect.fn("ChampionService.followThrough")(function* (
     finding: ChampionFinding,
-    recurredSince: (settledAt: string) => Effect.Effect<boolean, ChampionError>,
+    recurredSince?: (since: string) => Effect.Effect<boolean, ChampionError>,
+    upgrading = false,
   ) {
     const batch = yield* ChangeBatch;
-    if (batch === undefined || finding.escalationThreadId == null) return false;
+    if (batch === undefined) return false;
+    if (finding.escalationThreadId == null) {
+      batch.forced.add(finding.id);
+      return false;
+    }
     if (findingAwaitsDecision(finding)) {
       batch.quiet.set(finding.id, false);
       return false;
@@ -2602,15 +2650,13 @@ const make = Effect.gen(function* () {
           ? state.lastRunAt !== null && state.lastRunAt < firstSeen
           : state.settledAt !== null && state.settledAt < firstSeen));
     const recurred =
-      !renew &&
-      state.kind === "idle" &&
-      state.worked &&
-      state.settledAt !== null &&
-      (yield* recurredSince(state.settledAt));
+      recurredSince !== undefined &&
+      (state.kind === "gone" || (state.kind === "idle" && state.worked)) &&
+      (yield* recurredSince(finding.lastConfirmedAt ?? firstSeen));
     if (renew || recurred) batch.forced.add(finding.id);
     batch.quiet.set(
       finding.id,
-      !renew && !recurred && state.kind === "idle" && state.worked && state.settled,
+      !upgrading && !renew && !recurred && state.kind === "idle" && state.settled,
     );
     return recurred;
   });
@@ -2816,20 +2862,29 @@ const make = Effect.gen(function* () {
       );
     } else if (settled(existing)) findings[index] = reopened(existing, at, evidence, alarm);
     else {
-      // A problem that recovered and came back after its case was settled is a new occurrence.
-      const recurred = yield* followThrough(existing, (since) =>
-        recoveredSince(check.championId, metric, since),
+      const upgrading = alarm && existing.alarm !== true;
+      const recurred = yield* followThrough(
+        existing,
+        // Consecutive breaches need no history scan. Gaps can hide an intervening recovery.
+        (since) =>
+          previous?.seriesId === metric.seriesId &&
+          previous.collectedAt != null &&
+          previous.collectedAt <= since
+            ? Effect.succeed(false)
+            : recoveredSince(check.championId, metric, since),
+        upgrading,
       );
       findings[index] = {
         ...existing,
         lastConfirmedAt: at,
-        ...(recurred ? { evidence: evidence.slice(0, 8000), firstSeenAt: at, updatedAt: at } : {}),
-        ...(alarm && existing.alarm !== true
+        ...(recurred ? { firstSeenAt: at } : {}),
+        ...(recurred || existing.escalationThreadId == null || upgrading
+          ? { evidence: evidence.slice(0, 8000), updatedAt: at }
+          : {}),
+        ...(upgrading
           ? {
               alarm: true,
               title: `${metric.name} reached its alarm`,
-              evidence: evidence.slice(0, 8000),
-              updatedAt: at,
             }
           : {}),
       };
@@ -2863,12 +2918,10 @@ const make = Effect.gen(function* () {
   const ownedBy = (kind: Rhythm, line: string) => {
     const label = kind === "check" ? null : runLabel(kind);
     const others = (["setup", "review"] as const).filter((other) => other !== kind);
-    if (label !== null)
-      return line.startsWith(`${label} `) || line.startsWith(`${SKIPPED}${runWhat(kind)}`);
+    if (label !== null) return line.startsWith(`${label} `) || line.startsWith(skippedPrefix(kind));
     return !(
       others.some(
-        (other) =>
-          line.startsWith(`${runLabel(other)} `) || line.startsWith(`${SKIPPED}${runWhat(other)}`),
+        (other) => line.startsWith(`${runLabel(other)} `) || line.startsWith(skippedPrefix(other)),
       ) ||
       line.startsWith(FOLDER_PROBLEM) ||
       line.startsWith(NOT_SAVED) ||
@@ -2877,8 +2930,14 @@ const make = Effect.gen(function* () {
       line.startsWith(Escalation.QUIET_CASE_PREFIX)
     );
   };
-  const FINDING_LIMIT_NOTE =
-    "Open finding limit reached. Reconcile existing findings before opening more.";
+  const FINDING_LIMIT_NOTE = `${CHAMPION_ATTENTION.findingLimit} Reconcile existing findings before opening more.`;
+  const collectionFailed = (check: Check, samples: readonly ChampionSample[]) =>
+    samples.some(
+      (sample) =>
+        sample.provenance === "server-collected" &&
+        sample.status === "error" &&
+        (check.metrics.find((metric) => metric.id === sample.metricId)?.required ?? true),
+    );
   const latestOf = (check: Check, samples: ReadonlyArray<ChampionSample>) =>
     samples.map((sample) => {
       const metric = check.metrics.find((m) => m.id === sample.metricId);
@@ -2986,7 +3045,13 @@ const make = Effect.gen(function* () {
         }
         // Every metric scripted: the server finishes the run whatever the readings say, so no model wakes.
         const finished = collectsEverything(doc, check) && commands.length === check.metrics.length;
-        const saved = { ...check, samples, reported: finished };
+        const failed = finished && collectionFailed(check, samples);
+        const saved = {
+          ...check,
+          samples,
+          reported: finished,
+          ...(failed ? { failureCounted: true } : {}),
+        };
         yield* saveCheck(saved);
         const notes = [
           ...(limited.length > 0 ? [FINDING_LIMIT_NOTE] : []),
@@ -3013,7 +3078,9 @@ const make = Effect.gen(function* () {
                     ...doc.champion.attention.filter((line) => !ownedBy("check", line)),
                     ...notes,
                   ],
-                  consecutiveCheckFailures: 0,
+                  consecutiveCheckFailures: failed
+                    ? (doc.champion.consecutiveCheckFailures ?? 0) + 1
+                    : 0,
                 }
               : { attention: [...new Set([...doc.champion.attention, ...notes])] }),
           },
@@ -3349,7 +3416,7 @@ const make = Effect.gen(function* () {
                 } else if (existing !== undefined) {
                   // Confirmed again, with no reading of a recovery: renew a lost or earlier case,
                   // or show one settled after its work.
-                  yield* followThrough(existing, () => Effect.succeed(false));
+                  yield* followThrough(existing);
                   // A case that already took its brief never sees these, so they wait for a tidy-up.
                   const untouched =
                     learnings !== undefined || qualitative.decision !== undefined
@@ -3400,16 +3467,20 @@ const make = Effect.gen(function* () {
                     )
                   : 0;
               const stored = [...(check.samples ?? []), ...samples];
+              const failed =
+                check.kind === "check" &&
+                (journeyCheck?.status === "incomplete" || collectionFailed(check, stored));
               yield* saveCheck({
                 ...check,
                 reported: true,
                 samples: stored,
+                ...(failed ? { failureCounted: true } : {}),
                 ...(goalHealth === undefined ? {} : { goalHealth }),
                 ...(goalScore === undefined ? {} : { goalScore }),
               });
               const notes = [
                 ...(journeyCheck?.status === "incomplete"
-                  ? [`The last journey check did not finish: ${journeyCheck.reason}`]
+                  ? [`${CHAMPION_ATTENTION.incompleteJourney} ${journeyCheck.reason}`]
                   : []),
                 ...(findingsLimited ? [FINDING_LIMIT_NOTE] : []),
                 ...(learningsDropped > 0
@@ -3452,10 +3523,10 @@ const make = Effect.gen(function* () {
                           ...latestOf(check, samples),
                         ],
                         lastCheckAt: collectedAt,
-                        consecutiveCheckFailures:
-                          journeyCheck?.status === "incomplete"
-                            ? (doc.champion.consecutiveCheckFailures ?? 0) + 1
-                            : 0,
+                        consecutiveCheckFailures: failed
+                          ? (doc.champion.consecutiveCheckFailures ?? 0) +
+                            (check.failureCounted ? 0 : 1)
+                          : 0,
                       }),
                 },
               });
@@ -3630,12 +3701,15 @@ const make = Effect.gen(function* () {
     alarm: boolean,
   ) {
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(failure));
+    const nowMs = yield* Clock.currentTimeMillis;
     if (
       shell === null ||
       shell.deletedAt !== null ||
       shell.archivedAt !== null ||
       shell.settledOverride === "settled" ||
-      shell.latestRunId != null
+      shell.latestRunId != null ||
+      caseBusy(shell, nowMs) ||
+      (!alarm && isSnoozed(shell, nowMs))
     )
       return false;
     // One id per case, so a repeated start replays rather than sending twice.
@@ -3708,6 +3782,7 @@ const make = Effect.gen(function* () {
     const startNow =
       intent.start || (!awaitsDecision && awayBudget !== undefined && awayBudget.remaining > 0);
     if (live) {
+      if (caseBusy(shell, yield* Clock.currentTimeMillis)) return;
       if (shell.settledOverride === "settled")
         yield* threads
           .dispatch({
@@ -4387,6 +4462,18 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(failure));
     return { candidateId: candidate.id, workId, attemptId, brief };
   });
+  const confirmJourney = Effect.fn("ChampionService.confirmJourney")(function* (
+    current: Document,
+    open: ChampionFinding,
+  ) {
+    yield* followThrough(open);
+    const at = yield* now;
+    yield* write({
+      ...current,
+      findings: current.findings.map((f) => (f.id === open.id ? { ...f, lastConfirmedAt: at } : f)),
+    });
+  });
+
   const candidateSettle: ChampionService["Service"]["candidateSettle"] = Effect.fn(
     "ChampionService.candidateSettle",
   )(function* (caller, input) {
@@ -4490,8 +4577,18 @@ const make = Effect.gen(function* () {
         );
     }
     if (candidate.kind === "retest") {
-      if (verdict.verdict === "reproduced")
+      if (verdict.verdict === "reproduced") {
+        yield* mutate(
+          Effect.gen(function* () {
+            const current = yield* read(doc.champion.id);
+            const open = current.findings.find(
+              (f) => f.id === candidate.findingId && f.status === "open",
+            );
+            if (open !== undefined) yield* confirmJourney(current, open);
+          }),
+        );
         return yield* close("still-failing", verdict.reason, candidate.findingId);
+      }
       if (replay.commit === candidate.commit)
         return yield* close(
           "inconclusive",
@@ -4548,14 +4645,7 @@ const make = Effect.gen(function* () {
             .saveCandidate({ ...candidate, findingId: open.id })
             .pipe(Effect.mapError(failure));
           // It confirms the open finding, whose occurrence must still reach a working case.
-          yield* followThrough(open, () => Effect.succeed(false));
-          const at = yield* now;
-          yield* write({
-            ...current,
-            findings: current.findings.map((f) =>
-              f.id === open.id ? { ...f, lastConfirmedAt: at } : f,
-            ),
-          });
+          yield* confirmJourney(current, open);
           return open.id;
         }
         const clicks = yield* encodeClicks(
@@ -4855,7 +4945,8 @@ const make = Effect.gen(function* () {
               .pipe(Effect.ignore);
           }
         }
-        const endedAttention = `${runLabel(check.kind)} run ended without an authenticated report.`;
+        const prefixes = championRunFailurePrefixes(check.kind);
+        const endedAttention = `${prefixes.ended} an authenticated report.`;
         if (
           matchingRuns.some(ThreadManagement.isActiveRun) &&
           doc.champion.attention.some((item) => item.startsWith(endedAttention))
@@ -4893,7 +4984,7 @@ const make = Effect.gen(function* () {
                   mutate(
                     Effect.gen(function* () {
                       const current = yield* read(doc.champion.id);
-                      const note = `${runLabel(check.kind)} automatic retry after a provider overload could not start. ${retryHint(check.kind)} to retry.`;
+                      const note = `${prefixes.retry} after a provider overload could not start. ${retryHint(check.kind)} to retry.`;
                       if (current.champion.attention.includes(note)) return;
                       yield* write({
                         ...current,
@@ -4972,10 +5063,10 @@ const make = Effect.gen(function* () {
               if (latest.reported || latest.cancelled || latest.messageId !== check.messageId)
                 return;
               const attention = endedOnOverload
-                ? `${runLabel(check.kind)} automatic retries exhausted after ${MAX_AUTOMATIC_CHECK_RETRIES} provider overloads. ${retryHint(check.kind)} to retry.`
+                ? `${prefixes.retries} exhausted after ${MAX_AUTOMATIC_CHECK_RETRIES} provider overloads. ${retryHint(check.kind)} to retry.`
                 : endedWithoutReport
                   ? `${endedAttention} ${retryHint(check.kind)} to retry.`
-                  : `${runLabel(check.kind)} report overdue or ownership lost. Inspect the ${check.kind === "setup" ? "setup" : "owner"} thread.`;
+                  : `${prefixes.overdue} or ownership lost. Inspect the ${check.kind === "setup" ? "setup" : "owner"} thread.`;
               // A run that ended with no retry left and whose next one is due is over: release the claim
               // in the same write, so it cannot hold the schedule forever. Before then, a manual run
               // still retries the claim in place.
@@ -5095,7 +5186,7 @@ const make = Effect.gen(function* () {
     const source = yield* modelSource;
     const message =
       slot === null
-        ? `${SKIPPED}${runWhat(check.kind)}: no Champion models are set.`
+        ? `${skippedPrefix(check.kind)} no Champion models are set.`
         : ChampionModels.skipMessage({
             what: runWhat(check.kind),
             slot: slot.slot,

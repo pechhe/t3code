@@ -221,11 +221,18 @@ export const readEscalationBrief = Effect.fn("Champions.readEscalationBrief")(fu
             cancelled?: boolean;
             reported?: boolean;
             skipped?: string;
+            samples?: readonly { metricId: string; status: string; provenance: string }[];
           };
+          const errors = check.samples
+            ?.filter(
+              (sample) => sample.status === "error" && sample.provenance === "server-collected",
+            )
+            .map((sample) => sample.metricId);
+          const reason = errors?.length ? `collection failed: ${errors.join(", ")}` : check.skipped;
           const status = check.cancelled ? "cancelled" : check.reported ? "reported" : "pending";
           return {
             at: check.startedAt,
-            text: `${check.kind === "review" ? "goal review" : "readings run"} ${check.id.slice(0, 8)} (${status})${check.skipped === undefined ? "" : `: ${check.skipped}`}`,
+            text: `${check.kind === "review" ? "goal review" : "readings run"} ${check.id.slice(0, 8)} (${status})${reason === undefined ? "" : `: ${reason}`}`,
           };
         })
       : undefined;

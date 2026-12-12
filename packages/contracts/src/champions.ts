@@ -262,37 +262,82 @@ export const ChampionSummary = Schema.Struct({
 });
 export type ChampionSummary = typeof ChampionSummary.Type;
 
+/** Persisted attention prefixes shared by server writers and readers of older summaries. */
+export const CHAMPION_ATTENTION = {
+  quietCase: "Still happening after its case was settled: ",
+  findingLimit: "Open finding limit reached.",
+  duplicate: "Defined twice:",
+  folder: "agent-config folder:",
+  notSaved: "Not saved to agent-config:",
+  incompleteJourney: "The last journey check did not finish:",
+  skipped: (kind: string) => `Skipped this ${kind}:`,
+  runLabel: { check: "Check", review: "Review", setup: "Setup" },
+} as const;
+
+export function championRunFailurePrefixes(kind: "check" | "setup" | "review") {
+  const label = CHAMPION_ATTENTION.runLabel[kind];
+  return {
+    skipped: CHAMPION_ATTENTION.skipped(kind),
+    overdue: `${label} report overdue`,
+    ended: `${label} run ended without`,
+    dispatch: `${label} dispatch unavailable`,
+    retry: `${label} automatic retry`,
+    retries: `${label} automatic retries`,
+  };
+}
+
+const reviewFailures = Object.values(championRunFailurePrefixes("review"));
+const evidenceGaps = [
+  CHAMPION_ATTENTION.folder,
+  CHAMPION_ATTENTION.duplicate,
+  CHAMPION_ATTENTION.notSaved,
+  CHAMPION_ATTENTION.incompleteJourney,
+  CHAMPION_ATTENTION.findingLimit,
+];
+
 export function championAutomationBelongsTo(child: ChampionSummary, parent: ChampionSummary) {
   return (
     child.automationOf === parent.id &&
     child.projectId === parent.projectId &&
     parent.automationOf === undefined &&
     parent.lifecycle === "active" &&
-    !parent.attention.some((line) => line.startsWith("Defined twice:"))
+    !parent.attention.some((line) => line.startsWith(CHAMPION_ATTENTION.duplicate))
   );
+}
+
+function reviewMissing(summary: ChampionSummary, nowMs: number | undefined): boolean {
+  if ((summary.consecutiveReviewFailures ?? 0) > 0) return true;
+  // A claim advances the schedule; the server judges an in-flight report's own deadline.
+  if (
+    nowMs !== undefined &&
+    summary.nextReviewAt != null &&
+    summary.outstandingReviewId == null &&
+    Date.parse(summary.nextReviewAt) < nowMs
+  )
+    return true;
+  return summary.attention.some((line) => reviewFailures.some((prefix) => line.startsWith(prefix)));
 }
 
 /** A child's readings inform its parent, not the child's superseded independent review. */
 export function championGoalHealthStatus(
   summary: ChampionSummary,
   children: ReadonlyArray<ChampionSummary> = [],
+  nowMs?: number,
 ): ChampionGoalHealth["status"] {
   // A grouped automation has no independent review slot; an orphan resumes its own reviews.
-  const assessment =
-    summary.automationOf !== undefined && summary.nextReviewAt == null
-      ? "healthy"
-      : (summary.goalHealth?.status ?? "insufficient");
-  let missing = assessment === "insufficient";
+  const grouped = summary.automationOf !== undefined && summary.nextReviewAt == null;
+  const assessment = grouped ? "healthy" : (summary.goalHealth?.status ?? "insufficient");
   if (assessment === "material") return "material";
+  let missing = assessment === "insufficient" || (!grouped && reviewMissing(summary, nowMs));
   for (const member of [summary, ...children]) {
     if (member.lifecycle === "retired" && member !== summary) continue;
-    if (member.hasOpenAlarm) return "material";
     if (
-      member.attention.some((line) =>
-        /^(agent-config folder:|Defined twice:|Not saved to agent-config:|The last journey check did not finish:)/.test(
-          line,
-        ),
-      ) ||
+      member.hasOpenAlarm ||
+      member.attention.some((line) => line.startsWith(CHAMPION_ATTENTION.quietCase))
+    )
+      return "material";
+    if (
+      member.attention.some((line) => evidenceGaps.some((prefix) => line.startsWith(prefix))) ||
       (member.consecutiveCheckFailures ?? 0) > 0
     )
       missing = true;

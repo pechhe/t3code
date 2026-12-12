@@ -61,12 +61,13 @@ export interface ChampionEntry {
 }
 
 /**
- * What needs someone first (its own or an automation's broken check), then by health, worst
+ * What needs someone first (its own or an automation's problem), then by health, worst
  * first; paused and retired champions last.
  */
 export function orderChampions(
   entries: ReadonlyArray<ChampionEntry>,
   childrenOf: (entry: ChampionEntry) => ReadonlyArray<ChampionEntry> = () => [],
+  nowMs?: number,
 ): ChampionEntry[] {
   const rank = (entry: ChampionEntry) => {
     const { champion } = entry;
@@ -74,11 +75,11 @@ export function orderChampions(
     const children = childrenOf(entry);
     if (
       championNeedsAttention(champion) ||
-      children.some((child) => automationNeedsAttention(child.champion))
+      children.some((child) => automationProblem(child.champion, nowMs) !== null)
     )
       return 0;
     if (champion.lifecycle === "paused") return 5;
-    const health = championEntryHealth(entry, children);
+    const health = championEntryHealth(entry, children, nowMs);
     return health === null ? 5 : 1 + GOAL_HEALTH_RANK[health];
   };
   return entries
@@ -896,17 +897,54 @@ export function groupChampionAutomations(
 export function championEntryHealth(
   entry: ChampionEntry,
   children: ReadonlyArray<ChampionEntry>,
+  nowMs?: number,
 ): ChampionGoalHealthStatus | null {
   if (entry.champion.lifecycle === "retired") return null;
   return championGoalHealthStatus(
     entry.champion,
     children.map((child) => child.champion),
+    nowMs,
   );
 }
 
-/** A broken check or folder needs someone, whether the champion's own or an automation's. */
-export function automationNeedsAttention(champion: ChampionSummary): boolean {
-  return championNeedsAttention(champion) || (champion.consecutiveCheckFailures ?? 0) > 0;
+/** Each summary counts only its own findings, including alarms. */
+export function groupOpenFindingCount(
+  champion: ChampionSummary,
+  children: ReadonlyArray<ChampionEntry>,
+): number {
+  return children.reduce(
+    (count, child) => count + child.champion.openFindingCount,
+    champion.openFindingCount,
+  );
+}
+
+/** A live breach, alarm or evidence gap need not have left an attention line. */
+export function automationProblem(
+  champion: ChampionSummary,
+  nowMs?: number,
+  resolve: MessageResolver = m,
+  checksFailing?: string,
+): string | null {
+  if (champion.hasOpenAlarm) return activityTitle("finding-alarm", resolve);
+  const breach = champion.latestSamples?.find((sample) => sample.health === "breached");
+  if (breach) return `${resolve(GOAL_HEALTH_LABELS.material)}: ${breach.name}`;
+  if (championNeedsAttention(champion) || (champion.consecutiveCheckFailures ?? 0) > 0) {
+    return champion.attention[0] ?? checksFailing ?? resolve(msg("its checks are failing"));
+  }
+  const status = championGoalHealthStatus(champion, [], nowMs);
+  if (status === "healthy") return null;
+  return resolve(GOAL_HEALTH_LABELS[status]);
+}
+
+export function automationProblems(
+  children: ReadonlyArray<ChampionEntry>,
+  nowMs: number,
+  resolve: MessageResolver = m,
+) {
+  return children.flatMap((child) => {
+    const problem = automationProblem(child.champion, nowMs, resolve);
+    return problem === null ? [] : [{ child, problem }];
+  });
 }
 
 const ACTIVITY_STATES: ReadonlySet<ChampionStatus> = new Set([

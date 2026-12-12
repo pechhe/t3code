@@ -17,7 +17,7 @@ import {
   statusVariant,
 } from "../scheduled/scheduledTaskParts";
 import {
-  automationNeedsAttention,
+  automationProblem,
   type ChampionEntry,
   championActivityState,
   championEntryHealth,
@@ -38,9 +38,9 @@ function AutomationChampionRow(props: { readonly entry: ChampionEntry }) {
   const resolve = useMessages();
   const gt = useGT();
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
-  const health = championEntryHealth(props.entry, []);
+  const health = championEntryHealth(props.entry, [], nowMs);
   const activity = championActivityState(champion, nowMs);
-  const broken = automationNeedsAttention(champion);
+  const problem = automationProblem(champion, nowMs, resolve, gt`Its checks are failing`);
   const parts = [
     activity === null ? null : CHAMPION_STATUS_LABELS[activity],
     champion.openFindingCount > 0
@@ -68,10 +68,8 @@ function AutomationChampionRow(props: { readonly entry: ChampionEntry }) {
               </>
             )}
           </span>
-          {broken ? (
-            <span className="truncate text-warning-foreground text-xs">
-              {champion.attention[0] ?? gt`Its checks are failing`}
-            </span>
+          {problem ? (
+            <span className="truncate text-warning-foreground text-xs">{problem}</span>
           ) : null}
         </span>
         {health === null ? null : (

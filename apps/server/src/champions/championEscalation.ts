@@ -1,3 +1,4 @@
+import { CHAMPION_ATTENTION } from "@t3tools/contracts";
 import type {
   ChampionFinding,
   ChampionReportedLearning,
@@ -13,7 +14,7 @@ import type {
 /** The activity kind a replaced case leaves: its threadId is the earlier case the new brief points to. */
 export const CASE_RENEWED = "case-renewed";
 /** Opens the attention line the agent-config folder sync leaves when a save fails. */
-export const NOT_SAVED_PREFIX = "Not saved to agent-config: ";
+export const NOT_SAVED_PREFIX = `${CHAMPION_ATTENTION.notSaved} `;
 /** Runs of one rhythm in a row that end without a clean report before a Champion is stuck; fewer stay quiet. */
 const STUCK_AFTER_FAILURES = 3;
 /** A Champion's one tidy-up finding ends with this; it carries learning candidates no finding owns. */
@@ -80,10 +81,10 @@ export const classifyFinding = (
 };
 
 /**
- * The attention line of an open finding a reading confirmed again after its worked case was settled
+ * The attention line of an open finding a reading confirmed again after its case was settled
  * without closing it: unresolved work Henry should see. Reopening the finding gives it a fresh case.
  */
-export const QUIET_CASE_PREFIX = "Still happening after its case was settled: ";
+export const QUIET_CASE_PREFIX = CHAMPION_ATTENTION.quietCase;
 export const quietCaseLine = (finding: Pick<EscalationFinding, "title">) =>
   `${QUIET_CASE_PREFIX}${finding.title}`;
 /** The quiet-case lines a write keeps: an open finding's line stays until a reading says otherwise. */
@@ -321,7 +322,7 @@ export const formatEscalationBrief = (input: {
       ...(input.failures === undefined || input.failures.length === 0
         ? []
         : [
-            `Recent runs that ended without a report:\n${input.failures.map((entry) => `- ${entry.at} ${entry.text}`).join("\n")}`,
+            `Recent failed runs:\n${input.failures.map((entry) => `- ${entry.at} ${entry.text}`).join("\n")}`,
           ]),
     );
   } else {

@@ -40,7 +40,7 @@ import { HowChampionsWorkDialog } from "./ChampionHowItWorks";
 import { ChampionMetricsEditor } from "./ChampionMetricsEditor";
 import { ChampionModelDefaultsControl } from "./ChampionModels";
 import {
-  automationNeedsAttention,
+  automationProblems,
   type ChampionEntry,
   type ChampionsView,
   championActivityState,
@@ -48,6 +48,7 @@ import {
   championMachineGap,
   GOAL_HEALTH_LABELS,
   groupChampionAutomations,
+  groupOpenFindingCount,
   orderChampions,
   resolveChampionSelection,
 } from "./champions.logic";
@@ -67,6 +68,7 @@ function useHasWaitedForServers() {
 }
 
 function ChampionListRow(props: {
+  readonly nowMs: number;
   readonly entry: ChampionEntry;
   readonly automations: ReadonlyArray<ChampionEntry>;
   readonly machineLabel: string | null;
@@ -76,12 +78,12 @@ function ChampionListRow(props: {
   const { champion } = props.entry;
   const resolve = useMessages();
   const gt = useGT();
-  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
-  const health = championEntryHealth(props.entry, props.automations);
+  const { nowMs } = props;
+  const health = championEntryHealth(props.entry, props.automations, nowMs);
+  const openFindingCount = groupOpenFindingCount(champion, props.automations);
   const activity = championActivityState(champion, nowMs);
-  const brokenAutomations = props.automations.filter((child) =>
-    automationNeedsAttention(child.champion),
-  ).length;
+  const problems = automationProblems(props.automations, nowMs, resolve);
+  const brokenAutomations = problems.length;
   const key = champion.latestSamples?.[0];
   const reading = key
     ? championReading(
@@ -92,9 +94,10 @@ function ChampionListRow(props: {
     : null;
   const parts = [
     health === null ? null : resolve(GOAL_HEALTH_LABELS[health]),
+    brokenAutomations > 0 ? problems.map(({ child }) => child.champion.name).join(", ") : null,
     activity === null ? null : CHAMPION_STATUS_LABELS[activity],
-    champion.openFindingCount > 0
-      ? gt`${plural({ count: champion.openFindingCount }, { one: part`${{ count: champion.openFindingCount }} open finding`, other: part`${{ count: champion.openFindingCount }} open findings` })}`
+    openFindingCount > 0
+      ? gt`${plural({ count: openFindingCount }, { one: part`${{ count: openFindingCount }} open finding`, other: part`${{ count: openFindingCount }} open findings` })}`
       : null,
     brokenAutomations > 0
       ? gt`${plural({ count: brokenAutomations }, { one: part`${{ count: brokenAutomations }} automation needs attention`, other: part`${{ count: brokenAutomations }} automations need attention` })}`
@@ -283,7 +286,8 @@ export function ChampionsPage(props: {
       })),
     ),
   );
-  const allEntries = orderChampions(groups.topLevel, groups.childrenOf);
+  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
+  const allEntries = orderChampions(groups.topLevel, groups.childrenOf, nowMs);
   const retiredCount = allEntries.filter((entry) => entry.champion.lifecycle === "retired").length;
   const isOpened = (entry: ChampionEntry) =>
     entry.environmentId === props.environmentId && entry.champion.id === props.id;
@@ -589,6 +593,7 @@ export function ChampionsPage(props: {
               <ChampionListRow
                 key={`${entry.environmentId}:${entry.champion.id}`}
                 entry={entry}
+                nowMs={nowMs}
                 automations={groups.childrenOf(entry)}
                 machineLabel={multipleMachines ? machineLabel(entry.environmentId) : null}
                 active={

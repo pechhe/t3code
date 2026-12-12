@@ -46,6 +46,7 @@ import {
   type ChampionJourney,
   type ChampionMetricInput,
   type ChampionSampleInput,
+  type ChampionSummary,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2Run,
   type OrchestrationV2ProviderThread,
@@ -134,6 +135,32 @@ const sample: ChampionSampleInput = {
   revision: "running-revision",
 };
 
+/** Isolate persisted attention from other signals that could mask a broken producer/reader pair. */
+const healthFromAttention = (champion: ChampionSummary) =>
+  championGoalHealthStatus({
+    ...champion,
+    consecutiveCheckFailures: 0,
+    consecutiveReviewFailures: 0,
+    goalHealth: {
+      status: "healthy",
+      reasons: "On target",
+      change: "None",
+      observedAt: champion.updatedAt,
+    },
+    latestSamples: [
+      {
+        ...sample,
+        value: 1,
+        name: metric.name,
+        required: true,
+        seriesId: "errors",
+        health: "healthy",
+        collectedAt: champion.updatedAt,
+        staleAt: null,
+      },
+    ],
+  });
+
 const fixture = Effect.fn("test.championFixture")(() =>
   Effect.gen(function* () {
     const registry = yield* McpSessionRegistry.__testing.make().pipe(
@@ -184,6 +211,7 @@ const fixture = Effect.fn("test.championFixture")(() =>
     }> = [];
     const children = new Map<ThreadId, OrchestrationV2ThreadShell>();
     const unreadableShells = new Set<ThreadId>();
+    const hiddenShells = new Set<ThreadId>();
     /** Cases the server opened (started when launched with a first message), and every command it dispatched. */
     const escalationLaunches: Array<{
       threadId: ThreadId;
@@ -336,6 +364,7 @@ const fixture = Effect.fn("test.championFixture")(() =>
                 archivedAt: null,
                 deletedAt: null,
                 settledOverride: null,
+                pendingRuntimeRequest: null,
                 latestRunId: started ? RunId.make(`run:${escalationId}`) : null,
               } as unknown as OrchestrationV2ThreadShell);
               return { threadId: escalationId, projection: {} as never, resumed: false };
@@ -370,7 +399,9 @@ const fixture = Effect.fn("test.championFixture")(() =>
         getThreadShell: (id) =>
           unreadableShells.has(id)
             ? Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId: id }))
-            : Effect.succeed(owner === id ? shell() : (children.get(id) ?? null)),
+            : Effect.succeed(
+                owner === id ? shell() : hiddenShells.has(id) ? null : (children.get(id) ?? null),
+              ),
         getThreadRecords: (id, kinds) =>
           holdOwner(id, kinds, () =>
             Effect.succeed(
@@ -802,6 +833,7 @@ const fixture = Effect.fn("test.championFixture")(() =>
         children.set(threadId, { ...children.get(threadId)!, ...patch });
       },
       caseShell: (threadId: ThreadId) => children.get(threadId),
+      hideShell: (threadId: ThreadId) => hiddenShells.add(threadId),
       /** The case's thread never came to exist, as when the server stopped before launching it. */
       loseCase: (threadId: ThreadId) => {
         children.delete(threadId);
@@ -1292,6 +1324,7 @@ it.effect(
         yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
         const done = yield* service.runCheck({ id: config.id });
         assert.equal(done.champion.latestSamples?.[0]?.health, "insufficient");
+        assert.equal(done.champion.consecutiveCheckFailures, 0);
         assert.include((yield* service.history({ id: config.id })).samples[0]!, gap);
         assert.deepEqual(done.findings, []);
       }),
@@ -1810,6 +1843,173 @@ describe("case continuity (T3-1057)", () => {
       ...extra,
     } as never);
   });
+  it.effect("routes the second breach with current evidence but respects manual settlement", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const reading = NodePath.join(f.realProjectRoot(), "reading");
+        yield* accepted(service, [collectedMetric(printsFile(reading))]);
+        const first = yield* readAt(service, reading, "5");
+        assert.isNull(first.findings[0]!.escalationThreadId ?? null);
+        const second = yield* readAt(service, reading, "8");
+        const finding = second.findings[0]!;
+        assert.isString(finding.escalationThreadId);
+        assert.include(finding.evidence, "read 8");
+        assert.equal(finding.firstSeenAt, first.findings[0]!.firstSeenAt);
+        yield* settledNow(f, finding.escalationThreadId!);
+        const again = yield* readAt(service, reading, "7");
+        assert.include(again.champion.attention, quietCaseLine(finding));
+        assert.equal(healthFromAttention(again.champion), "material");
+        assert.equal(f.escalationLaunches.length, 1);
+        assert.equal(f.caseShell(finding.escalationThreadId!)!.settledOverride, "settled");
+      }),
+    ),
+  );
+
+  it.effect.each(["unsettled", "archived"] as const)(
+    "renews a worked %s case only after recovery",
+    (state) =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const { reading, caseThread } = yield* breachWithCase(f, service);
+          yield* worked(f, caseThread);
+          if (state === "archived")
+            f.updateCase(caseThread, { archivedAt: yield* DateTime.now } as never);
+          yield* readAt(service, reading, "6");
+          assert.equal(f.escalationLaunches.length, 1);
+          yield* readAt(service, reading, "1");
+          const back = yield* readAt(service, reading, "7");
+          assert.notEqual(back.findings[0]!.escalationThreadId, caseThread);
+          assert.include(back.findings[0]!.evidence, "read 7");
+          yield* readAt(service, reading, "8");
+          assert.equal(f.escalationLaunches.length, 2);
+        }),
+      ),
+  );
+
+  it.effect("starts a fresh alarm once when a worked case cannot take its brief", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const { reading, caseThread } = yield* breachWithCase(f, service, { alarm: 20 });
+        yield* worked(f, caseThread);
+        yield* settledNow(f, caseThread);
+        const alarm = yield* readAt(service, reading, "21");
+        assert.notEqual(alarm.findings[0]!.escalationThreadId, caseThread);
+        assert.notInclude(alarm.champion.attention, quietCaseLine(alarm.findings[0]!));
+        yield* readAt(service, reading, "22");
+        assert.deepEqual(
+          f.escalationLaunches.map((launch) => launch.started),
+          [false, true],
+        );
+      }),
+    ),
+  );
+
+  it.effect("starts an alarm even when the earlier non-alarm case was archived", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const { reading, caseThread } = yield* breachWithCase(f, service, { alarm: 20 });
+        f.updateCase(caseThread, { archivedAt: yield* DateTime.now } as never);
+        const alarm = yield* readAt(service, reading, "21");
+        assert.notEqual(alarm.findings[0]!.escalationThreadId, caseThread);
+        assert.deepEqual(
+          f.escalationLaunches.map((launch) => launch.started),
+          [false, true],
+        );
+      }),
+    ),
+  );
+
+  it.effect("distinguishes a deleted case hidden from the shell from a failed launch", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const { reading, caseThread } = yield* breachWithCase(f, service, { alarm: 20 });
+        f.updateCase(caseThread, { deletedAt: yield* DateTime.now } as never);
+        f.hideShell(caseThread);
+        yield* readAt(service, reading, "6");
+        assert.equal(f.escalationLaunches.length, 1);
+        const alarm = yield* readAt(service, reading, "21");
+        assert.notEqual(alarm.findings[0]!.escalationThreadId, caseThread);
+        assert.deepEqual(
+          f.escalationLaunches.map((launch) => launch.started),
+          [false, true],
+        );
+      }),
+    ),
+  );
+
+  it.effect(
+    "starts an alarm immediately through a snooze without replacing the never-run case",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const { reading, caseThread } = yield* breachWithCase(f, service, { alarm: 20 });
+          f.updateCase(caseThread, {
+            snoozedAt: yield* DateTime.now,
+            snoozedUntil: DateTime.makeUnsafe(60_000),
+          });
+          yield* readAt(service, reading, "21");
+          assert.equal(f.sent.filter((message) => message.threadId === caseThread).length, 1);
+          yield* service.runDue;
+          assert.equal(f.sent.filter((message) => message.threadId === caseThread).length, 1);
+          assert.equal(f.escalationLaunches.length, 1);
+        }),
+      ),
+  );
+
+  it.effect("never sends an alarm over a parked wait on a never-run case", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const { reading, caseThread } = yield* breachWithCase(f, service, { alarm: 20 });
+        f.updateCase(caseThread, { parkedWaits: [{ target: { kind: "time" } }] } as never);
+        yield* readAt(service, reading, "21");
+        yield* service.runDue;
+        assert.equal(f.escalationLaunches.length, 1);
+        assert.isFalse(f.sent.some((message) => message.threadId === caseThread));
+      }),
+    ),
+  );
+
+  it.effect(
+    "routes repeated required collector errors once and clears the streak on recovery",
+    () =>
+      withFixture((f, service) =>
+        Effect.gen(function* () {
+          const reading = NodePath.join(f.realProjectRoot(), "reading");
+          yield* accepted(service, [collectedMetric(printsFile(reading))]);
+          for (const n of [1, 2, 3, 4]) {
+            const { champion } = yield* readAt(service, reading, "broken");
+            assert.equal(champion.consecutiveCheckFailures, n);
+            assert.equal(f.escalationLaunches.length, n < 3 ? 0 : 1);
+          }
+          const sql = yield* SqlClient.SqlClient;
+          const brief = yield* readEscalationBrief(sql, f.escalationLaunches[0]!.threadId).pipe(
+            Effect.orDie,
+          );
+          assert.include(brief, "collection failed: errors");
+          assert.notInclude(brief, "ended without a report");
+          const recovered = yield* readAt(service, reading, "1");
+          assert.equal(recovered.champion.consecutiveCheckFailures, 0);
+          assert.equal(f.caseShell(f.escalationLaunches[0]!.threadId)!.settledOverride, "settled");
+        }),
+      ),
+  );
+
+  it.effect("counts a failed required collector even when an agent reports the other metric", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        f.realProjectRoot();
+        yield* accepted(service, [metric, collectedMetric(node("process.exit(1)"), "disk")]);
+        yield* service.runCheck({ id: config.id });
+        const done = yield* service.report(f.caller(), {
+          samples: [{ ...sample, value: 1 }],
+          findings: [],
+          summary: "Reported the rest",
+        });
+        assert.equal(done.champion.consecutiveCheckFailures, 1);
+      }),
+    ),
+  );
+
   const renewedFrom = (service: Service) =>
     service
       .history({ id: config.id })
@@ -2121,6 +2321,7 @@ it.effect("records a breach the open-finding limit refuses as activity and atten
       assert.isTrue(
         checked.champion.attention.some((a) => a.includes("Open finding limit reached")),
       );
+      assert.equal(healthFromAttention(checked.champion), "insufficient");
       const limited = (yield* service.history({ id: config.id })).activity.filter(
         (a) => a.kind === "finding-limited",
       );
@@ -2642,6 +2843,11 @@ it.effect("skips a claimed check whose models are not on this machine, and a set
         skipped.champion.attention[0]!.startsWith(
           "Skipped this check: cheap is not available on this machine, and the backup strong is not available on this machine.",
         ),
+      );
+      yield* refused(service.runReview({ id: config.id }));
+      assert.equal(
+        healthFromAttention((yield* service.get({ id: config.id })).champion),
+        "insufficient",
       );
       yield* refused(service.setup({ id: config.id }));
       assert.isNull((yield* service.get({ id: config.id })).champion.outstandingSetupId);
@@ -5628,6 +5834,8 @@ describe("a journey check", () => {
             manifest("bbbbbbbb", "commit-1"),
             manifest("cccccccc", "commit-2"),
             manifest("dddddddd", "commit-2"),
+            manifest("eeeeeeee", "commit-3"),
+            manifest("ffffffff", "commit-3"),
           ],
           (directory) =>
             Effect.gen(function* () {
@@ -5664,14 +5872,37 @@ describe("a journey check", () => {
                 'Steps the replay followed: Typed "draft 55", left and came back.',
               );
 
-              // A confirmed bug is a finding that needs work, so it opens its case; the re-test settles it.
               assert.isString(finding.escalationThreadId);
-
+              f.updateCase(finding.escalationThreadId!, { settledOverride: "settled" } as never);
               f.endRun();
+              yield* TestClock.adjust("1 second");
               yield* service.runCheck({ id: config.id });
               const second = yield* service.journeysStart(f.caller());
               assert.deepEqual(second.retests, [{ findingId: finding.id, title: "Broken" }]);
               assert.deepEqual(second.covered[0]?.urls, ["/tasks"]);
+              const failed = yield* service.candidateReplay(f.caller(), { findingId: finding.id });
+              f.installReplay(
+                failed.workId,
+                failed.attemptId,
+                verdict("reproduced", "Still broken."),
+                "confirmer",
+              );
+              const repeated = yield* service.candidateSettle(f.caller(), {
+                candidateId: failed.candidateId,
+              });
+              assert.equal(repeated.status, "still-failing");
+              const confirmed = yield* service.report(f.caller(), {
+                samples: [quietSample],
+                findings: [],
+                summary: "Still broken.",
+                journeys: { started: 0, passed: 0, failed: 0, stopped: 0 },
+              });
+              assert.notEqual(confirmed.findings[0]!.lastConfirmedAt, finding.lastConfirmedAt);
+              assert.include(confirmed.champion.attention, quietCaseLine(finding));
+
+              f.endRun();
+              yield* service.runCheck({ id: config.id });
+              yield* service.journeysStart(f.caller());
               yield* walk(policy, owner, "tab-two", "/books");
               const retest = yield* service.candidateReplay(f.caller(), { findingId: finding.id });
               assert.deepEqual(
@@ -7868,6 +8099,10 @@ describe("observe and assess (T3-928)", () => {
         assert.isFalse(yield* overdue);
         yield* TestClock.adjust("61 minutes");
         assert.isTrue(yield* overdue);
+        assert.equal(
+          healthFromAttention((yield* service.get({ id: config.id })).champion),
+          "insufficient",
+        );
         assert.isTrue(f.launchRequests.length > 0);
       }),
     ),
@@ -7894,6 +8129,7 @@ describe("observe and assess (T3-928)", () => {
             });
             const champion = (yield* service.get({ id: config.id })).champion;
             assert.equal(champion.consecutiveReviewFailures, round);
+            assert.equal(healthFromAttention(champion), "insufficient");
             assert.equal(champion.consecutiveCheckFailures, 0);
             f.endRun();
           }
@@ -8882,6 +9118,7 @@ describe("learnings reach their home (T3-937)", () => {
               "Review dropped 2 learning candidates: 20 already wait to be recorded.",
             ),
           );
+          assert.equal(healthFromAttention(full.champion), "healthy");
           // The next review that drops nothing clears the note.
           const quiet = yield* review(f, service);
           assert.isFalse(

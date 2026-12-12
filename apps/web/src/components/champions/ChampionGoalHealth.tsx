@@ -10,7 +10,7 @@ import {
   type GoalHealthEvidence,
   GOAL_HEALTH_LABELS,
   type OpenChampionCase,
-  automationNeedsAttention,
+  automationProblems,
 } from "./champions.logic";
 
 function Row(props: { readonly label: string; readonly children: React.ReactNode }) {
@@ -29,6 +29,7 @@ function Row(props: { readonly label: string; readonly children: React.ReactNode
 export function ChampionGoalHealth(props: {
   readonly environmentId: EnvironmentId;
   readonly champion: ChampionSummary;
+  readonly nowMs: number;
   readonly health: ChampionGoalHealthStatus | null;
   /** Null until the Champion's metrics load. */
   readonly evidence: GoalHealthEvidence | null;
@@ -46,9 +47,7 @@ export function ChampionGoalHealth(props: {
   // A review from before health assessments keeps only its words; its old mark is never shown.
   const review = props.parent ? undefined : champion.goalHealth;
   const legacy = props.parent || review !== undefined ? undefined : champion.goalScore;
-  const brokenAutomations = props.automations.filter((child) =>
-    automationNeedsAttention(child.champion),
-  );
+  const brokenAutomations = automationProblems(props.automations, props.nowMs, resolve);
   const breached = props.evidence?.breached ?? [];
   const missing = props.evidence?.missing ?? [];
   return (
@@ -92,8 +91,10 @@ export function ChampionGoalHealth(props: {
         ) : null}
         {brokenAutomations.length > 0 ? (
           <ul className="flex flex-col gap-1 text-warning-foreground text-xs">
-            {brokenAutomations.map((child) => (
-              <li key={child.champion.id}>
+            {brokenAutomations.map(({ child, problem }) => (
+              <li key={child.champion.id} className="wrap-anywhere">
+                {/* Preserve the explicit space in the translated message key. */}
+                {/* oxfmt-ignore */}
                 <T>
                   Automation{" "}
                   <Var>
@@ -106,7 +107,7 @@ export function ChampionGoalHealth(props: {
                     </Link>
                   </Var>{" "}
                   needs attention:{" "}
-                  <Var>{child.champion.attention[0] ?? gt`its checks are failing`}</Var>
+                  <Var>{problem}</Var>
                 </T>
               </li>
             ))}

@@ -3,6 +3,7 @@
  * when no account can run the main model. "At its limit" is Model routing's one evaluator: an account out of usage,
  * held at its reserve or cooling down after failed runs. Pure so the service and its tests share one reading.
  */
+import { CHAMPION_ATTENTION } from "@t3tools/contracts";
 import type {
   AccountBlock,
   ChampionModelDefaults,
@@ -267,5 +268,5 @@ export const skipMessage = (input: {
     input.what === "check" && input.nextCheckAt != null
       ? ` Next check ${formatLondon(input.nextCheckAt)}.`
       : "";
-  return `Skipped this ${input.what}: ${main}${backup}.${next}`;
+  return `${CHAMPION_ATTENTION.skipped(input.what)} ${main}${backup}.${next}`;
 };
