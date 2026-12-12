@@ -34,7 +34,7 @@ interface ReplayOptions {
 // Mirrors the files a test workspace needs to build its import graph; the rest of the tree
 // (reference repositories, assets, native sources) never reaches a Vitest module graph.
 const TREE =
-  /^(?:apps|packages|infra|scripts|oxlint-plugin-t3code)\/|^(?:package\.json|tsconfig[^/]*\.json|vite\.config\.ts)$/;
+  /^(?:apps|packages|infra|scripts|evals|oxlint-plugin-t3code)\/|^(?:package\.json|tsconfig[^/]*\.json|vite\.config\.ts)$/;
 
 /**
  * Rehydrates each commit's tree under a scratch directory, oldest first, and lists what the gate
@@ -79,11 +79,24 @@ export async function replayLandings(options: ReplayOptions) {
         const target = NodePath.join(scratch, file);
         if (known.has(file) && !delta.has(file)) continue;
         NodeFS.mkdirSync(NodePath.dirname(target), { recursive: true });
-        if (!previous && !delta.has(file)) NodeFS.copyFileSync(NodePath.join(root, file), target);
-        else
+        const source = NodePath.join(root, file);
+        if (!previous && !delta.has(file)) {
+          // A tracked symlink is recreated as one; copying it would copy, or fail on, its target.
+          if (NodeFS.lstatSync(source).isSymbolicLink())
+            NodeFS.symlinkSync(NodeFS.readlinkSync(source), target);
+          else NodeFS.copyFileSync(source, target);
+        } else
+          // A fileset literal, so a route file such as `_chat.$environmentId.tsx` is not parsed.
           NodeFS.writeFileSync(
             target,
-            jj(["file", "show", "--ignore-working-copy", "-r", commit, file]),
+            jj([
+              "file",
+              "show",
+              "--ignore-working-copy",
+              "-r",
+              commit,
+              `root-file:${JSON.stringify(file)}`,
+            ]),
           );
       }
       for (const workspace of replayed.workspaces) {
