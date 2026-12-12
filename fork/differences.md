@@ -1149,7 +1149,7 @@ Seeded from `git diff 9c161462c9 d1d4354daf` (≈813 files, 265 non-merge commit
 - **Kind:** durable extension
 - **Why:** Keeps fork changes adoptable when upstream catches up.
 - **Requirements:** `AGENTS.md` points fork work at `fork/README.md`; every deliberate difference updates its entry here in the same change; performance claims separate measured results from hypotheses.
-- **Integration points:** the `## T3peach fork` section appended to upstream's `AGENTS.md` (a likely merge-conflict point; keep it at the end of the file), `fork/`.
+- **Integration points:** the concise fork-owned `AGENTS.md` and `fork/pull-requests.md`. On merge, bring over new upstream constraints and guide mappings, not upstream's GitHub workflow or mobile build defaults. Keep `## T3peach fork` last.
 - **Proof:** none (guidance).
 - **Upstream:** none known.
 - **Retire when:** not applicable while the fork exists.
