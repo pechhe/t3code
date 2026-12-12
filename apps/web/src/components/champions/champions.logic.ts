@@ -1,6 +1,8 @@
 import {
   championFindingIsClosed,
   championNeedsAttention,
+  championReading,
+  championReadingLabel,
   type ChampionReading,
   championStatus,
   type ChampionStatus,
@@ -10,9 +12,9 @@ import {
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { readSelectedEffortValue } from "@t3tools/client-runtime/state/thread-execution";
 import {
-  DEFAULT_GOAL_SCORE_TARGET,
+  championAutomationBelongsTo,
+  championGoalHealthStatus,
   EnvironmentId,
-  GOAL_SCORE_SERIES,
   type AgentRole,
   type ChampionActivity,
   type ChampionLatestSample,
@@ -58,32 +60,36 @@ export interface ChampionEntry {
   readonly champion: ChampionSummary;
 }
 
-const HEALTH_RANK: Record<ChampionStatus, number> = {
-  attention: 0,
-  "setting-up": 1,
-  working: 2,
-  checking: 3,
-  "off-target": 4,
-  unknown: 5,
-  stale: 6,
-  unmeasured: 7,
-  untargeted: 8,
-  healthy: 9,
-  paused: 10,
-  retired: 11,
-};
-
+/**
+ * What needs someone first (its own or an automation's broken check), then by health, worst
+ * first; paused and retired champions last.
+ */
 export function orderChampions(
   entries: ReadonlyArray<ChampionEntry>,
-  nowMs: number,
+  childrenOf: (entry: ChampionEntry) => ReadonlyArray<ChampionEntry> = () => [],
 ): ChampionEntry[] {
-  return entries.toSorted(
-    (a, b) =>
-      HEALTH_RANK[championStatus(a.champion, nowMs)] -
-        HEALTH_RANK[championStatus(b.champion, nowMs)] ||
-      a.champion.name.localeCompare(b.champion.name) ||
-      a.environmentId.localeCompare(b.environmentId),
-  );
+  const rank = (entry: ChampionEntry) => {
+    const { champion } = entry;
+    if (champion.lifecycle === "retired") return 6;
+    const children = childrenOf(entry);
+    if (
+      championNeedsAttention(champion) ||
+      children.some((child) => automationNeedsAttention(child.champion))
+    )
+      return 0;
+    if (champion.lifecycle === "paused") return 5;
+    const health = championEntryHealth(entry, children);
+    return health === null ? 5 : 1 + GOAL_HEALTH_RANK[health];
+  };
+  return entries
+    .map((entry) => ({ entry, rank: rank(entry) }))
+    .toSorted(
+      (a, b) =>
+        a.rank - b.rank ||
+        a.entry.champion.name.localeCompare(b.entry.champion.name) ||
+        a.entry.environmentId.localeCompare(b.entry.environmentId),
+    )
+    .map(({ entry }) => entry);
 }
 
 export function championsNeedingAttention(entries: ReadonlyArray<ChampionEntry>): number {
@@ -315,6 +321,14 @@ export interface ChampionHistoryPage {
   readonly samples: ReadonlyArray<ChampionSample>;
 }
 
+/** Reviews stored before health assessments opened with their retired mark; only their words are shown. */
+const RETIRED_SCORE_PREFIX = /^Goal score \d{1,2}\/10\.\s*/;
+
+const withoutRetiredScore = (entry: ChampionActivity): ChampionActivity =>
+  entry.kind === "review-reported" && RETIRED_SCORE_PREFIX.test(entry.text)
+    ? { ...entry, text: entry.text.replace(RETIRED_SCORE_PREFIX, "") }
+    : entry;
+
 export function mergeHistoryPages(pages: ReadonlyArray<ChampionHistoryPage>): ChampionHistoryPage {
   const activity = new Map<string, ChampionActivity>();
   const samples = new Map<string, ChampionSample>();
@@ -322,7 +336,7 @@ export function mergeHistoryPages(pages: ReadonlyArray<ChampionHistoryPage>): Ch
   const findings = new Map<string, ChampionFinding>();
   for (const page of pages) {
     for (const finding of page.findings) findings.set(finding.id, finding);
-    for (const entry of page.activity) activity.set(entry.id, entry);
+    for (const entry of page.activity) activity.set(entry.id, withoutRetiredScore(entry));
     for (const sample of page.samples) samples.set(`${sample.checkId}:${sample.metricId}`, sample);
     for (const definition of page.definitions) {
       definitions.set(`${definition.id}:${definition.version}`, definition);
@@ -826,57 +840,166 @@ export function championCurrentThreadId(
   return champion.lastCheckAt !== null || checkRunning ? champion.ownerThreadId : null;
 }
 
+export type ChampionGoalHealthStatus = ReturnType<typeof championGoalHealthStatus>;
+
+export const GOAL_HEALTH_LABELS: Record<ChampionGoalHealthStatus, string> = {
+  material: msg("Material problem"),
+  insufficient: msg("Insufficient evidence"),
+  deteriorating: msg("Deteriorating"),
+  healthy: msg("Healthy"),
+};
+
+const GOAL_HEALTH_RANK: Record<ChampionGoalHealthStatus, number> = {
+  material: 0,
+  insufficient: 1,
+  deteriorating: 2,
+  healthy: 3,
+};
+
+const entryKey = (entry: ChampionEntry) => `${entry.environmentId}:${entry.champion.id}`;
+
+export interface ChampionAutomationGroups {
+  /** Champions shown in the list: everything that is not a parent's automation. */
+  readonly topLevel: ReadonlyArray<ChampionEntry>;
+  readonly childrenOf: (entry: ChampionEntry) => ReadonlyArray<ChampionEntry>;
+  readonly parentOf: (entry: ChampionEntry) => ChampionEntry | null;
+}
+
 /**
- * The goal score as a reading row: a stand-in metric (never one of the Champion's) and its latest
- * score, so the Champions page shows it first in the same pattern as the readings.
+ * Automations sit under the parent they name on the same machine and project. A retired child
+ * stays in the list with the other retired champions; an orphan stays a champion of its own.
  */
-export function goalScoreReading(
-  champion: Pick<ChampionSummary, "goalScore" | "goalReview">,
-  resolve: MessageResolver = m,
-): {
-  readonly metric: ChampionMetric;
-  readonly latest: ReadonlyArray<ChampionLatestSample>;
-} {
-  const target =
-    champion.goalScore?.target ?? champion.goalReview?.target ?? DEFAULT_GOAL_SCORE_TARGET;
-  const metric: ChampionMetric = {
-    id: GOAL_SCORE_SERIES,
-    seriesId: GOAL_SCORE_SERIES,
-    version: 1,
-    name: resolve(msg("Goal score")),
-    description: resolve(
-      msg(
-        "How well the area meets the whole goal, from 0 to 10, scored by the latest goal review.",
-      ),
-    ),
-    unit: resolve(msg("score out of 10")),
-    source: resolve(msg({ context: "where a goal score comes from" })`goal review`),
-    context: "",
-    direction: "higher",
-    minimum: target,
-    maximum: null,
-    reason: "",
+export function groupChampionAutomations(
+  entries: ReadonlyArray<ChampionEntry>,
+): ChampionAutomationGroups {
+  const byKey = new Map(entries.map((entry) => [entryKey(entry), entry]));
+  const parents = new Map<string, ChampionEntry>();
+  const children = new Map<string, ChampionEntry[]>();
+  for (const entry of entries) {
+    const parentId = entry.champion.automationOf;
+    if (parentId === undefined || entry.champion.lifecycle === "retired") continue;
+    const parent = byKey.get(`${entry.environmentId}:${parentId}`);
+    if (parent === undefined || !championAutomationBelongsTo(entry.champion, parent.champion)) {
+      continue;
+    }
+    parents.set(entryKey(entry), parent);
+    children.set(entryKey(parent), [...(children.get(entryKey(parent)) ?? []), entry]);
+  }
+  return {
+    topLevel: entries.filter((entry) => !parents.has(entryKey(entry))),
+    childrenOf: (entry) => children.get(entryKey(entry)) ?? [],
+    parentOf: (entry) => parents.get(entryKey(entry)) ?? null,
   };
-  const score = champion.goalScore;
-  const latest: ReadonlyArray<ChampionLatestSample> =
-    score === undefined
-      ? []
-      : [
+}
+
+/** Null for a retired champion, which no longer answers for its goal. */
+export function championEntryHealth(
+  entry: ChampionEntry,
+  children: ReadonlyArray<ChampionEntry>,
+): ChampionGoalHealthStatus | null {
+  if (entry.champion.lifecycle === "retired") return null;
+  return championGoalHealthStatus(
+    entry.champion,
+    children.map((child) => child.champion),
+  );
+}
+
+/** A broken check or folder needs someone, whether the champion's own or an automation's. */
+export function automationNeedsAttention(champion: ChampionSummary): boolean {
+  return championNeedsAttention(champion) || (champion.consecutiveCheckFailures ?? 0) > 0;
+}
+
+const ACTIVITY_STATES: ReadonlySet<ChampionStatus> = new Set([
+  "attention",
+  "setting-up",
+  "checking",
+  "paused",
+  "retired",
+]);
+
+/** What the champion is doing or needs, beside its health; null when there is nothing to add. */
+export function championActivityState(
+  champion: ChampionSummary,
+  nowMs: number,
+): ChampionStatus | null {
+  const status = championStatus(champion, nowMs);
+  return ACTIVITY_STATES.has(status) ? status : null;
+}
+
+const MISSING_READING_LABELS = {
+  stale: msg("Out of date"),
+  unknown: msg("No current reading"),
+  outdated: msg("Read under an earlier definition"),
+  unavailable: msg("Reading unavailable"),
+} as const;
+
+export interface GoalHealthEvidence {
+  /** Metrics whose current reading is outside target. */
+  readonly breached: ReadonlyArray<{ readonly name: string; readonly reading: string }>;
+  /** Required metrics without a current reading, and why. */
+  readonly missing: ReadonlyArray<{ readonly name: string; readonly why: string }>;
+}
+
+/** The live readings behind a health status: what is outside target and what can't be read. */
+export function goalHealthEvidence(
+  metrics: ReadonlyArray<ChampionMetric>,
+  latestSamples: ReadonlyArray<ChampionLatestSample> | undefined,
+  nowMs: number,
+  resolve: MessageResolver = m,
+): GoalHealthEvidence {
+  const breached: Array<{ name: string; reading: string }> = [];
+  const missing: Array<{ name: string; why: string }> = [];
+  for (const metric of metrics) {
+    const reading = championReading(metric, latestSamples, nowMs);
+    if (reading.kind === "measured" && reading.health === "breached") {
+      breached.push({
+        name: metric.name,
+        reading: formatChampionValue(reading.value, metric.unit),
+      });
+      continue;
+    }
+    if (!(metric.required ?? true)) continue;
+    if (reading.kind === "measured") {
+      if (reading.health === "stale" || reading.health === "outdated") {
+        missing.push({ name: metric.name, why: resolve(MISSING_READING_LABELS[reading.health]) });
+      } else if (reading.health !== "healthy" && reading.health !== "untargeted") {
+        missing.push({ name: metric.name, why: resolve(MISSING_READING_LABELS.unknown) });
+      }
+    } else if (reading.kind === "unavailable") {
+      missing.push({ name: metric.name, why: resolve(MISSING_READING_LABELS.unavailable) });
+    } else {
+      missing.push({ name: metric.name, why: championReadingLabel(reading, metric.unit, resolve) });
+    }
+  }
+  return { breached, missing };
+}
+
+/** Kinds that mean a finding was settled once: fixed and verified, or back in target. */
+const SETTLED_KINDS: ReadonlySet<string> = new Set([
+  "verify",
+  "finding-verified",
+  "finding-recovered",
+]);
+
+export interface OpenChampionCase {
+  readonly finding: ChampionFinding;
+  /** It was settled before and has come back. */
+  readonly returned: boolean;
+}
+
+/** Open findings a case works, newest first; decisions waiting for the person are listed apart. */
+export function openChampionCases(view: ChampionActivityView): ReadonlyArray<OpenChampionCase> {
+  return view.entries.flatMap((entry) =>
+    entry.kind === "finding" &&
+    !entry.archived &&
+    !championFindingIsClosed(entry.finding) &&
+    pendingChampionDecision(entry.finding) === null
+      ? [
           {
-            metricId: GOAL_SCORE_SERIES,
-            name: metric.name,
-            version: 1,
-            seriesId: GOAL_SCORE_SERIES,
-            unit: metric.unit,
-            required: true,
-            value: score.score,
-            status: "measured",
-            health: score.score >= score.target ? "healthy" : "breached",
-            observedAt: score.at,
-            collectedAt: score.at,
-            revision: null,
-            staleAt: null,
+            finding: entry.finding,
+            returned: entry.events.some((event) => SETTLED_KINDS.has(event.kind)),
           },
-        ];
-  return { metric, latest };
+        ]
+      : [],
+  );
 }

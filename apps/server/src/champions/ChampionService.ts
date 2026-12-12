@@ -71,7 +71,8 @@ import {
   CHAMPION_METRIC_LIMIT,
   championMetricChangeResult,
   DEFAULT_GOAL_SCORE_TARGET,
-  GOAL_SCORE_SERIES,
+  ChampionGoalHealth,
+  championAutomationBelongsTo,
   type ChampionGoalScore,
   ChampionGoalScore as ChampionGoalScoreSchema,
   type ChampionSchedule,
@@ -175,7 +176,8 @@ const Check = Schema.Struct({
   repromptMessageId: Schema.optional(MessageId),
   /** Set once this check's failure has counted towards the Champion being stuck. */
   failureCounted: Schema.optional(Schema.Boolean),
-  /** A goal review's score, also kept as its goal-score sample. */
+  healthReview: Schema.optional(Schema.Boolean),
+  goalHealth: Schema.optional(ChampionGoalHealth),
   goalScore: Schema.optional(ChampionGoalScoreSchema),
 });
 type Check = typeof Check.Type;
@@ -206,7 +208,7 @@ const missingReportReminder = (check: Pick<Check, "id" | "kind">) =>
   `The server has no report for ${runWhat(check.kind)} claim ${check.id}. Saying it was reported does not record one. Call t3_champions_check_context and then t3_champions_report now, before anything else. End the turn only after the report call succeeds.`;
 /** The one refusal every removed repair action gives a check, review or setup thread. */
 export const CASE_FLOW_REFUSAL =
-  "Champion readings and goal reviews only observe and score: they never delegate repairs or advice, record a diagnosis or route, file a Spec, start an investigation, request a decision or hand a finding on. Report it as a finding with t3_champions_report; the server opens a case for it in Henry's Inbox, where an agent diagnoses, fixes, files a Spec or asks Henry.";
+  "Champion readings and goal reviews only observe and assess: they never delegate repairs or advice, record a diagnosis or route, file a Spec, start an investigation, request a decision or hand a finding on. Report it as a finding with t3_champions_report; the server opens a case for it in Henry's Inbox, where an agent diagnoses, fixes, files a Spec or asks Henry.";
 const tidyUpFindingId = (championId: string) => `${championId}${Escalation.TIDY_UP_FINDING_SUFFIX}`;
 /** The default review: weekly on Mondays at the Champion's spread time, in UTC like every schedule. */
 const reviewScheduleOf = (
@@ -374,6 +376,8 @@ const targeted = (metric: ChampionMetricInput) =>
 const outside = (metric: ChampionMetricInput, value: number) =>
   (metric.minimum !== null && value < metric.minimum) ||
   (metric.maximum !== null && value > metric.maximum);
+const isOpenAlarm = (finding: ChampionFinding) =>
+  finding.alarm === true && finding.status === "open";
 const settled = (finding: ChampionFinding) =>
   finding.status === "verified" || finding.status === "dismissed";
 const MAX_OPEN_FINDINGS = 10;
@@ -514,6 +518,7 @@ export class ChampionService extends Context.Service<
         readonly summary: string;
         readonly samples?: ChampionReportInput["samples"];
         readonly findings?: ChampionReportInput["findings"];
+        readonly goalHealth?: ChampionReportInput["goalHealth"];
         readonly goalScore?: ChampionReportInput["goalScore"];
         readonly learningCandidates?: ChampionReportInput["learningCandidates"];
         readonly journeys?: ChampionReportInput["journeys"];
@@ -626,8 +631,10 @@ class ChangeBatch extends Context.Reference<
       changed: boolean;
       owners: Set<ThreadId>;
       escalations: EscalationIntent[];
-      /** Findings that need a case whatever changed: reopened by a person, or left without one by an upgrade. */
+      /** Findings that need a case whatever changed: reopened, left without one, or whose case went quiet. */
       forced: Set<string>;
+      /** Findings a reading confirmed while their worked case sat settled (true) or no longer does (false). */
+      quiet: Map<string, boolean>;
     }
   | undefined
 >("t3/champions/ChangeBatch", { defaultValue: () => undefined }) {}
@@ -694,6 +701,7 @@ const make = Effect.gen(function* () {
         owners: new Set<ThreadId>(),
         escalations: [] as EscalationIntent[],
         forced: new Set<string>(),
+        quiet: new Map<string, boolean>(),
       };
       return lock
         .withPermits(1)(
@@ -751,6 +759,13 @@ const make = Effect.gen(function* () {
         detail: `No Champion has id "${id}" in this environment.`,
       });
     return yield* decodeDocument(rows[0].document_json).pipe(Effect.mapError(failure));
+  });
+  const reviewedByParent = Effect.fn("ChampionService.reviewedByParent")(function* (
+    child: ChampionSummary,
+  ) {
+    if (child.automationOf === undefined) return false;
+    const parent = yield* read(child.automationOf).pipe(Effect.option);
+    return Option.isSome(parent) && championAutomationBelongsTo(child, parent.value.champion);
   });
   const write = Effect.fn("ChampionService.write")(function* (input: Document) {
     const at = yield* now;
@@ -818,13 +833,16 @@ const make = Effect.gen(function* () {
               a !== "Findings need improvement or verification." &&
               a !== "A product decision needs attention; see activity." &&
               (a !== "Required measurements are stale." || doc.champion.lifecycle === "active") &&
-              !a.startsWith("Decision:"),
+              !a.startsWith("Decision:") &&
+              !a.startsWith(Escalation.QUIET_CASE_PREFIX),
           ),
           ...doc.findings
             .filter((f) => f.decision?.status === "requested")
             .map((f) => `Decision: ${f.title}`),
+          ...Escalation.quietCaseLines(doc.findings, doc.champion.attention, batch?.quiet),
         ]),
       ],
+      hasOpenAlarm: doc.findings.some(isOpenAlarm),
       openFindingCount: doc.findings.filter((f) => !["verified", "dismissed"].includes(f.status))
         .length,
       updatedAt: yield* now,
@@ -846,15 +864,27 @@ const make = Effect.gen(function* () {
             ? stuckThreadId
             : (doc.findings.find((f) => f.id === target.findingId)?.escalationThreadId ?? null);
         if (threadId !== null && step.action === "ensure") {
-          // A case the user archived or deleted stays gone while its finding stays open; a finding
-          // that closed and reopened gets a fresh one.
-          const existing = yield* threads.getThreadShell(threadId).pipe(Effect.option);
-          if (
-            Option.isSome(existing) &&
-            existing.value !== null &&
-            (existing.value.deletedAt !== null || existing.value.archivedAt !== null)
-          ) {
-            if (step.fresh !== true && target.kind !== "stuck") continue;
+          // A case the user archived or deleted stays gone while its finding stays open. A new
+          // occurrence never goes to a case that already worked an earlier one and went idle: it gets
+          // a fresh case that links back (it could never take a brief or start). One at work or
+          // waiting on Henry keeps it.
+          const fresh = step.fresh === true || target.kind === "stuck";
+          const state = yield* caseState(threadId);
+          if (state.kind === "gone") {
+            if (!fresh) continue;
+            threadId = null;
+          } else if (fresh && state.kind === "idle" && state.worked) {
+            const finding =
+              target.kind === "finding"
+                ? doc.findings.find((f) => f.id === target.findingId)
+                : undefined;
+            yield* activity(
+              draft.id,
+              Escalation.CASE_RENEWED,
+              `A new occurrence needs work and its earlier case had already gone idle, so a fresh case takes it; the earlier one stays as it was and the new brief points to it.`,
+              finding,
+              threadId,
+            );
             threadId = null;
           }
         }
@@ -1036,38 +1066,50 @@ const make = Effect.gen(function* () {
   });
   const list: ChampionService["Service"]["list"] = Effect.fn("ChampionService.list")(
     function* (input) {
-      const rows =
-        input.projectId === undefined
-          ? yield* sql<{
-              summary_json: string;
-            }>`SELECT json_extract(document_json, '$.champion') AS summary_json FROM champions`.pipe(
-              Effect.mapError(failure),
-            )
-          : yield* sql<{
-              summary_json: string;
-            }>`SELECT json_extract(document_json, '$.champion') AS summary_json FROM champions WHERE project_id = ${input.projectId}`.pipe(
-              Effect.mapError(failure),
-            );
+      // Only pre-upgrade documents need a findings scan. Legacy unsettled statuses decode as open.
+      const rows = yield* sql<{
+        summary_json: string;
+        open_alarm: number;
+      }>`SELECT json_extract(document_json, '$.champion') AS summary_json,
+          coalesce(json_extract(document_json, '$.champion.hasOpenAlarm'), EXISTS (
+            SELECT 1 FROM json_each(document_json, '$.findings') f
+            WHERE json_extract(f.value, '$.alarm') = 1
+              AND json_extract(f.value, '$.status') NOT IN ('verified', 'dismissed')
+          )) AS open_alarm
+        FROM champions
+        ${input.projectId === undefined ? sql`` : sql`WHERE project_id = ${input.projectId}`}`.pipe(
+        Effect.mapError(failure),
+      );
       const at = yield* now;
       const modelDefaults = yield* readDefaults;
+      const summaries = yield* Effect.forEach(rows, (row) =>
+        decodeSummary(row.summary_json).pipe(
+          Effect.mapError(failure),
+          Effect.map((summary) => ({
+            ...summary,
+            hasOpenAlarm: row.open_alarm === 1,
+            nextModels: ChampionModels.nextModels(modelDefaults, summary.models),
+            latestSamples: summary.latestSamples?.map((sample) =>
+              sample.staleAt !== null &&
+              at >= sample.staleAt &&
+              (sample.health === "healthy" ||
+                sample.health === "breached" ||
+                sample.health === "untargeted")
+                ? { ...sample, health: "stale" as const }
+                : sample,
+            ),
+          })),
+        ),
+      );
+      const byId = new Map(summaries.map((summary) => [summary.id, summary]));
       return {
         modelDefaults,
-        champions: yield* Effect.forEach(rows, (row) =>
-          decodeSummary(row.summary_json).pipe(
-            Effect.mapError(failure),
-            Effect.map((summary) => ({
-              ...summary,
-              nextModels: ChampionModels.nextModels(modelDefaults, summary.models),
-              latestSamples: summary.latestSamples?.map((sample) =>
-                sample.staleAt !== null &&
-                at >= sample.staleAt &&
-                (sample.health === "healthy" || sample.health === "breached")
-                  ? { ...sample, health: "stale" as const }
-                  : sample,
-              ),
-            })),
-          ),
-        ),
+        champions: summaries.map((child) => {
+          const parent = child.automationOf && byId.get(child.automationOf);
+          return parent && championAutomationBelongsTo(child, parent)
+            ? { ...child, nextReviewAt: null }
+            : child;
+        }),
       };
     },
   );
@@ -1199,7 +1241,13 @@ const make = Effect.gen(function* () {
     const { folderFiles: _files, ...detail } = doc;
     return {
       ...detail,
-      champion: { ...doc.champion, latestSamples, nextModels },
+      champion: {
+        ...doc.champion,
+        hasOpenAlarm: doc.champion.hasOpenAlarm ?? doc.findings.some(isOpenAlarm),
+        latestSamples,
+        nextModels,
+        ...((yield* reviewedByParent(doc.champion)) ? { nextReviewAt: null } : {}),
+      },
       latestSamples,
       goalScores: yield* goalScoresOf(id),
     };
@@ -1360,7 +1408,13 @@ const make = Effect.gen(function* () {
   const ownInstructions = (doc: Document) =>
     `This champion's own instructions, which the observe-only rules above override: ${doc.champion.charter.instructions}`;
   const openFindingsLine = (doc: Document) =>
-    `Open findings (supply existingFindingId to update one rather than paraphrasing it; each already has its case): ${JSON.stringify(doc.findings.filter((f) => !settled(f)).map(({ id, title, metricId }) => ({ id, title, metricId })))}`;
+    `Open findings (supply existingFindingId to update one rather than paraphrasing it; each already has its case): ${JSON.stringify(doc.findings.filter((f) => !settled(f)).map(({ id, title, metricId }) => ({ id, title, metricId })))} Recently verified findings (supply existingFindingId only when your own evidence shows one is happening again; it reopens with a fresh case): ${JSON.stringify(
+      doc.findings
+        .filter(reconfirmable)
+        .toSorted((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 10)
+        .map(({ id, title }) => ({ id, title })),
+    )}`;
   const journeyPrompt = (doc: Document, check: Check) =>
     [
       `You own champion ${doc.champion.name} in this project. Your goal: ${doc.champion.purpose}`,
@@ -1395,7 +1449,7 @@ const make = Effect.gen(function* () {
       CHAMPION_MODELS_GUIDANCE,
       hostedGuidance(doc.champion),
       OBSERVE_ONLY_RULES,
-      `READINGS (claim ${check.id}): measure what no script can. Definitions were frozen when this run started. Call t3_champions_check_context: metrics lists what you measure; collected holds what the server already read by command. Then call t3_champions_report with a sample for each metric it lists, qualitative findings only for something new that needs work, and a summary of what you observed. Do not score the goal or review it: the goal review does that, and a readings report carrying goalScore is refused. ${check.measureOnly ? "This champion is paused: measure only." : ""}`,
+      `READINGS (claim ${check.id}): measure what no script can. Definitions were frozen when this run started. Call t3_champions_check_context: metrics lists what you measure; collected holds what the server already read by command. Then call t3_champions_report with a sample for each metric it lists, qualitative findings only for something new that needs work, and a summary of what you observed. Do not assess the goal: the goal review does that. Send no goalHealth. ${check.measureOnly ? "This champion is paused: measure only." : ""}`,
       check.metrics.some((m) => m.collect !== undefined)
         ? "Never measure or report a collected metric, including one whose collection failed; say in your summary what a failed collection needs."
         : null,
@@ -1435,19 +1489,39 @@ const make = Effect.gen(function* () {
       ...lines,
     ].join("\n");
   });
-  const reviewPrompt = (doc: Document, check: Check, linkedAutomations: string | null) =>
+  const groupedResults = Effect.fn("ChampionService.groupedResults")(function* (doc: Document) {
+    const { champions } = yield* list({ projectId: doc.champion.projectId });
+    const children = champions.filter(
+      (child) => child.lifecycle !== "retired" && championAutomationBelongsTo(child, doc.champion),
+    );
+    if (children.length === 0) return null;
+    return [
+      "JOURNEY AUTOMATIONS: review these results together. Read each child's evidence and cases with t3_champions_get before assessing this goal. Do not repeat its runs or duplicate its findings.",
+      ...children.map((child) => {
+        const readings = child.latestSamples?.map((s) => `${s.metricId}: ${s.health}`).join(", ");
+        return `- ${child.id} (${child.lifecycle}): ${child.lastCheckAt ?? "never checked"}; ${child.openFindingCount} open findings; ${readings ?? ""} ${child.attention.join("; ")}`;
+      }),
+    ].join("\n");
+  });
+  const reviewPrompt = (
+    doc: Document,
+    check: Check,
+    linkedAutomations: string | null,
+    grouped: string | null,
+  ) =>
     [
       `You own champion ${doc.champion.name} in this project. Your goal: ${doc.champion.purpose}`,
       CHAMPION_MODELS_GUIDANCE,
       hostedGuidance(doc.champion),
       OBSERVE_ONLY_RULES,
       `GOAL REVIEW (claim ${check.id}): attack the goal. You do not measure: readings are taken separately, so read them with t3_champions_get and their trends with t3_champions_history. Name the angles you considered (for example reliability, performance, security, tests, user experience, docs and operations, as they apply to this goal) and, for each, read the relevant code and docs in the project's main checkout and its recent changes, as well as the readings. Before judging, read the area's knowledge home: the repository's AGENTS.md area map row for this goal and the docs it names, including their \`## Known traps & rejected approaches\`; the Decisions that govern it; and this champion's own learnings (t3_champions_learning_search with championId ${doc.champion.id}). Never raise a known trap or a rejected approach as a new finding. Look for what is weak, untested, fragile or could be better, not just for breaches.`,
-      `Then call t3_champions_report with goalScore: score, a whole number from 0 to 10 for how well the area meets the whole goal, covering both keeping things working and improving them; reasons, the main reasons the score is not higher; change, what changed since the previous score, citing readings. Rank findings by leverage and report at most ${MAX_REVIEW_NEW_FINDINGS} new findings per review (highest leverage first; updating open ones via existingFindingId does not count toward the cap); put lower-priority items as one-liners in summary. Step-back simplification: up to one of your new findings may be a structural simplification or fitness proposal (bloated prompt or layer, slow path, weak primitive, redundant check, missing measurement), framed as a decision ({ question, proposal: { action, why, otherOptions } }) for Henry with expected payoff. Send samples: [], and open summary with the angles you considered. Previous score: ${doc.champion.goalScore === undefined ? "none yet" : `${doc.champion.goalScore.score}/10 at ${doc.champion.goalScore.at}: ${doc.champion.goalScore.reasons}`}. Target: ${goalTargetOf(doc.champion)}; a score below it must name at least one finding (new or existingFindingId).`,
+      `Then call t3_champions_report with goalHealth: status (healthy, deteriorating, material for a material problem, or insufficient for missing evidence), reasons citing readings, and change since the previous assessment. Never call missing evidence healthy. Report findings on their merits, regardless of status. Rank findings by leverage and report at most ${MAX_REVIEW_NEW_FINDINGS} new findings per review (highest leverage first; updating open ones via existingFindingId does not count toward the cap); put lower-priority items as one-liners in summary. Step-back simplification: up to one of your new findings may be a structural simplification or fitness proposal (bloated prompt or layer, slow path, weak primitive, redundant check, missing measurement), framed as a decision ({ question, proposal: { action, why, otherOptions } }) for Henry with expected payoff. Send samples: [], and open summary with the angles you considered. Previous assessment: ${doc.champion.goalHealth === undefined ? "none yet" : JSON.stringify(doc.champion.goalHealth)}.`,
       `LEARNING REVIEW: call t3_champions_learning_search with championId ${doc.champion.id} and filter needs-review. For each learning another agent contributed, check it: confirm it with t3_champions_confirm_learning, or supersede it with t3_champions_record_learning (expectedCurrentId its revision) and a reason. Give each learning with no plain sentence one with t3_champions_confirm_learning action note. Keep this champion's learnings short and operational (at most about 15 notes on measurement quirks, false positives or run mechanics).`,
       `WHAT YOU LEARN: a review writes no knowledge home, so report what the next agent needs in your report. Put up to three learnings on the finding they came from, or, when they belong to no finding, in learningCandidates (urgent true only for a trap that can cause harm now). Each is a short statement, its evidence and its home: decision (a product or architectural rule), doc (a behaviour or trap for the owning doc), glossary (a term), research (an experiment or R&D outcome), agents (a tool or harness behaviour in ~/.agents), champion (a measurement quirk) or check (a rule a test or check can enforce). Nothing new is the normal result: report no learnings when there are none. Point-in-time status, counts, changelogs and one-off forensics are never learnings.`,
       "Work for genuine improvement, not metric gaming or rule compliance; you may challenge existing designs. Never fabricate baselines, report stale readings as healthy, or disguise a source change as improvement.",
       `When a metric cannot show progress, change it with t3_champions_metrics action submit. ${METRIC_RULE}`,
       linkedAutomations,
+      grouped,
       openFindingsLine(doc),
       ownInstructions(doc),
     ]
@@ -1458,7 +1532,12 @@ const make = Effect.gen(function* () {
       check.kind === "setup"
         ? setupPrompt(doc, check)
         : check.kind === "review"
-          ? reviewPrompt(doc, check, yield* linkedAutomationsSection(doc))
+          ? reviewPrompt(
+              doc,
+              check,
+              yield* linkedAutomationsSection(doc),
+              yield* groupedResults(doc),
+            )
           : doc.champion.journeys !== undefined
             ? journeyPrompt(doc, check)
             : readingsPrompt(doc, check);
@@ -1709,6 +1788,11 @@ const make = Effect.gen(function* () {
               (scheduled && doc.champion.lifecycle !== "active")
             )
               return yield* new ChampionError({ reason: "conflict" });
+            if (kind === "review" && (yield* reviewedByParent(doc.champion)))
+              return yield* new ChampionError({
+                reason: "conflict",
+                detail: `Review the parent goal ${doc.champion.automationOf} instead.`,
+              });
             const outstandingId = outstandingOf(doc.champion, kind);
             // A journey record is one run of one target; a second would blend into its counts.
             const spentJourneyCheck =
@@ -1873,6 +1957,7 @@ const make = Effect.gen(function* () {
               messageId: MessageId.make(`champion:${checkId}`),
               commandId: CommandId.make(`champion:${checkId}`),
               kind,
+              ...(kind === "review" ? { healthReview: true } : {}),
               startedAt: yield* now,
               measureOnly: kind === "setup" || doc.champion.lifecycle !== "active",
               metrics: doc.metrics,
@@ -2029,14 +2114,16 @@ const make = Effect.gen(function* () {
       { concurrency: "unbounded" },
     );
     const failed = commands.flatMap((metric, index) =>
-      readings[index]!.value === null ? [`${metric.name}: ${readings[index]!.evidence}`] : [],
+      readings[index]!.value === null && readings[index]!.status !== "insufficient"
+        ? [`${metric.name}: ${readings[index]!.evidence}`]
+        : [],
     );
     if (failed.length > 0)
       return yield* new ChampionError({
         reason: "invalid",
-        detail: `Nothing changed. Each new or changed command must print its metric's value before the change applies. ${failed.join(" ")}`,
+        detail: `Nothing changed. Each new or changed command must print a measurement or explain insufficient evidence before the change applies. ${failed.join(" ")}`,
       });
-    return new Map(commands.map((metric, index) => [metric.id, readings[index]!.value!]));
+    return new Map(commands.map((metric, index) => [metric.id, readings[index]!.value]));
   });
   const changeMetrics: ChampionService["Service"]["changeMetrics"] = Effect.fn(
     "ChampionService.changeMetrics",
@@ -2104,7 +2191,9 @@ const make = Effect.gen(function* () {
             (current === undefined ? added : changed).push(
               reading === undefined
                 ? metric.name
-                : `${metric.name} (read ${reading} ${metric.unit} when added)`,
+                : reading === null
+                  ? `${metric.name} (insufficient evidence when added)`
+                  : `${metric.name} (read ${reading} ${metric.unit} when added)`,
             );
             const stored = yield* sql<{
               version: number;
@@ -2324,13 +2413,16 @@ const make = Effect.gen(function* () {
       check.kind === "setup" &&
       input.samples === undefined &&
       input.findings === undefined &&
-      input.journeys === undefined
+      input.journeys === undefined &&
+      input.goalHealth === undefined &&
+      input.goalScore === undefined
     )
       return yield* completeSetup(caller, { summary: input.summary });
     return yield* report(caller, {
       samples: input.samples ?? [],
       findings: input.findings ?? [],
       summary: input.summary,
+      ...(input.goalHealth === undefined ? {} : { goalHealth: input.goalHealth }),
       ...(input.goalScore === undefined ? {} : { goalScore: input.goalScore }),
       ...(input.learningCandidates === undefined
         ? {}
@@ -2414,6 +2506,12 @@ const make = Effect.gen(function* () {
       updatedAt: at,
     } satisfies ChampionFinding;
   });
+  /** A verified qualitative finding a goal review may name again; dismissed and metric ones never reopen so. */
+  const reconfirmable = (finding: ChampionFinding) =>
+    finding.status === "verified" &&
+    finding.metricId === null &&
+    finding.seriesId == null &&
+    !Escalation.isTidyUpFinding(finding);
   /** The finding reopened for a new occurrence: seen and confirmed now, an alarm only if this one is. */
   const reopened = (
     finding: ChampionFinding,
@@ -2434,14 +2532,108 @@ const make = Effect.gen(function* () {
     };
   };
   /**
-   * Whether a case has had a run of any status; a worked case is closed by its agent, never by a
-   * reading. A failed read counts as worked, so recovery never dismisses a case it can't see.
+   * Whether a case has worked this occurrence of its finding; a worked case is closed by its agent,
+   * never by a reading. A run that ended before the occurrence began worked an earlier one. A failed
+   * read counts as worked, so recovery never dismisses a case it can't see.
    */
   const caseHasRun = Effect.fn("ChampionService.caseHasRun")(function* (finding: ChampionFinding) {
     if (finding.escalationThreadId == null) return false;
+    const firstSeen = finding.firstSeenAt ?? finding.updatedAt;
     return yield* threads.getThreadShell(finding.escalationThreadId).pipe(
-      Effect.map((shell) => shell !== null && shell.latestRunId != null),
+      Effect.map(
+        (shell) =>
+          shell !== null &&
+          (shell.activeRunId != null ||
+            (shell.latestRunId != null &&
+              (shell.latestRunRequestedAt == null ||
+                DateTime.formatIso(shell.latestRunRequestedAt) >= firstSeen))),
+      ),
       Effect.orElseSucceed(() => true),
+    );
+  });
+  /**
+   * Where a case stands, for case continuity. `busy` is at work or waiting on Henry (an owner wait or a
+   * pending request) and is never replaced; a case that can't be read is `unknown` and left alone too.
+   */
+  const caseState = Effect.fn("ChampionService.caseState")(function* (threadId: ThreadId) {
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.option);
+    if (Option.isNone(shell)) return { kind: "unknown" } as const;
+    if (shell.value === null) return { kind: "missing" } as const;
+    const value = shell.value;
+    if (value.deletedAt !== null || value.archivedAt !== null) return { kind: "gone" } as const;
+    if (value.activeRunId != null || value.ownerWait != null || value.pendingRuntimeRequest != null)
+      return { kind: "busy" } as const;
+    const settledAt =
+      value.settledOverride === "active" || value.settledAt == null
+        ? null
+        : DateTime.formatIso(value.settledAt);
+    return {
+      kind: "idle",
+      worked: value.latestRunId != null,
+      settled: value.settledOverride === "settled" || settledAt !== null,
+      settledAt,
+      lastRunAt:
+        value.latestRunRequestedAt == null ? null : DateTime.formatIso(value.latestRunRequestedAt),
+    } as const;
+  });
+  /**
+   * An open finding confirmed again must reach a case that will work it (T3-1057): a worked case settled
+   * before the problem recovered and came back gives way to a fresh one; one at work or waiting on Henry
+   * stays put; one settled while the problem merely persists becomes an attention line. True when a new
+   * occurrence began.
+   */
+  const followThrough = Effect.fn("ChampionService.followThrough")(function* (
+    finding: ChampionFinding,
+    recurredSince: (settledAt: string) => Effect.Effect<boolean, ChampionError>,
+  ) {
+    const batch = yield* ChangeBatch;
+    if (batch === undefined || finding.escalationThreadId == null) return false;
+    if (findingAwaitsDecision(finding)) {
+      batch.quiet.set(finding.id, false);
+      return false;
+    }
+    const state = yield* caseState(finding.escalationThreadId);
+    if (state.kind === "unknown") return false;
+    const firstSeen = finding.firstSeenAt ?? finding.updatedAt;
+    const renew =
+      state.kind === "missing" ||
+      (state.kind === "idle" &&
+        (state.worked
+          ? state.lastRunAt !== null && state.lastRunAt < firstSeen
+          : state.settledAt !== null && state.settledAt < firstSeen));
+    const recurred =
+      !renew &&
+      state.kind === "idle" &&
+      state.worked &&
+      state.settledAt !== null &&
+      (yield* recurredSince(state.settledAt));
+    if (renew || recurred) batch.forced.add(finding.id);
+    batch.quiet.set(
+      finding.id,
+      !renew && !recurred && state.kind === "idle" && state.worked && state.settled,
+    );
+    return recurred;
+  });
+  /** Whether a metric read back inside its target after a time: the problem recovered before it came back. */
+  const recoveredSince = Effect.fn("ChampionService.recoveredSince")(function* (
+    championId: string,
+    metric: ChampionMetric,
+    since: string,
+  ) {
+    const rows = yield* sql<{
+      value: number | null;
+      status: string;
+    }>`SELECT json_extract(j.value, '$.value') AS value, json_extract(j.value, '$.status') AS status
+      FROM champion_checks c, json_each(c.document_json, '$.samples') j
+      WHERE c.champion_id = ${championId}
+        AND json_extract(j.value, '$.seriesId') = ${metric.seriesId}
+        AND json_extract(j.value, '$.collectedAt') > ${since}`.pipe(Effect.mapError(failure));
+    return rows.some(
+      (row) =>
+        row.status === "measured" &&
+        row.value !== null &&
+        !outside(metric, row.value) &&
+        !reachesAlarm(metric, row.value),
     );
   });
   /**
@@ -2623,10 +2815,15 @@ const make = Effect.gen(function* () {
         ),
       );
     } else if (settled(existing)) findings[index] = reopened(existing, at, evidence, alarm);
-    else
+    else {
+      // A problem that recovered and came back after its case was settled is a new occurrence.
+      const recurred = yield* followThrough(existing, (since) =>
+        recoveredSince(check.championId, metric, since),
+      );
       findings[index] = {
         ...existing,
         lastConfirmedAt: at,
+        ...(recurred ? { evidence: evidence.slice(0, 8000), firstSeenAt: at, updatedAt: at } : {}),
         ...(alarm && existing.alarm !== true
           ? {
               alarm: true,
@@ -2636,6 +2833,7 @@ const make = Effect.gen(function* () {
             }
           : {}),
       };
+    }
     return true;
   });
   /** Closes the metric's open finding when a reading is back in target and its case never ran. */
@@ -2675,7 +2873,8 @@ const make = Effect.gen(function* () {
       line.startsWith(FOLDER_PROBLEM) ||
       line.startsWith(NOT_SAVED) ||
       line.startsWith(DEFINED_TWICE) ||
-      line.startsWith("Measurement:")
+      line.startsWith("Measurement:") ||
+      line.startsWith(Escalation.QUIET_CASE_PREFIX)
     );
   };
   const FINDING_LIMIT_NOTE =
@@ -2747,7 +2946,7 @@ const make = Effect.gen(function* () {
             metricId: metric.id,
             version: metric.version,
             unit: metric.unit,
-            status: reading.value === null ? "error" : "measured",
+            status: reading.status ?? (reading.value === null ? "error" : "measured"),
             value: reading.value,
             observedAt: at as ChampionSample["observedAt"],
             source: metric.source,
@@ -2852,7 +3051,7 @@ const make = Effect.gen(function* () {
         yield* activity(
           championId,
           "finding-recovered",
-          `Back inside the target before its case ran, so the finding closed: ${samples.find((s) => s.seriesId === finding.seriesId)?.evidence ?? "the goal review scored at target."}`,
+          `Back inside the target before its case ran, so the finding closed: ${samples.find((s) => s.seriesId === finding.seriesId)?.evidence ?? "the reading recovered."}`,
           finding,
         );
       else if (finding.alarm === true && prior.alarm !== true)
@@ -2863,12 +3062,14 @@ const make = Effect.gen(function* () {
     function* (caller, input) {
       const journeyCheck = yield* authenticate(caller).pipe(
         Effect.flatMap(({ check, doc }) => {
-          if (check.kind === "check" && input.goalScore !== undefined)
+          if (
+            check.kind === "check" &&
+            (input.goalHealth !== undefined || input.goalScore !== undefined)
+          )
             return Effect.fail(
               new ChampionError({
                 reason: "invalid",
-                detail:
-                  "A readings run does not score the goal: send no goalScore. The goal review scores it.",
+                detail: "A readings run does not assess the goal: send no goalHealth or goalScore.",
               }),
             );
           if (
@@ -2916,55 +3117,31 @@ const make = Effect.gen(function* () {
               let findingsLimited = false;
               const recovered: ChampionFinding[] = [];
               const samples: ChampionSample[] = [];
-              let goalScore: ChampionGoalScore | undefined;
+              const goalHealth = input.goalHealth && {
+                ...input.goalHealth,
+                observedAt: collectedAt,
+              };
+              const goalScore =
+                !check.healthReview && input.goalScore
+                  ? { ...input.goalScore, target: goalTargetOf(doc.champion), at: collectedAt }
+                  : undefined;
               if (check.kind === "review") {
-                if (input.goalScore === undefined)
+                if (
+                  (goalHealth === undefined && goalScore === undefined) ||
+                  (input.goalScore !== undefined &&
+                    (check.healthReview || goalHealth !== undefined)) ||
+                  (goalHealth !== undefined && !input.summary.trim())
+                )
                   return yield* new ChampionError({
                     reason: "invalid",
                     detail:
-                      "A goal review reports goalScore: score, a whole number from 0 to 10 for how well the area meets the whole goal; reasons, why it is not higher; change, what changed since the previous score, citing readings.",
+                      "A goal review reports goalHealth (status, reasons and change) and a summary.",
                   });
                 if (input.samples.length > 0)
                   return yield* new ChampionError({
                     reason: "invalid",
                     detail:
                       "A goal review measures nothing: send samples: []. Readings are taken by their own runs.",
-                  });
-                const target = goalTargetOf(doc.champion);
-                goalScore = {
-                  score: input.goalScore.score,
-                  target,
-                  reasons: input.goalScore.reasons,
-                  change: input.goalScore.change,
-                  at: collectedAt,
-                };
-                samples.push({
-                  metricId: GOAL_SCORE_SERIES,
-                  version: 1,
-                  unit: "score out of 10",
-                  status: "measured",
-                  value: goalScore.score,
-                  observedAt: collectedAt,
-                  source: "goal review",
-                  evidence:
-                    `Why not higher: ${goalScore.reasons}\nChanged: ${goalScore.change}`.slice(
-                      0,
-                      8000,
-                    ),
-                  revision: null,
-                  championId: check.championId,
-                  checkId: check.id,
-                  seriesId: GOAL_SCORE_SERIES,
-                  collectedAt,
-                  threadId: check.threadId,
-                  runId: run.id,
-                  modelSelection: run.modelSelection,
-                  provenance: "agent-reported",
-                });
-                if (goalScore.score < target && input.findings.length === 0)
-                  return yield* new ChampionError({
-                    reason: "invalid",
-                    detail: `A goal review below target (${goalScore.score}/${target}) must report at least one finding (new or via existingFindingId) for what needs work.`,
                   });
                 const newReviewTitles: string[] = [];
                 for (const qualitative of input.findings) {
@@ -3126,9 +3303,17 @@ const make = Effect.gen(function* () {
                 const existing =
                   qualitative.existingFindingId === undefined
                     ? findings.find((f) => !settled(f) && similar(f.title, qualitative.title))
-                    : findings.find((f) => f.id === qualitative.existingFindingId && !settled(f));
+                    : findings.find(
+                        (f) =>
+                          f.id === qualitative.existingFindingId &&
+                          (!settled(f) || reconfirmable(f)),
+                      );
                 if (qualitative.existingFindingId !== undefined && existing === undefined)
-                  return yield* new ChampionError({ reason: "invalid" });
+                  return yield* new ChampionError({
+                    reason: "invalid",
+                    detail:
+                      "existingFindingId names an open finding, or a verified one seen again. A dismissed or metric finding is not reopened this way: report what you see as a new finding with its evidence.",
+                  });
                 const makeDecision = (findingId: string, existingDecisionId?: string) =>
                   qualitative.decision === undefined
                     ? undefined
@@ -3143,7 +3328,28 @@ const make = Effect.gen(function* () {
                         requestedAt: collectedAt,
                         resolvedAt: null,
                       };
-                if (existing !== undefined) {
+                if (existing !== undefined && settled(existing)) {
+                  // Seen again after it was verified: a new occurrence, with this evidence, that
+                  // reaches a fresh case when the old one already worked (T3-1057).
+                  const { learnings: _recorded, ...again } = reopened(
+                    existing,
+                    collectedAt,
+                    qualitative.evidence,
+                    false,
+                  );
+                  const decision = makeDecision(
+                    existing.id,
+                    `decision:${existing.id}:${collectedAt}`,
+                  );
+                  findings[findings.indexOf(existing)] = {
+                    ...again,
+                    ...(decision === undefined ? {} : { decision }),
+                    ...(learnings === undefined ? {} : { learnings }),
+                  };
+                } else if (existing !== undefined) {
+                  // Confirmed again, with no reading of a recovery: renew a lost or earlier case,
+                  // or show one settled after its work.
+                  yield* followThrough(existing, () => Effect.succeed(false));
                   // A case that already took its brief never sees these, so they wait for a tidy-up.
                   const untouched =
                     learnings !== undefined || qualitative.decision !== undefined
@@ -3198,6 +3404,7 @@ const make = Effect.gen(function* () {
                 ...check,
                 reported: true,
                 samples: stored,
+                ...(goalHealth === undefined ? {} : { goalHealth }),
                 ...(goalScore === undefined ? {} : { goalScore }),
               });
               const notes = [
@@ -3234,7 +3441,7 @@ const make = Effect.gen(function* () {
                         outstandingReviewId: null,
                         lastReviewAt: collectedAt,
                         consecutiveReviewFailures: 0,
-                        ...(goalScore === undefined ? {} : { goalScore }),
+                        ...(goalHealth === undefined ? {} : { goalHealth }),
                       }
                     : {
                         outstandingCheckId: null,
@@ -3255,9 +3462,7 @@ const make = Effect.gen(function* () {
               yield* activity(
                 check.championId,
                 check.kind === "review" ? "review-reported" : "check-reported",
-                goalScore === undefined
-                  ? input.summary
-                  : `Goal score ${goalScore.score}/10. ${input.summary}`.slice(0, 8000),
+                input.summary,
                 undefined,
                 check.threadId,
               );
@@ -3739,7 +3944,9 @@ const make = Effect.gen(function* () {
             Effect.mapError(failure),
           );
         } else if (input.action === "reopen") {
-          (yield* ChangeBatch)?.forced.add(finding.id);
+          const batch = yield* ChangeBatch;
+          batch?.forced.add(finding.id);
+          batch?.quiet.set(finding.id, false);
           updated = reopened(finding, at, finding.evidence, false);
         } else {
           updated = {
@@ -4340,6 +4547,15 @@ const make = Effect.gen(function* () {
           yield* journeys
             .saveCandidate({ ...candidate, findingId: open.id })
             .pipe(Effect.mapError(failure));
+          // It confirms the open finding, whose occurrence must still reach a working case.
+          yield* followThrough(open, () => Effect.succeed(false));
+          const at = yield* now;
+          yield* write({
+            ...current,
+            findings: current.findings.map((f) =>
+              f.id === open.id ? { ...f, lastConfirmedAt: at } : f,
+            ),
+          });
           return open.id;
         }
         const clicks = yield* encodeClicks(
@@ -4515,7 +4731,9 @@ const make = Effect.gen(function* () {
       ? { remaining: Math.max(0, MAX_AWAY_CONCURRENT_CASES - (yield* countActiveNonAlarmCases)) }
       : { remaining: 0 };
     const resumed: Array<Effect.Effect<void>> = [];
-    for (const champion of (yield* list({})).champions) {
+    const { champions } = yield* list({});
+    const byId = new Map(champions.map((champion) => [champion.id, champion]));
+    for (const champion of champions) {
       if (!runsHere(champion)) continue;
       const doc = { champion };
       const stale = champion.latestSamples?.filter((sample) => sample.health === "stale") ?? [];
@@ -4566,37 +4784,18 @@ const make = Effect.gen(function* () {
           }),
         );
       // A Champion from before goal reviews gets its first one scheduled, never run at once.
-      if (champion.lifecycle === "active" && champion.nextReviewAt == null)
+      const parent = champion.automationOf && byId.get(champion.automationOf);
+      if (
+        champion.lifecycle === "active" &&
+        champion.nextReviewAt == null &&
+        !(parent && championAutomationBelongsTo(champion, parent))
+      )
         yield* mutate(
           Effect.gen(function* () {
             const current = yield* read(champion.id);
             if (current.champion.nextReviewAt == null) yield* write(current);
           }),
         );
-      // Settle legacy :goal summary findings from before goal reviews stopped opening them.
-      if (champion.openFindingCount > 0) {
-        const current = yield* read(champion.id);
-        const legacyGoalIds = new Set<string>();
-        for (const finding of current.findings) {
-          if (finding.id.endsWith(":goal") && !settled(finding) && !(yield* caseHasRun(finding)))
-            legacyGoalIds.add(finding.id);
-        }
-        if (legacyGoalIds.size > 0)
-          yield* mutate(
-            Effect.gen(function* () {
-              const latest = yield* read(champion.id);
-              const at = yield* now;
-              yield* write({
-                ...latest,
-                findings: latest.findings.map((f) =>
-                  legacyGoalIds.has(f.id) && !settled(f)
-                    ? { ...f, status: "dismissed" as const, updatedAt: at }
-                    : f,
-                ),
-              });
-            }),
-          );
-      }
       // Switching to Away, or a case opened while away, starts idle non-decision cases up to the cap.
       if (away && (champion.openFindingCount > 0 || champion.stuckEscalationThreadId != null))
         yield* startIdleCases(yield* read(champion.id), awayBudget);
@@ -5128,10 +5327,14 @@ const make = Effect.gen(function* () {
     attention: ReadonlyArray<string>,
     prefix: string,
     notes: ReadonlyArray<string>,
-  ) => [
-    ...attention.filter((line) => !line.startsWith(prefix)),
-    ...notes.map((note) => `${prefix}${note}`.slice(0, 1000)),
-  ];
+  ) => {
+    const next = notes.map((note) => `${prefix}${note}`.slice(0, 1000));
+    const prior = attention.filter((line) => line.startsWith(prefix));
+    // Moving unchanged notes past each other would trigger another accelerated sync.
+    if (prior.length === next.length && prior.every((line, i) => line === next[i]))
+      return attention;
+    return [...attention.filter((line) => !line.startsWith(prefix)), ...next];
+  };
   const projectFor = Effect.fn("ChampionService.projectFor")(function* (repository: string) {
     if (Option.isNone(repositoryIdentities)) return null;
     const rows = yield* sql<{
@@ -5204,6 +5407,7 @@ const make = Effect.gen(function* () {
         charter: champion.charter,
         ...(champion.models === undefined ? {} : { models: champion.models }),
         ...(champion.journeys === undefined ? {} : { journeys: champion.journeys }),
+        ...(champion.automationOf === undefined ? {} : { automationOf: champion.automationOf }),
         ...(champion.goalReview === undefined ? {} : { goalReview: champion.goalReview }),
       },
       metrics: doc.metrics,
@@ -5321,6 +5525,7 @@ const make = Effect.gen(function* () {
       charter: definition.charter,
       ...(definition.models === undefined ? {} : { models: definition.models }),
       ...(definition.journeys === undefined ? {} : { journeys: definition.journeys }),
+      ...(definition.automationOf === undefined ? {} : { automationOf: definition.automationOf }),
       ...(definition.goalReview === undefined ? {} : { goalReview: definition.goalReview }),
     };
     const ownerThreadId = ThreadId.make(yield* uuid);
@@ -5494,7 +5699,11 @@ const make = Effect.gen(function* () {
     const changed = (path: string) => blobs[path] !== known[path];
     const doc = yield* read(id);
     let gainedFirstMetrics = false;
-    if (changed("metrics.json") && parsed.metrics !== null) {
+    // Older runners cached even a refused blob. Its saved diagnostic still identifies it.
+    const retryMetrics = doc.champion.attention.some((line) =>
+      line.startsWith(`${FOLDER_PROBLEM}metrics.json not applied:`),
+    );
+    if ((changed("metrics.json") || retryMetrics) && parsed.metrics !== null) {
       const current = yield* read(id);
       const inputs = parsed.metrics.map((metric) => withAlarm(metricInputOf(metric), metric.alarm));
       const retires = current.metrics
@@ -5516,11 +5725,21 @@ const make = Effect.gen(function* () {
           reason,
         }).pipe(
           Effect.catch((error) =>
-            Effect.sync(() => problems.push(`metrics.json not applied: ${error.message}`)),
+            Effect.sync(() => {
+              delete blobs["metrics.json"];
+              problems.push(`metrics.json not applied: ${error.message}`);
+            }),
           ),
         );
       if (current.metrics.length === 0 && (yield* read(id)).metrics.length > 0)
         gainedFirstMetrics = true;
+    }
+    if (definition.repository !== doc.champion.folder?.repository) {
+      const projectId = yield* projectFor(definition.repository);
+      if (projectId === null || projectId !== doc.champion.projectId)
+        problems.push(
+          `its repository is now ${definition.repository}; a Champion keeps its project, so move it by giving it a new id.`,
+        );
     }
     if (
       gainedFirstMetrics ||
@@ -5528,14 +5747,6 @@ const make = Effect.gen(function* () {
       doc.champion.folder?.path !== folder.path ||
       doc.champion.folder?.definedIn !== folder.definedIn
     ) {
-      const projectId =
-        definition.repository === doc.champion.folder?.repository
-          ? doc.champion.projectId
-          : yield* projectFor(definition.repository);
-      if (projectId === null || projectId !== doc.champion.projectId)
-        problems.push(
-          `its repository is now ${definition.repository}; a Champion keeps its project, so move it by giving it a new id.`,
-        );
       yield* mutate(
         Effect.gen(function* () {
           const current = yield* read(id);
@@ -5552,11 +5763,15 @@ const make = Effect.gen(function* () {
             charter: definition.charter,
             ...(definition.models === undefined ? {} : { models: definition.models }),
             ...(definition.journeys === undefined ? {} : { journeys: definition.journeys }),
+            ...(definition.automationOf === undefined
+              ? {}
+              : { automationOf: definition.automationOf }),
             ...(definition.goalReview === undefined ? {} : { goalReview: definition.goalReview }),
           };
           const {
             models: _models,
             journeys: _journeys,
+            automationOf: _automationOf,
             goalReview: _goalReview,
             ...kept
           } = current.champion;
@@ -5638,13 +5853,16 @@ const make = Effect.gen(function* () {
     yield* mutate(
       Effect.gen(function* () {
         const current = yield* read(id);
+        const attention = withNotes(current.champion.attention, FOLDER_PROBLEM, problems);
+        if (
+          attention === current.champion.attention &&
+          json(current.folderFiles ?? {}) === json(blobs)
+        )
+          return;
         yield* write({
           ...current,
           folderFiles: blobs,
-          champion: {
-            ...current.champion,
-            attention: withNotes(current.champion.attention, FOLDER_PROBLEM, problems),
-          },
+          champion: { ...current.champion, attention },
         });
       }),
     );
@@ -5716,7 +5934,11 @@ const make = Effect.gen(function* () {
         existing.value.champion.folder.definedIn === folder.definedIn &&
         Object.keys(blobs).length === Object.keys(known).length &&
         Object.entries(blobs).every(([path, blob]) => known[path] === blob);
-      if (!unchanged) yield* applyFolderEdits(folder, parsed, blobs, known, base);
+      if (
+        !unchanged ||
+        existing.value.champion.attention.some((line) => line.startsWith(FOLDER_PROBLEM))
+      )
+        yield* applyFolderEdits(folder, parsed, blobs, known, base);
     }
     const after = yield* read(definition.id).pipe(Effect.option);
     return (

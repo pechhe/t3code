@@ -1,12 +1,13 @@
+/* oxlint-disable t3code/no-untranslated-copy -- The fork-only Champions page predates the rule and has no translations yet. */
 import {
   CHAMPION_STATUS_LABELS,
   championReading,
   championReadingLabel,
-  championStatus,
   visibleChampions,
 } from "@t3tools/client-runtime/champions";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { ChevronRightIcon, PlusIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -39,13 +40,18 @@ import { HowChampionsWorkDialog } from "./ChampionHowItWorks";
 import { ChampionMetricsEditor } from "./ChampionMetricsEditor";
 import { ChampionModelDefaultsControl } from "./ChampionModels";
 import {
+  automationNeedsAttention,
   type ChampionEntry,
   type ChampionsView,
+  championActivityState,
+  championEntryHealth,
   championMachineGap,
+  GOAL_HEALTH_LABELS,
+  groupChampionAutomations,
   orderChampions,
   resolveChampionSelection,
 } from "./champions.logic";
-import { HEALTH_DOTS } from "./championsPresentation";
+import { GOAL_HEALTH_DOTS } from "./championsPresentation";
 
 const SILENT_SERVER_AFTER_MS = 10_000;
 
@@ -62,13 +68,20 @@ function useHasWaitedForServers() {
 
 function ChampionListRow(props: {
   readonly entry: ChampionEntry;
+  readonly automations: ReadonlyArray<ChampionEntry>;
   readonly machineLabel: string | null;
   readonly active: boolean;
   readonly onSelect: () => void;
 }) {
   const { champion } = props.entry;
+  const resolve = useMessages();
+  const gt = useGT();
   const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
-  const health = championStatus(champion, nowMs);
+  const health = championEntryHealth(props.entry, props.automations);
+  const activity = championActivityState(champion, nowMs);
+  const brokenAutomations = props.automations.filter((child) =>
+    automationNeedsAttention(child.champion),
+  ).length;
   const key = champion.latestSamples?.[0];
   const reading = key
     ? championReading(
@@ -77,6 +90,16 @@ function ChampionListRow(props: {
         nowMs,
       )
     : null;
+  const parts = [
+    health === null ? null : resolve(GOAL_HEALTH_LABELS[health]),
+    activity === null ? null : CHAMPION_STATUS_LABELS[activity],
+    champion.openFindingCount > 0
+      ? gt`${plural({ count: champion.openFindingCount }, { one: part`${{ count: champion.openFindingCount }} open finding`, other: part`${{ count: champion.openFindingCount }} open findings` })}`
+      : null,
+    brokenAutomations > 0
+      ? gt`${plural({ count: brokenAutomations }, { one: part`${{ count: brokenAutomations }} automation needs attention`, other: part`${{ count: brokenAutomations }} automations need attention` })}`
+      : null,
+  ].filter((value) => value !== null);
   return (
     <button
       type="button"
@@ -87,7 +110,7 @@ function ChampionListRow(props: {
     >
       <span
         aria-hidden
-        className={cn("mt-1.5 size-2 shrink-0 rounded-full", HEALTH_DOTS[health])}
+        className={cn("mt-1.5 size-2 shrink-0 rounded-full", GOAL_HEALTH_DOTS[health ?? "retired"])}
       />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
@@ -108,7 +131,7 @@ function ChampionListRow(props: {
         </span>
         <span className="truncate text-muted-foreground text-xs">{champion.purpose}</span>
         <span className="truncate text-xs">
-          {CHAMPION_STATUS_LABELS[health]}
+          {parts.join(" · ")}
           {champion.lastCheckAt !== null ? (
             <>
               {" · checked "}
@@ -252,16 +275,15 @@ export function ChampionsPage(props: {
   // Escape must not discard a form in progress.
   useEscapeToGoBack(explicit || props.view !== undefined ? noop : undefined);
 
-  const nowMs = Date.parse(`${useNowMinute()}:00.000Z`);
-  const allEntries = orderChampions(
+  const groups = groupChampionAutomations(
     sources.flatMap((source) =>
       (source.champions ?? []).map((champion) => ({
         environmentId: source.environmentId,
         champion,
       })),
     ),
-    nowMs,
   );
+  const allEntries = orderChampions(groups.topLevel, groups.childrenOf);
   const retiredCount = allEntries.filter((entry) => entry.champion.lifecycle === "retired").length;
   const isOpened = (entry: ChampionEntry) =>
     entry.environmentId === props.environmentId && entry.champion.id === props.id;
@@ -270,11 +292,15 @@ export function ChampionsPage(props: {
     isSelected: isOpened,
   });
   const selection = resolveChampionSelection(
-    explicit ? allEntries : entries,
+    explicit
+      ? [...allEntries, ...allEntries.flatMap((entry) => groups.childrenOf(entry))]
+      : entries,
     { environmentId: props.environmentId, id: props.id },
     { openFirst: wide && props.view === undefined },
   );
   const selected = selection.kind === "found" ? selection.entry : null;
+  // An automation opens from its parent or a link; its parent's row stays marked meanwhile.
+  const selectedParent = selected === null ? null : groups.parentOf(selected);
   const machineLabel = (environmentId: EnvironmentId) =>
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     "This machine";
@@ -362,6 +388,8 @@ export function ChampionsPage(props: {
         key={`${selected.environmentId}:${selected.champion.id}`}
         environmentId={selected.environmentId}
         summary={selected.champion}
+        automations={groups.childrenOf(selected)}
+        parent={selectedParent}
       />
     );
   } else if (selection.kind === "missing" && missingMachineConnected) {
@@ -561,11 +589,12 @@ export function ChampionsPage(props: {
               <ChampionListRow
                 key={`${entry.environmentId}:${entry.champion.id}`}
                 entry={entry}
+                automations={groups.childrenOf(entry)}
                 machineLabel={multipleMachines ? machineLabel(entry.environmentId) : null}
                 active={
                   selected !== null &&
-                  selected.environmentId === entry.environmentId &&
-                  selected.champion.id === entry.champion.id &&
+                  (selectedParent ?? selected).environmentId === entry.environmentId &&
+                  (selectedParent ?? selected).champion.id === entry.champion.id &&
                   props.view !== "new"
                 }
                 onSelect={() => open(entry)}

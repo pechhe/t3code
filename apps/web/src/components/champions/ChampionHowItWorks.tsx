@@ -111,7 +111,9 @@ export function HowChampionsWorkDialog() {
             <T>How champions work</T>
           </DialogTitle>
           <DialogDescription>
-            <T>A champion owns one goal for a project. It observes and scores; it never repairs.</T>
+            <T>
+              A champion owns one goal for a project. It observes and assesses; it never repairs.
+            </T>
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
@@ -132,9 +134,22 @@ export function HowChampionsWorkDialog() {
             <dd>
               <T>
                 Weekly by default, a goal review on the stronger model reads the goal, the readings,
-                recent changes and the code, scores the goal from 0 to 10 and raises findings. The
-                same model sets up metrics. When a model reaches its usage limit the backup takes
-                over; when neither can run, the run is skipped and the page says why.
+                recent changes and the code, says why the goal is Healthy, Deteriorating, a Material
+                problem or has Insufficient evidence and what changed, and raises findings. The same
+                model sets up metrics. When a model reaches its usage limit the backup takes over;
+                when neither can run, the run is skipped and the page says why.
+              </T>
+            </dd>
+            <dt className="text-muted-foreground">
+              <T>Health</T>
+            </dt>
+            <dd>
+              <T>
+                What is wrong now outranks the last review. A reading outside target or an open
+                alarm is a Material problem; a missing or out-of-date required reading, a failing
+                check or a folder that can&apos;t be saved is Insufficient evidence. It shows
+                Healthy only when the last review found it healthy and every required reading is
+                current.
               </T>
             </dd>
             <dt className="text-muted-foreground">
@@ -144,7 +159,18 @@ export function HowChampionsWorkDialog() {
               <T>
                 Every finding that needs work opens a case in your Inbox, with a brief an agent can
                 act on. While you are attended a case waits for you to start it; while you are away,
-                and for alarms, it starts on its own.
+                and for alarms, it starts on its own. A problem that comes back after it was settled
+                returns to a live case.
+              </T>
+            </dd>
+            <dt className="text-muted-foreground">
+              <T>Automations</T>
+            </dt>
+            <dd>
+              <T>
+                A champion can run others as its automations, such as separate journey runs. Each
+                keeps its own checks, findings and history and opens from its parent. A failing
+                automation shows on the parent.
               </T>
             </dd>
             <dt className="text-muted-foreground">

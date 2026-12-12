@@ -12,13 +12,15 @@ const MAX_EVIDENCE = 4000;
 const INHERITED = ["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "TMPDIR", "SHELL"];
 
 export interface CollectedReading {
+  readonly status?: "insufficient";
   readonly value: number | null;
   readonly revision: string | null;
   readonly evidence: string;
 }
 
 const Reading = Schema.Struct({
-  value: Schema.Finite,
+  status: Schema.optional(Schema.Literals(["measured", "insufficient"])),
+  value: Schema.NullOr(Schema.Finite),
   revision: Schema.optional(Schema.NullOr(Schema.String)),
   evidence: Schema.optional(Schema.String),
 });
@@ -26,7 +28,7 @@ const decodeReading = Schema.decodeUnknownOption(Schema.fromJsonString(Reading))
 const clip = (text: string) =>
   text.length > MAX_EVIDENCE ? `${text.slice(0, MAX_EVIDENCE)}…` : text;
 
-/** A number alone, or `{"value": n, "revision"?: string, "evidence"?: string}`. */
+/** A number, a JSON measurement, or an explicit explanation of missing evidence. */
 export function parseReading(stdout: string): CollectedReading | null {
   const text = stdout.trim();
   if (text === "") return null;
@@ -36,11 +38,12 @@ export function parseReading(stdout: string): CollectedReading | null {
   }
   const decoded = decodeReading(text);
   if (decoded._tag === "None") return null;
-  return {
-    value: decoded.value.value,
-    revision: decoded.value.revision ?? null,
-    evidence: clip(decoded.value.evidence ?? text),
-  };
+  const { status, value, revision = null, evidence } = decoded.value;
+  if (status === "insufficient") {
+    if (value !== null || !evidence?.trim()) return null;
+    return { status, value, revision, evidence: clip(evidence.trim()) };
+  }
+  return value === null ? null : { value, revision, evidence: clip(evidence ?? text) };
 }
 
 const failed = (reason: string): CollectedReading => ({

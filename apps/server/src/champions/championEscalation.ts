@@ -10,6 +10,8 @@ import type {
  * thread, how it reads, and when it is over; ChampionService runs the effects.
  */
 
+/** The activity kind a replaced case leaves: its threadId is the earlier case the new brief points to. */
+export const CASE_RENEWED = "case-renewed";
 /** Opens the attention line the agent-config folder sync leaves when a save fails. */
 export const NOT_SAVED_PREFIX = "Not saved to agent-config: ";
 /** Runs of one rhythm in a row that end without a clean report before a Champion is stuck; fewer stay quiet. */
@@ -77,6 +79,27 @@ export const classifyFinding = (
   };
 };
 
+/**
+ * The attention line of an open finding a reading confirmed again after its worked case was settled
+ * without closing it: unresolved work Henry should see. Reopening the finding gives it a fresh case.
+ */
+export const QUIET_CASE_PREFIX = "Still happening after its case was settled: ";
+export const quietCaseLine = (finding: Pick<EscalationFinding, "title">) =>
+  `${QUIET_CASE_PREFIX}${finding.title}`;
+/** The quiet-case lines a write keeps: an open finding's line stays until a reading says otherwise. */
+export const quietCaseLines = (
+  findings: ReadonlyArray<Pick<EscalationFinding, "id" | "title" | "status">>,
+  attention: ReadonlyArray<string>,
+  quiet: ReadonlyMap<string, boolean> = new Map(),
+) =>
+  findings
+    .filter(
+      (finding) =>
+        !settledStatus(finding) &&
+        (quiet.get(finding.id) ?? attention.includes(quietCaseLine(finding))),
+    )
+    .map(quietCaseLine);
+
 export const stuckState = (
   champion: Pick<
     EscalationDocument["champion"],
@@ -101,6 +124,14 @@ export const stuckState = (
             ? "Folder error blocking save"
             : "No longer stuck",
   };
+};
+
+/** Which streak or error keeps a Champion stuck; a change of reason is a new problem for its case. */
+const stuckReason = (champion: Parameters<typeof stuckState>[0]) => {
+  if (!stuckState(champion).stuck) return null;
+  if ((champion.consecutiveCheckFailures ?? 0) >= STUCK_AFTER_FAILURES) return "readings";
+  if ((champion.consecutiveReviewFailures ?? 0) >= STUCK_AFTER_FAILURES) return "reviews";
+  return "folder";
 };
 
 /** Every thread an escalation owns in this Champion state, with the shell metadata it carries. */
@@ -131,7 +162,10 @@ export type EscalationStep = {
     | { readonly kind: "stuck" };
   /** `ensure` makes the case exist and unsettles it so it returns to the Inbox; `settle` retires it. */
   readonly action: "ensure" | "settle";
-  /** A finding that closed and reopened gets a new case even when its old one was archived or deleted. */
+  /**
+   * A new occurrence: a finding that closed and reopened, or one forced. Its case is replaced when it was
+   * archived or deleted, or already worked and now idle with no owner wait. Every stuck ensure is one.
+   */
   readonly fresh?: boolean | undefined;
   /** An alarm: the case starts at once, attended or not. */
   readonly start?: boolean | undefined;
@@ -177,7 +211,9 @@ export const planEscalation = (
   }
   const wasStuck = before !== undefined && stuckState(before.champion).stuck;
   const isStuck = stuckState(after.champion).stuck;
-  if (isStuck && !wasStuck) steps.push({ target: { kind: "stuck" }, action: "ensure" });
+  // A different reason while still stuck (readings fail, then the folder save) is a new problem too.
+  if (isStuck && (!wasStuck || stuckReason(before!.champion) !== stuckReason(after.champion)))
+    steps.push({ target: { kind: "stuck" }, action: "ensure" });
   else if (!isStuck && wasStuck && after.champion.stuckEscalationThreadId != null)
     steps.push({ target: { kind: "stuck" }, action: "settle" });
   return steps;
@@ -238,15 +274,18 @@ export const formatEscalationBrief = (input: {
         readonly unit: string;
       }>
     | undefined;
-  /** The latest goal score, with its reasons. */
-  readonly goalScore?:
+  /** The latest goal health assessment, with its reasons. */
+  readonly goalHealth?:
     | {
-        readonly score: number;
-        readonly target: number;
+        readonly status: "healthy" | "deteriorating" | "material" | "insufficient";
         readonly reasons: string;
         readonly change: string;
-        readonly at: string;
+        readonly observedAt: string;
       }
+    | undefined;
+  /** A review from before health assessments; only its words are kept, never its number. */
+  readonly goalScore?:
+    | { readonly reasons: string; readonly change: string; readonly at: string }
     | undefined;
   /** Recent runs that counted as failed, newest first; read for a stuck case only. */
   readonly failures?: ReadonlyArray<{ readonly at: string; readonly text: string }> | undefined;
@@ -254,6 +293,8 @@ export const formatEscalationBrief = (input: {
   readonly learnings?: ReadonlyArray<ChampionReportedLearning> | undefined;
   /** Repair threads the upgrade to observe-only Champions released for this finding (migration 158). */
   readonly releasedRepairThreadIds?: ReadonlyArray<string> | undefined;
+  /** Earlier cases for this finding or stuck state, oldest first, that this one replaced. */
+  readonly earlierCaseThreadIds?: ReadonlyArray<string> | undefined;
 }) => {
   const { champion, shell, finding } = input;
   const lines = [
@@ -261,12 +302,18 @@ export const formatEscalationBrief = (input: {
     ...(champion.purpose ? [`Its goal: ${champion.purpose}`] : []),
     ...(input.ownerThreadId
       ? [
-          `Its readings and goal reviews run in thread ${input.ownerThreadId}, which only observes and scores; read it with t3_thread_read to see what recent runs found.`,
+          `Its readings and goal reviews run in thread ${input.ownerThreadId}, which only observes and assesses; read it with t3_thread_read to see what recent runs found.`,
         ]
       : []),
-    input.goalScore === undefined
-      ? "No goal review has scored the goal yet."
-      : `Latest goal score: ${input.goalScore.score}/10 (target ${input.goalScore.target}) at ${input.goalScore.at}. Why not higher: ${input.goalScore.reasons} Changed since the previous score: ${input.goalScore.change}`,
+    input.goalHealth !== undefined
+      ? `Latest goal health: ${input.goalHealth.status} at ${input.goalHealth.observedAt}. Why: ${input.goalHealth.reasons} Changed since the previous review: ${input.goalHealth.change}`
+      : input.goalScore !== undefined
+        ? `No goal review has assessed the goal's health yet. The last review, at ${input.goalScore.at}, said: ${input.goalScore.reasons} Changed then: ${input.goalScore.change}`
+        : "No goal review has assessed the goal's health yet.",
+    ...(input.earlierCaseThreadIds ?? []).map(
+      (threadId) =>
+        `An earlier case for this ran in thread ${threadId} and went quiet before this occurrence; read it with t3_thread_read and build on what it found rather than repeating it.`,
+    ),
   ];
   if (finding === undefined) {
     lines.push(

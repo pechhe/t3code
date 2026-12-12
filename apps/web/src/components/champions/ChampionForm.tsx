@@ -291,6 +291,7 @@ function ChampionFormFields(props: {
       purpose: purpose.trim(),
       schedule: timed,
       ...(champion?.models === undefined ? {} : { models: champion.models }),
+      ...(champion?.automationOf === undefined ? {} : { automationOf: champion.automationOf }),
       charter: { instructions },
     };
   };
@@ -464,7 +465,7 @@ function ChampionFormFields(props: {
               </Label>
               <Textarea
                 id="champion-charter"
-                placeholder={gt`What should it look at closely? It observes and scores; what needs work opens a case in your Inbox.`}
+                placeholder={gt`What should it look at closely? It observes and assesses; what needs work opens a case in your Inbox.`}
                 value={instructions}
                 onChange={(event) => setInstructions(event.target.value)}
               />

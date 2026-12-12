@@ -6,6 +6,8 @@ import {
   escalationShells,
   formatEscalationBrief,
   planEscalation,
+  quietCaseLine,
+  quietCaseLines,
   stuckState,
   type EscalationDocument,
   type EscalationFinding,
@@ -163,6 +165,19 @@ describe("planEscalation", () => {
     ]);
   });
 
+  it("asks for the stuck case again when the reason changes, not when a streak grows", () => {
+    const readings = doc([], { consecutiveCheckFailures: 3, stuckEscalationThreadId: "t" });
+    const longer = doc([], { consecutiveCheckFailures: 5, stuckEscalationThreadId: "t" });
+    const folder = doc([], {
+      attention: ["Not saved to agent-config: no access"],
+      stuckEscalationThreadId: "t",
+    });
+    assert.deepEqual(planEscalation(readings, longer), []);
+    assert.deepEqual(planEscalation(longer, folder), [
+      { target: { kind: "stuck" }, action: "ensure" },
+    ]);
+  });
+
   it("opens the stuck case once and settles it on recovery", () => {
     const at = (n: number, extra: Partial<EscalationDocument["champion"]> = {}) =>
       doc([], { consecutiveCheckFailures: n, ...extra });
@@ -178,6 +193,20 @@ describe("planEscalation", () => {
       ),
       [{ target: { kind: "stuck" }, action: "settle" }],
     );
+  });
+});
+
+describe("quietCaseLines", () => {
+  it("keeps an open finding's line until a reading says otherwise and drops a closed one's", () => {
+    const open = finding({ id: "f1", title: "Backups fail" });
+    const other = finding({ id: "f2", title: "Disk full" });
+    const line = quietCaseLine(open);
+    assert.deepEqual(quietCaseLines([open, other], [line]), [line]);
+    assert.deepEqual(quietCaseLines([open, other], [line], new Map([["f1", false]])), []);
+    assert.deepEqual(quietCaseLines([open, other], [], new Map([["f2", true]])), [
+      quietCaseLine(other),
+    ]);
+    assert.deepEqual(quietCaseLines([{ ...open, status: "verified" }], [line]), []);
   });
 });
 
@@ -206,6 +235,18 @@ describe("escalationShells", () => {
 });
 
 describe("formatEscalationBrief", () => {
+  it("keeps a review from before health assessments as words, never a score", () => {
+    const brief = formatEscalationBrief({
+      champion: { id: "c1", name: "Production Health" },
+      shell: { findingId: null, severity: "stuck", trigger: "Folder error", resolved: false },
+      attention: [],
+      goalScore: { reasons: "Backups unproven.", change: "None.", at: "2026-11-24T06:00:00.000Z" },
+    });
+    assert.include(brief, "No goal review has assessed the goal's health yet.");
+    assert.include(brief, "Backups unproven.");
+    assert.notMatch(brief, /\/10|score/i);
+  });
+
   it("carries the readings history, the latest score, the times, the alarm, the owner thread and the workspace rule", () => {
     const brief = formatEscalationBrief({
       champion: { id: "c1", name: "Production Health", purpose: "Keep production up" },
@@ -233,19 +274,19 @@ describe("formatEscalationBrief", () => {
         { at: "2026-11-25T10:00:00.000Z", value: 40, status: "measured", unit: "errors" },
         { at: "2026-11-25T09:00:00.000Z", value: null, status: "error", unit: "errors" },
       ],
-      goalScore: {
-        score: 5,
-        target: 7,
+      goalHealth: {
+        status: "deteriorating",
         reasons: "Error budget burnt.",
-        change: "Down from 6.",
-        at: "2026-11-24T06:00:00.000Z",
+        change: "Errors doubled since the last review.",
+        observedAt: "2026-11-24T06:00:00.000Z",
       },
+      earlierCaseThreadIds: ["case-old"],
     });
     for (const part of [
       "- 2026-11-25T10:00:00.000Z 40 errors",
       "- 2026-11-25T09:00:00.000Z error",
-      "Latest goal score: 5/10 (target 7)",
-      "Why not higher: Error budget burnt.",
+      "Latest goal health: deteriorating at 2026-11-24T06:00:00.000Z. Why: Error budget burnt.",
+      "An earlier case for this ran in thread case-old",
       "First seen 2026-11-25T09:00:00.000Z; last confirmed 2026-11-25T10:00:00.000Z.",
       "(open, ALARM)",
       "This is an alarm",

@@ -310,6 +310,7 @@ export const handlers = {
         summary: input.summary,
         ...(input.samples === undefined ? {} : { samples: input.samples }),
         ...(input.findings === undefined ? {} : { findings: input.findings }),
+        ...(input.goalHealth === undefined ? {} : { goalHealth: input.goalHealth }),
         ...(input.goalScore === undefined ? {} : { goalScore: input.goalScore }),
         ...(input.learningCandidates === undefined
           ? {}
