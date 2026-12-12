@@ -6,6 +6,7 @@ import type {
   ChampionJourneyRecordReading,
   ChampionJourneyStep,
 } from "@t3tools/contracts";
+import { isPreviewTaskReason, PREVIEW_TASK_REASON_FAULT } from "@t3tools/contracts";
 import * as NodeFS from "node:fs";
 
 import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
@@ -287,13 +288,23 @@ export const sameFailure = (
 /**
  * A journey that failed on its start page while a control its plan declared never appeared there
  * failed on its plan, not on the product: the candidate is logged as a planning miss, never replayed.
- * One that left its start page, or acted on every control it named, failed somewhere real.
+ * One that left its start page, or acted on every control it named, failed somewhere real, and so did
+ * one that ended on a defect it saw: a page judged broken hides every control, invented or not.
  */
 export const planningMiss = (
-  journey: Pick<ChampionJourney, "start" | "steps" | "finalUrl">,
+  journey: Pick<ChampionJourney, "start" | "steps" | "finalUrl" | "reason">,
 ): string | null => {
   const start = journey.start;
   if (start === undefined || start.url === null) return null;
+  const reason = journey.reason;
+  // Being stuck is what an invented control looks like; any other page defect was seen on the page.
+  if (
+    reason !== null &&
+    reason !== "model-blocked" &&
+    isPreviewTaskReason(reason) &&
+    PREVIEW_TASK_REASON_FAULT[reason] === "page-defect"
+  )
+    return null;
   const actedOn = new Set(journey.steps.map((step) => step.id));
   const invented = start.absent.filter((entry) => !actedOn.has(entry.id));
   const route = pathOf(start.url);

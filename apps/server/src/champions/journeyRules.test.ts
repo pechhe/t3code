@@ -283,6 +283,7 @@ describe("planningMiss", () => {
     start: { url: tasks, absent: [{ id: "filter", control: 'searchbox "Filter tasks"' }] },
     steps: [step("P1", tasks)],
     finalUrl: `${tasks}#sort`,
+    reason: "model-blocked",
   };
 
   it("logs a journey that failed on its start page looking for a control that page never showed", () => {
@@ -302,9 +303,33 @@ describe("planningMiss", () => {
     ).toBeNull();
   });
 
+  it("replays a journey that saw a defect, which hides every control whether its plan invented one or not", () => {
+    // 12 Dec: Atlas was judged broken on load, so none of the three controls the plan named showed.
+    const atlas = "http://localhost:3303/atlas";
+    const broken = {
+      start: {
+        url: atlas,
+        absent: [
+          { id: "pe", control: 'combobox "Perspective"' },
+          { id: "st", control: 'link "Story"' },
+        ],
+      },
+      steps: [],
+      finalUrl: atlas,
+      reason: "page-broken",
+    };
+    expect(Rules.planningMiss(broken)).toBeNull();
+    expect(Rules.planningMiss({ ...broken, reason: "checks-failed" })).toBeNull();
+    // Running out of time or finding no target is what an invented control ends in.
+    expect(Rules.planningMiss({ ...broken, reason: "deadline" })).not.toBeNull();
+    expect(Rules.planningMiss({ ...broken, reason: "target-not-found" })).not.toBeNull();
+  });
+
   it("replays a journey whose plan named only what its start page showed, or that recorded no start", () => {
     expect(Rules.planningMiss({ ...invented, start: { url: tasks, absent: [] } })).toBeNull();
-    expect(Rules.planningMiss({ steps: invented.steps, finalUrl: tasks })).toBeNull();
+    expect(
+      Rules.planningMiss({ steps: invented.steps, finalUrl: tasks, reason: "model-blocked" }),
+    ).toBeNull();
   });
 });
 
