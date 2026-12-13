@@ -233,6 +233,11 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "checker fixtures copy the fork CLIs and reconciliation tests spawn them",
   },
   {
+    when: /^scripts\/(?:fork-(?:replay|reconcile|upstream-receipt)|lib\/fork-(?:removed-paths|lockfile-audit))\.ts$/,
+    select: ["scripts/fork-replay.test.ts"],
+    reason: "replay fixtures spawn the host and pin preparation modules copied from disk",
+  },
+  {
     when: /^scripts\/fork-upstream-receipt\.ts$/,
     select: ["scripts/fork-nightly.test.ts"],
     reason: "the build verifies receipts with an isolated single-file copy",
