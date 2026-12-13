@@ -612,12 +612,13 @@ const startTurn = Effect.fnUntraced(function* (
   videoFrames?: ProviderAdapter.ProviderAdapterV2TurnMessage["videoFrames"],
   turn: Partial<
     Pick<ProviderAdapter.ProviderAdapterV2TurnInput, "agentFeedback" | "runtimePolicy">
-  > = {},
+  > & { persistent?: true } = {},
 ) {
+  const { persistent, ...options } = turn;
   const appThread = yield* makeAppThread(model, threadId);
   const runId = RunId.make(`run:${threadId}:${runOrdinal}`);
   yield* runtime.startTurn({
-    appThread,
+    appThread: persistent ? { ...appThread, persistent } : appThread,
     threadId,
     runId,
     runOrdinal,
@@ -635,7 +636,7 @@ const startTurn = Effect.fnUntraced(function* (
     },
     modelSelection: selection ?? modelSelection(model),
     runtimePolicy,
-    ...turn,
+    ...options,
   });
 });
 
@@ -717,6 +718,82 @@ describe("PiAdapterV2", () => {
       // Settings are read per turn: the third turn carries neither.
       assert.notInclude(sent[2]!.runtime, "<workspace_folders>");
       assert.equal(sent[2]!.feedback, "");
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.effect("scopes Persistent effort to Astra inference without changing Pi's Max selection", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeFakePi;
+      const { runtime, takeEvent } = yield* openRuntime(fake);
+      const astra = "openai-codex/gpt-6.3-astra";
+      const providerThread = yield* runtime.ensureThread({
+        threadId: THREAD_ID,
+        modelSelection: modelSelection(astra),
+        runtimePolicy,
+      });
+      let extension = yield* Effect.promise(() => loadPiT3Extension());
+      const turns = [
+        [astra, false, "max"],
+        [astra, true, "disabled"],
+        [astra, false, "max"],
+        ["openai-codex/other", true, "max"],
+        ["openai/gpt-6.3-astra", true, "max"],
+        [astra, true, "disabled"],
+      ] as const;
+      for (const [index, [model, enabled, expected]] of turns.entries()) {
+        if (index === turns.length - 1) {
+          fake.reloadExtensions();
+          extension = yield* Effect.promise(() => loadPiT3Extension());
+        }
+        yield* startTurn(
+          runtime,
+          providerThread,
+          model,
+          [],
+          "Hello",
+          { ...modelSelection(model), options: [{ id: "thinking", value: "max" }] },
+          index + 1,
+          THREAD_ID,
+          false,
+          undefined,
+          enabled ? { persistent: true } : {},
+        );
+        yield* fake.takeRequest("prompt");
+        const [command, ...args] = fake.runtimeInstructionRequests()[index]!.split(" ");
+        yield* Effect.promise(() => extension.commands.get(command!.slice(1))!(args.join(" ")));
+        const [provider, id] = fake.promptModels[index]!.split("/");
+        const ctx = { model: { provider, id, api: "openai-codex-responses" } };
+        const message = { role: "user", content: "Hello" };
+        const update = { type: "configuration_update", reasoning: { summary: "auto" } };
+        const payload = {
+          model: id,
+          reasoning: { effort: fake.promptThinkingLevels[index], summary: "auto" },
+          input: [
+            { ...update, reasoning: { ...update.reasoning, effort: "high" } },
+            message,
+            { type: "configuration_update", reasoning: { effort: "max" } },
+          ],
+        };
+        const hook =
+          extension.hook<(event: unknown, context: unknown) => unknown>("before_provider_request");
+        const request = () => hook({ payload }, ctx) ?? payload;
+        // Compaction and replaying a cached prompt don't start agent turns.
+        assert.deepEqual(request(), payload);
+        for (let step = 0; step < 2; step++) {
+          extension.hook<() => void>("turn_start")();
+          assert.deepEqual(request(), {
+            ...payload,
+            reasoning: { effort: expected, summary: "auto" },
+            input: expected === "disabled" ? [update, message] : payload.input,
+          });
+          assert.deepEqual(request(), payload);
+        }
+        assert.equal(payload.reasoning.effort, "max");
+        yield* fake.emit({ type: "agent_start" });
+        yield* fake.emit({ type: "agent_end", messages: [], willRetry: false });
+        yield* fake.emit({ type: "agent_settled" });
+        yield* takeEvent((event) => event.type === "turn.terminal");
+      }
     }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 

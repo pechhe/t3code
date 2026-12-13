@@ -1651,7 +1651,7 @@ export const AwayState = Schema.Struct({
 export type AwayState = typeof AwayState.Type;
 
 export const ServerSettings = Schema.Struct({
-  /** Away: every covered thread here keeps working without the owner. Set only through `server.setAway`. */
+  /** Legacy fields retained for old clients. The server disables Away and its schedule. */
   away: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   awaySchedule: AwaySchedule.pipe(
     Schema.withDecodingDefault(Effect.succeed(Schema.decodeSync(AwaySchedule)({}))),

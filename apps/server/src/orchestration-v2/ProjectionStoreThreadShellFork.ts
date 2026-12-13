@@ -256,6 +256,7 @@ export function forkThreadShellFields(
       : { endedThreadWatches: thread.endedThreadWatches }),
     ...(thread.arcRun === undefined ? {} : { arcRun: thread.arcRun }),
     ...(thread.autonomousRun === undefined ? {} : { autonomousRun: thread.autonomousRun }),
+    ...(thread.persistent === true ? { persistent: true as const } : {}),
     ...(thread.awayOptOut === true ? { awayOptOut: true as const } : {}),
     ...(thread.parkedWaits === undefined ? {} : { parkedWaits: thread.parkedWaits }),
     ...(thread.parkedWaitGaveUp === undefined ? {} : { parkedWaitGaveUp: thread.parkedWaitGaveUp }),

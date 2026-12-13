@@ -139,6 +139,7 @@ function resultFromThread(input: {
     | "workItem"
     | "stanceChoice"
     | "arcRun"
+    | "persistent"
     | "autonomousRun"
     | "decisionLog"
     | "updatedAt"
@@ -161,6 +162,7 @@ function resultFromThread(input: {
     workItem: input.thread.workItem ?? null,
     ...(input.thread.stanceChoice === undefined ? {} : { stanceChoice: input.thread.stanceChoice }),
     ...(input.thread.arcRun === undefined ? {} : { arcRun: input.thread.arcRun }),
+    ...(input.thread.persistent === true ? { persistent: true as const } : {}),
     ...(input.thread.autonomousRun === undefined
       ? {}
       : { autonomousRun: input.thread.autonomousRun }),

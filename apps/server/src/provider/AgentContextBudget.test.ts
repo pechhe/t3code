@@ -3,7 +3,6 @@ import { ChampionService } from "../champions/ChampionService.ts";
 import * as ContextPeerEnvironments from "../peers/PeerEnvironments.ts";
 import * as ContextSqlClient from "../persistence/Sqlite.ts";
 import * as ContextTerminalManager from "../terminal/Manager.ts";
-import * as ContextUnattendedReactor from "../orchestration-v2/UnattendedReactor.ts";
 import * as ContextWorkspaceAttachments from "../orchestration-v2/WorkspaceAttachments.ts";
 import * as ContextForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ContextWeaveAgentConnections from "../weave/WeaveAgentConnections.ts";
@@ -181,7 +180,6 @@ const layerForkAdvertisedTools = layerAdvertisedTools.pipe(
       Layer.mock(ContextPeerEnvironments.PeerEnvironments)({}),
       ContextSqlClient.layerMemory,
       Layer.mock(ContextTerminalManager.TerminalManager)({}),
-      Layer.mock(ContextUnattendedReactor.UnattendedReactor)({}),
       Layer.mock(ContextWorkspaceAttachments.WorkspaceAttachments)({}),
     ),
   ),

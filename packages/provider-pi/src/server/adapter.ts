@@ -3907,10 +3907,7 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
         | { readonly connection: unknown; readonly loaded: boolean }
         | undefined;
       const applyRuntimeInstructions = Effect.fnUntraced(function* (
-        turnInput: Pick<
-          ProviderAdapter.ProviderAdapterV2TurnInput,
-          "agentFeedback" | "runtimePolicy"
-        >,
+        turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
       ) {
         if (runtimeCommandProbe?.connection !== connection) {
           const commands = yield* request({ type: "get_commands" }).pipe(
@@ -3935,9 +3932,9 @@ export const makePiAdapterV2 = Effect.fn("makePiAdapterV2")(function* (
             ),
           };
         }
-        if (runtimeCommandProbe === undefined) return;
-        if (!runtimeCommandProbe.loaded) return;
+        if (!runtimeCommandProbe?.loaded) return;
         const payload = {
+          persistent: turnInput.appThread.persistent,
           runtime: buildRuntimeInstructions({
             harness: "Pi",
             agentFeedback: "off",

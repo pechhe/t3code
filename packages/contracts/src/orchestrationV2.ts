@@ -969,7 +969,10 @@ export const OrchestrationV2AppThread = Schema.Struct({
   pullRequests: Schema.optional(Schema.Array(ThreadPullRequestLink)),
   arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
   autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
-  /** The owner turned unattended off for this thread while global Away is on. */
+  persistent: Schema.optional(Schema.Literal(true)),
+  /** Only turns admitted in this activation can trigger automatic recovery. */
+  persistentActivation: Schema.optional(CommandId),
+  /** Legacy preference, inert. */
   awayOptOut: Schema.optional(Schema.Literal(true)),
   decisionLog: Schema.optional(Schema.Array(OrchestrationV2ThreadDecisionEntry)),
   endedThreadWatches: Schema.optional(Schema.Array(OrchestrationV2EndedThreadWatch)),
@@ -1342,6 +1345,7 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
+  persistentActivation: Schema.optional(CommandId),
   vaultWriteAuthorized: Schema.optional(Schema.Boolean),
   id: RunId,
   threadId: ThreadId,
@@ -3251,6 +3255,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   parkedWaitWoke: Schema.optional(OrchestrationV2ParkedWaitWoke),
   arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
   autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
+  persistent: Schema.optional(Schema.Literal(true)),
   awayOptOut: Schema.optional(Schema.Literal(true)),
   workspaceAttachments: Schema.optional(Schema.Array(OrchestrationV2WorkspaceAttachment)),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
@@ -3431,6 +3436,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   parkedWaitWoke: OrchestrationV2ThreadShell.fields.parkedWaitWoke,
   arcRun: OrchestrationV2ThreadShell.fields.arcRun,
   autonomousRun: OrchestrationV2ThreadShell.fields.autonomousRun,
+  persistent: OrchestrationV2ThreadShell.fields.persistent,
   awayOptOut: OrchestrationV2ThreadShell.fields.awayOptOut,
   workspaceAttachments: OrchestrationV2ThreadShell.fields.workspaceAttachments,
   standing: OrchestrationV2ThreadShell.fields.standing,

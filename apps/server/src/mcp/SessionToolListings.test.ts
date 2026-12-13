@@ -55,7 +55,6 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadSearch from "../orchestration-v2/ThreadSearch.ts";
 import * as DeviceService from "../device/DeviceService.ts";
-import * as UnattendedReactor from "../orchestration-v2/UnattendedReactor.ts";
 import * as PeerEnvironments from "../peers/PeerEnvironments.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
@@ -145,7 +144,6 @@ const serviceMocks = Layer.mergeAll(
   // Never queried: the registry only describes tools.
   Layer.succeed(SqlClient.SqlClient, {} as never),
   Layer.mock(DeviceService.DeviceService)({}),
-  Layer.mock(UnattendedReactor.UnattendedReactor)({}),
   Layer.mock(PeerEnvironments.PeerEnvironments)({}),
   Layer.mock(PreviewManager.PreviewManager)({}),
   Layer.mock(PreviewAutomationBroker.PreviewAutomationBroker)({}),
@@ -215,6 +213,22 @@ const listedToolNames = (
   listedTools(key, hiddenTools).pipe(
     Effect.map((tools) => tools.map((tool) => tool.name).toSorted()),
   );
+
+it.effect("does not offer an agent a global Away switch", () =>
+  Effect.gen(function* () {
+    for (const key of Object.keys(SESSION_TOOL_ENDPOINTS) as Array<SessionEndpointKey>) {
+      const tools = yield* listedTools(key);
+      expect(
+        tools.map((tool) => tool.name),
+        key,
+      ).not.toContain("t3_environment_set_away");
+    }
+  }).pipe(
+    Effect.provide(
+      Layer.merge(contextServices, Layer.mock(FixtureRemoteDelegation.RemoteDelegation)({})),
+    ),
+  ),
+);
 
 it.effect("lists one browser family on every endpoint that browses, and none of the old ones", () =>
   Effect.gen(function* () {

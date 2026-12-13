@@ -45,7 +45,11 @@ import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationCo
 import * as McpToolExposure from "../../apps/server/src/mcp/McpToolExposure.ts";
 import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
-import { arcRunWakeMessage } from "../../apps/server/src/orchestration-v2/arcRun.ts";
+import {
+  arcRunWakeMessage,
+  describeUnattendedTurnNote,
+  PERSISTENT_CONTINUE_PROMPT,
+} from "../../apps/server/src/orchestration-v2/arcRun.ts";
 import * as Contracts from "@t3tools/contracts";
 import {
   EnvironmentId,
@@ -383,6 +387,7 @@ export const McpToolUseCase = Schema.Struct({
   setup: Schema.Struct({
     role: Schema.Literals(["top", "delegated-child", "native-subagent"]),
     arcRunWake: Schema.optional(Schema.Literal(true)),
+    persistent: Schema.optional(Schema.Literals(["turn", "wake"])),
     /** Runs only on this harness, for cases whose right answer depends on it. */
     harness: Schema.optional(Schema.Literals(["claude", "codex"])),
     /** The Linked environments beta is on, so T3 lists its link tools. */
@@ -1428,24 +1433,42 @@ export const buildMessages = (sample: Sample) => {
     if (turn.text) push(turn.role, text(turn.text));
   }
   const userText =
-    testCase.setup.arcRunWake === true
-      ? arcRunWakeMessage({
-          arcRun: {
-            kind: "task",
-            label: "Acme export validation",
-            state: "active",
-            startedAt: "2026-12-01T09:00:00.000Z",
-            progressAt: "2026-12-01T09:00:00.000Z",
-            ceilingSince: "2026-12-01T09:00:00.000Z",
-          },
-          decision: { kind: "continue" },
-          answersQuestion: false,
-        }).text
-      : testCase.promptContext === undefined
-        ? testCase.prompt
-        : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+    testCase.setup.persistent === "wake"
+      ? PERSISTENT_CONTINUE_PROMPT
+      : testCase.setup.arcRunWake === true
+        ? arcRunWakeMessage({
+            arcRun: {
+              kind: "task",
+              label: "Acme export validation",
+              state: "active",
+              startedAt: "2026-12-01T09:00:00.000Z",
+              progressAt: "2026-12-01T09:00:00.000Z",
+              ceilingSince: "2026-12-01T09:00:00.000Z",
+            },
+            decision: { kind: "continue" },
+            answersQuestion: false,
+          }).text
+        : testCase.promptContext === undefined
+          ? testCase.prompt
+          : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+  const turnText =
+    testCase.setup.persistent === "turn"
+      ? [
+          describeUnattendedTurnNote({
+            thread: {
+              persistent: true,
+              lineage: {
+                parentThreadId: null,
+                relationshipToParent: null,
+                rootThreadId: Contracts.ThreadId.make("thread:eval"),
+              },
+            },
+          }),
+          userText,
+        ].join("\n\n")
+      : userText;
   const prompt =
-    sideChatContext === undefined ? userText : withInlineContext(sideChatContext, userText);
+    sideChatContext === undefined ? turnText : withInlineContext(sideChatContext, turnText);
   const childPrompt = () => taskPrompt({ task: prompt, role: delegateRole });
   if (userText !== "") push("user", text(role === "delegated-child" ? childPrompt() : prompt));
   // Claude Code gives a subagent its SubagentStart hooks' context as a reminder after the task.

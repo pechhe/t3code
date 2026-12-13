@@ -1,6 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  EnvironmentId,
   EventId,
   MessageId,
   type OrchestrationV2DomainEvent,
@@ -36,7 +37,6 @@ import {
   arcRunAttentionMessage,
   describeUnattendedTurnNote,
   hasDoneStatusMarker,
-  isCoveredByAway,
   MAX_DECISION_LOG_ENTRIES,
 } from "./arcRun.ts";
 import {
@@ -166,38 +166,59 @@ it("hasDoneStatusMarker recognises canonical 🟢 Status: Done lines only", () =
   assert.isFalse(hasDoneStatusMarker(undefined));
 });
 
-it("describeUnattendedTurnNote injects authority for Away, Arc, Spec and task runs and skips wakes/helpers", () => {
+it("describeUnattendedTurnNote injects authority for Persistent, Arc, Spec and task runs and skips wakes/helpers", () => {
   const topLevel = {
-    lineage: { parentThreadId: null, relationshipToParent: null },
+    lineage: {
+      parentThreadId: null,
+      relationshipToParent: null,
+      rootThreadId: ThreadId.make("thread:root"),
+    },
     agentTask: undefined,
     arcRun: undefined,
     autonomousRun: undefined,
   };
-  const awayNote = describeUnattendedTurnNote({ thread: topLevel, away: true });
-  assert.include(awayNote, "Global Away is on");
-  assert.include(awayNote, "Production deploys or migrations");
-  assert.include(awayNote, "op decision");
-  assert.notInclude(awayNote, "consult the advisor");
+  const note = describeUnattendedTurnNote({ thread: { ...topLevel, persistent: true } });
+  assert.include(note, "Persistent mode");
+  assert.include(note, "Production deploys or migrations");
+  assert.include(note, "op decision");
+  assert.include(note, "Persistent mode needs no Arc or run");
+  assert.include(note, "Only an explicit request or governing workflow");
+  assert.notInclude(note, "op start");
+  assert.notInclude(note, "consult the advisor");
 
-  assert.strictEqual(describeUnattendedTurnNote({ thread: topLevel, away: false }), "");
+  assert.strictEqual(describeUnattendedTurnNote({ thread: topLevel }), "");
   assert.strictEqual(
-    describeUnattendedTurnNote({ thread: topLevel, away: true, skipForWake: true }),
+    describeUnattendedTurnNote({ thread: { ...topLevel, persistent: true }, skipForWake: true }),
     "",
   );
 
-  // Read-only helpers never receive the top-level Away note.
+  // Read-only helpers never receive the top-level Persistent note.
   const helper = {
     lineage: {
       parentThreadId: ThreadId.make("thread:parent"),
+      rootThreadId: ThreadId.make("thread:parent"),
       relationshipToParent: "subagent" as const,
     },
     agentTask: { role: "scout" as const } as never,
     arcRun: undefined,
     autonomousRun: undefined,
   };
-  assert.strictEqual(describeUnattendedTurnNote({ thread: helper, away: true }), "");
+  assert.strictEqual(describeUnattendedTurnNote({ thread: { ...helper, persistent: true } }), "");
 
-  // Active Spec autonomous run injects from turn 1 even when Away is off.
+  const delegatedFrom = {
+    threadId: ThreadId.make("thread:remote"),
+    environmentId: EnvironmentId.make("env:source"),
+    title: "Lead",
+  };
+  for (const hidden of [
+    { ...topLevel, delegatedFrom },
+    { ...topLevel, lineage: { ...topLevel.lineage, workflowStep: true } },
+    { ...topLevel, lineage: { ...topLevel.lineage, sideChat: true } },
+  ]) {
+    assert.equal(describeUnattendedTurnNote({ thread: { ...hidden, persistent: true } }), "");
+  }
+
+  // Active Spec autonomous run injects from turn 1 even when Persistent is off.
   const now = "2026-11-22T12:00:00.000Z";
   const specRunThread = {
     ...topLevel,
@@ -210,51 +231,61 @@ it("describeUnattendedTurnNote injects authority for Away, Arc, Spec and task ru
       ceilingSince: now,
     },
   };
-  const specNote = describeUnattendedTurnNote({ thread: specRunThread, away: false });
+  // Older projections copied the parent's bounded objective into the child.
+  assert.equal(
+    describeUnattendedTurnNote({
+      thread: { ...helper, autonomousRun: specRunThread.autonomousRun },
+    }),
+    "",
+  );
+  const specNote = describeUnattendedTurnNote({ thread: specRunThread });
   assert.include(specNote, "Spec T3-858");
-  assert.include(specNote, "Unattended authority");
+  assert.include(specNote, "Bounded objective");
   assert.include(specNote, "op decision");
+  assert.include(specNote, "Work through reversible blockers");
+  assert.include(specNote, "op end");
+  assert.include(specNote, "wake trigger");
 });
 
-it.effect("away-off exempts a thread from global Away until away-on or a run starts", () =>
-  Effect.gen(function* () {
-    const orchestrator = yield* Orchestrator.OrchestratorV2;
-    const projections = yield* ProjectionStore.ProjectionStoreV2;
-    const now = yield* DateTime.now;
-    const threadId = yield* createThread("away-opt-out", "Away opt-out");
-    const arcRun = (op: "away-off" | "away-on" | "start" | "end", n: number) =>
-      orchestrator.dispatch({
-        type: "thread.arc-run",
-        commandId: CommandId.make(`cmd:away-opt:${op}:${n}`),
-        threadId,
-        op,
-        ...(op === "start" ? { label: "Pinned" } : {}),
-      });
+const enable = Effect.fn(function* (threadId: ThreadId) {
+  yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+    type: "thread.arc-run",
+    commandId: CommandId.make(`enable:${threadId}`),
+    threadId,
+    op: "persistent-on",
+  });
+});
 
-    assert.isTrue(isCoveredByAway(yield* projections.getThread(threadId), now));
-
-    yield* arcRun("away-off", 1);
-    const off = yield* projections.getThread(threadId);
-    assert.isTrue(off.awayOptOut);
-    assert.isFalse(isCoveredByAway(off, now));
-    assert.strictEqual(describeUnattendedTurnNote({ thread: off, away: true }), "");
-    assert.isTrue((yield* projections.getThreadShell(threadId))?.awayOptOut);
-
-    yield* arcRun("away-on", 2);
-    const on = yield* projections.getThread(threadId);
-    assert.isUndefined(on.awayOptOut);
-    assert.isTrue(isCoveredByAway(on, now));
-    assert.include(describeUnattendedTurnNote({ thread: on, away: true }), "Global Away is on");
-
-    // Ending a run keeps the opt-out; starting one is an explicit "on" and clears it.
-    yield* arcRun("away-off", 3);
-    yield* arcRun("end", 4);
-    assert.isTrue((yield* projections.getThread(threadId)).awayOptOut);
-    yield* arcRun("start", 5);
-    const started = yield* projections.getThread(threadId);
-    assert.isUndefined(started.awayOptOut);
-    assert.strictEqual(started.autonomousRun?.state, "active");
-  }).pipe(Effect.provide(layerTest)),
+it.effect(
+  "only explicit activation changes Persistent, independently of bounded objectives and stance",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* createThread("mode", "Persistent");
+      const arcRun = (op: "away-off" | "away-on" | "persistent-off" | "start" | "pause" | "end") =>
+        orchestrator.dispatch({
+          type: "thread.arc-run",
+          commandId: CommandId.make(`cmd:mode:${op}`),
+          threadId,
+          op,
+          ...(op === "start" ? { label: "Pinned" } : {}),
+        });
+      yield* arcRun("away-on");
+      const ordinary = yield* projections.getThread(threadId);
+      assert.isUndefined(ordinary.persistent);
+      yield* enable(threadId);
+      yield* arcRun("away-off");
+      const on = yield* projections.getThread(threadId);
+      assert.deepEqual(on.stanceChoice, ordinary.stanceChoice);
+      assert.isTrue(on.persistent);
+      assert.isTrue((yield* projections.getThreadShell(threadId))?.persistent);
+      yield* arcRun("start");
+      yield* arcRun("pause");
+      yield* arcRun("persistent-off");
+      assert.isUndefined((yield* projections.getThreadShell(threadId))?.persistent);
+      assert.equal((yield* projections.getThread(threadId)).autonomousRun?.state, "paused");
+    }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(
@@ -407,7 +438,7 @@ it.effect(
 );
 
 it.effect(
-  "under global Away, a non-run thread ending with 🟢 Status: Done is never nudged, while an unfinished one continues",
+  "under Persistent mode, a non-run thread ending with 🟢 Status: Done is never nudged, while an unfinished one continues",
   () =>
     Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -416,7 +447,8 @@ it.effect(
       const doneThread = yield* createThread("away-done", "Finished chat");
       const midThread = yield* createThread("away-mid", "Mid-work chat");
 
-      yield* unattended.setAway(true);
+      yield* enable(doneThread);
+      yield* enable(midThread);
 
       const { completedEvent: doneEvt } = yield* completeTurnWithAssistantText(
         doneThread,
@@ -429,7 +461,7 @@ it.effect(
       ])).messages.filter((m) => m.id.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX));
       assert.strictEqual(doneCont.length, 0);
 
-      // Even a fresh Away sweep leaves a 🟢 Status: Done thread untouched.
+      // Even a fresh Persistent sweep leaves a 🟢 Status: Done thread untouched.
       yield* unattended.sweep;
       const doneAfterSweep = (yield* projections.getThreadRecords(doneThread, [
         "messages",
@@ -452,13 +484,12 @@ it.effect(
 );
 
 it.effect(
-  "DelegatedTaskQuestionReactor grants decision authority and notifies on approvals when global Away is on (without an Arc run)",
+  "DelegatedTaskQuestionReactor grants decision authority and notifies on approvals when Persistent mode is on (without an Arc run)",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
-      const unattended = yield* UnattendedReactor.UnattendedReactor;
       const questionReactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
 
       const parentId = yield* createThread("away-parent", "Parent orchestrator");
@@ -496,7 +527,7 @@ it.effect(
       const childRun = childRuns[childRuns.length - 1]!;
       const now = yield* DateTime.now;
 
-      yield* unattended.setAway(true);
+      yield* enable(parentId);
 
       const requestEvent = (kind: "user_input" | "command") =>
         ({
@@ -530,7 +561,7 @@ it.effect(
       const qWake = parentMsgs.find((m) => m.id.includes("req:away-child:user_input"));
       const aWake = parentMsgs.find((m) => m.id.includes("req:away-child:command"));
       assert.isDefined(qWake);
-      assert.include(qWake!.text, "You answer for this unattended run");
+      assert.include(qWake!.text, "You answer for this Persistent thread");
       assert.notInclude(qWake!.text, "otherwise ask the user");
       assert.isDefined(aWake);
       assert.include(aWake!.text, "blocked on a permission request");
@@ -677,13 +708,12 @@ it.effect(
 );
 
 it.effect(
-  "DelegatedTaskQuestionReactor does not grant unattended authority under global Away to a snoozed parent",
+  "DelegatedTaskQuestionReactor does not grant unattended authority under Persistent mode to a snoozed parent",
   () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
       const sink = yield* EventSink.EventSinkV2;
-      const unattended = yield* UnattendedReactor.UnattendedReactor;
       const questionReactor = yield* DelegatedTaskQuestionReactor.DelegatedTaskQuestionReactor;
 
       const parentId = yield* createThread("settled-away-parent", "Settled Parent");
@@ -719,14 +749,14 @@ it.effect(
       const childRun = (yield* projections.getThreadRecords(childId, ["runs"])).runs[0]!;
       const now = yield* DateTime.now;
 
-      // Snooze parent for 1 hour, then flip Away on
+      // Snooze parent for 1 hour, then flip Persistent on
       yield* orchestrator.dispatch({
         type: "thread.snooze",
         commandId: CommandId.make("cmd:snooze:parent"),
         threadId: parentId,
         snoozedUntil: DateTime.formatIso(DateTime.add(now, { hours: 1 })),
       });
-      yield* unattended.setAway(true);
+      yield* enable(parentId);
 
       const qEvt = {
         id: EventId.make("event:settled-away-child:q"),
@@ -753,24 +783,24 @@ it.effect(
       const qWake = parentMsgs.find((m) => m.id.includes("req:settled-away-child:q"));
       assert.isDefined(qWake);
       assert.include(qWake!.text, "otherwise ask the user");
-      assert.notInclude(qWake!.text, "You answer for this unattended run");
+      assert.notInclude(qWake!.text, "You answer for this Persistent thread");
     }).pipe(Effect.provide(layerTest)),
 );
 
 it.effect(
-  "pre-run Away decisions are preserved on run start, returned on end, and cleared only on a subsequent run",
+  "pre-run Persistent decisions are preserved on run start, returned on end, and cleared only on a subsequent run",
   () =>
     Effect.gen(function* () {
       const metadata = yield* ThreadMetadataMcp.ThreadMetadataMcpService;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const threadId = yield* createThread("away-prerun-decisions", "Away pre-run decisions");
+      const threadId = yield* createThread("away-prerun-decisions", "Persistent pre-run decisions");
       const scope = {
         environmentId: "env:test" as never,
         capabilities: new Set(["orchestration"]),
         thread: { threadId },
       } as never;
 
-      // 1. Log a decision under global Away before any run starts
+      // 1. Log a decision under Persistent mode before any run starts
       yield* metadata.update(scope, {
         action: "arc_run",
         arcRun: {
@@ -784,7 +814,7 @@ it.effect(
         },
       });
 
-      // 2. Starting an autonomous run preserves the pre-run Away decision
+      // 2. Starting an autonomous run preserves the pre-run Persistent decision
       yield* metadata.update(scope, {
         action: "arc_run",
         arcRun: { op: "start", label: "First run" },
@@ -812,7 +842,7 @@ it.effect(
       });
       assert.strictEqual(ended.decisionLog?.length, 2);
 
-      // 4. Log a new pre-run Away decision after run 1 ended, then start run 2:
+      // 4. Log a new pre-run Persistent decision after run 1 ended, then start run 2:
       // run 1's entries are dropped while the new pre-run decision is preserved
       yield* metadata.update(scope, {
         action: "arc_run",
@@ -848,103 +878,146 @@ it.effect(
     ),
 );
 
-it.effect(
-  "delegated Spec lead under global Away gets lead-safe Away turn note and continuation without op decision or op start",
-  () =>
-    Effect.gen(function* () {
-      const leadNote = describeUnattendedTurnNote({
-        thread: {
-          lineage: { parentThreadId: ThreadId.make("thread:parent") },
-          agentTask: { role: "lead" } as never,
-        },
-        away: true,
-      });
-      assert.include(leadNote, "Global Away is on");
-      assert.include(leadNote, "close-out report");
-      assert.notInclude(leadNote, "op decision");
-      assert.notInclude(leadNote, "op start");
-
-      const topLevelNote = describeUnattendedTurnNote({
-        thread: {
-          lineage: { parentThreadId: null },
-        },
-        away: true,
-      });
-      assert.include(topLevelNote, "op decision");
-      assert.include(topLevelNote, "op start");
-
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const sink = yield* EventSink.EventSinkV2;
-      const unattended = yield* UnattendedReactor.UnattendedReactor;
-
-      const parentId = yield* createThread("away-lead-parent", "Parent");
-      yield* orchestrator.dispatch({
-        type: "message.dispatch",
-        commandId: CommandId.make("cmd:msg:alp1"),
-        threadId: parentId,
-        messageId: MessageId.make("msg:alp1"),
-        text: "Launch lead",
-        attachments: [],
-        dispatchMode: { type: "start_immediately" },
+it.effect("a listed fork opts in independently, including recovery, but a side chat cannot", () =>
+  Effect.gen(function* () {
+    const engine = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const reactor = yield* UnattendedReactor.UnattendedReactor;
+    const sourceThreadId = yield* createThread("fork-source");
+    yield* enable(sourceThreadId);
+    const { run } = yield* completeTurnWithAssistantText(
+      sourceThreadId,
+      "source",
+      "🟢 Status: Done",
+    );
+    for (const sideChat of [false, true]) {
+      const targetThreadId = ThreadId.make(`thread:fork-${sideChat}`);
+      yield* engine.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make(`fork:${sideChat}`),
+        sourceThreadId,
+        targetThreadId,
+        sourcePoint: { type: "run", runId: run.id },
+        sideChat,
         createdBy: "user",
         creationSource: "web",
       });
-      const parentRun = (yield* projections.getThreadRecords(parentId, ["runs"])).runs[0]!;
-      yield* orchestrator.dispatch({
-        type: "delegated_task.request",
-        commandId: CommandId.make("delegate:away-lead-child"),
-        parentThreadId: parentId,
-        parentRunId: parentRun.id,
-        parentNodeId: parentRun.rootNodeId!,
-        task: "Lead Spec",
-        completionWake: "always",
-        modelSelection,
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        agentTask: {
-          role: "lead",
-          taskClass: "non-ui",
-          workId: "work:away-lead",
-          attemptId: "attempt-1",
-          workspacePath: "/tmp/away-lead",
-          executionRequirement: "trusted-host-allowed",
-          readOnly: false,
-          executionBoundary: "trusted-host-access",
-          requestFingerprint: "a".repeat(64),
-          policyHash: "b".repeat(64),
-          policyRevision: "1",
-          briefHash: "c".repeat(64),
-          sourceAccess: "scoped-write",
-          toolProfile: "implementation",
-          requested: { instanceId, model: "gpt-5.1-codex", options: [] },
-          assigned: null,
-          effective: { instanceId, model: "gpt-5.1-codex", options: [] },
-        },
-        createdBy: "agent",
-        creationSource: "mcp",
-      });
-      const { subagents } = yield* projections.getThreadRecords(parentId, ["subagents"]);
-      const leadId = subagents.find((c) => c.childThreadId !== null)!.childThreadId!;
-      const leadRun = (yield* projections.getThreadRecords(leadId, ["runs"])).runs[0]!;
-      const now = yield* DateTime.now;
-      const completedEvt = {
-        id: EventId.make("event:away-lead:done"),
-        type: "run.updated",
-        threadId: leadId,
-        runId: leadRun.id,
-        occurredAt: now,
-        payload: { ...leadRun, status: "completed", completedAt: now },
-      } satisfies Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>;
-      yield* sink.write({ events: [completedEvt] });
-      yield* unattended.setAway(true);
-      yield* unattended.handle(completedEvt);
+      const fresh = yield* projections.getThread(targetThreadId);
+      assert.isUndefined(fresh.persistent);
+      assert.isUndefined(fresh.persistentActivation);
+      if (sideChat) {
+        yield* enable(targetThreadId).pipe(Effect.flip);
+        continue;
+      }
+      yield* enable(targetThreadId);
+      const fork = yield* projections.getThread(targetThreadId);
+      assert.include(describeUnattendedTurnNote({ thread: fork }), "Persistent mode");
+      const { completedEvent } = yield* completeTurnWithAssistantText(
+        targetThreadId,
+        "fresh",
+        "🟡 Status: Checkpoint",
+      );
+      yield* reactor.handle(completedEvent);
+      const { messages } = yield* projections.getThreadRecords(targetThreadId, ["messages"]);
+      assert.lengthOf(
+        messages.filter((m) => m.id.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX)),
+        1,
+      );
+    }
+  }).pipe(Effect.provide(layerTest)),
+);
 
-      const leadMsgs = (yield* projections.getThreadRecords(leadId, ["messages"])).messages;
-      const cont = leadMsgs.find((m) => m.id.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX));
-      assert.isDefined(cont);
-      assert.include(cont!.text, "close-out report");
-      assert.notInclude(cont!.text, "op decision");
-      assert.notInclude(cont!.text, "op start");
-    }).pipe(Effect.provide(layerTest)),
+it.effect("a Persistent parent never passes its mode to a delegated Spec lead", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const unattended = yield* UnattendedReactor.UnattendedReactor;
+
+    const parentId = yield* createThread("away-lead-parent", "Parent");
+    yield* enable(parentId);
+    yield* orchestrator.dispatch({
+      type: "thread.arc-run",
+      threadId: parentId,
+      commandId: CommandId.make("lead:task"),
+      op: "start",
+      label: "Bounded",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.arc-run",
+      threadId: parentId,
+      commandId: CommandId.make("lead:decision"),
+      op: "decision",
+      decision: { decision: "Use A", alternative: "B", why: "A fits", howToReverse: "Switch to B" },
+    });
+    yield* orchestrator.dispatch({
+      type: "message.dispatch",
+      commandId: CommandId.make("cmd:msg:alp1"),
+      threadId: parentId,
+      messageId: MessageId.make("msg:alp1"),
+      text: "Launch lead",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" },
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parentRun = (yield* projections.getThreadRecords(parentId, ["runs"])).runs[0]!;
+    yield* orchestrator.dispatch({
+      type: "delegated_task.request",
+      commandId: CommandId.make("delegate:away-lead-child"),
+      parentThreadId: parentId,
+      parentRunId: parentRun.id,
+      parentNodeId: parentRun.rootNodeId!,
+      task: "Lead Spec",
+      completionWake: "always",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      agentTask: {
+        role: "lead",
+        taskClass: "non-ui",
+        workId: "work:away-lead",
+        attemptId: "attempt-1",
+        workspacePath: "/tmp/away-lead",
+        executionRequirement: "trusted-host-allowed",
+        readOnly: false,
+        executionBoundary: "trusted-host-access",
+        requestFingerprint: "a".repeat(64),
+        policyHash: "b".repeat(64),
+        policyRevision: "1",
+        briefHash: "c".repeat(64),
+        sourceAccess: "scoped-write",
+        toolProfile: "implementation",
+        requested: { instanceId, model: "gpt-5.1-codex", options: [] },
+        assigned: null,
+        effective: { instanceId, model: "gpt-5.1-codex", options: [] },
+      },
+      createdBy: "agent",
+      creationSource: "mcp",
+    });
+    const { subagents } = yield* projections.getThreadRecords(parentId, ["subagents"]);
+    const leadId = subagents.find((c) => c.childThreadId !== null)!.childThreadId!;
+    const leadRun = (yield* projections.getThreadRecords(leadId, ["runs"])).runs[0]!;
+    const now = yield* DateTime.now;
+    const completedEvt = {
+      id: EventId.make("event:away-lead:done"),
+      type: "run.updated",
+      threadId: leadId,
+      runId: leadRun.id,
+      occurredAt: now,
+      payload: { ...leadRun, status: "completed", completedAt: now },
+    } satisfies Extract<OrchestrationV2DomainEvent, { type: "run.updated" }>;
+    yield* sink.write({ events: [completedEvt] });
+    const lead = yield* projections.getThread(leadId);
+    assert.isUndefined(lead.persistent);
+    assert.isUndefined(lead.persistentActivation);
+    assert.isUndefined(lead.autonomousRun);
+    assert.isUndefined(lead.decisionLog);
+    yield* enable(leadId).pipe(Effect.flip);
+    yield* unattended.handle(completedEvt);
+
+    const leadMsgs = (yield* projections.getThreadRecords(leadId, ["messages"])).messages;
+    const cont = leadMsgs.find((m) => m.id.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX));
+    assert.isUndefined(cont);
+  }).pipe(Effect.provide(layerTest)),
 );

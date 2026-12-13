@@ -17,7 +17,6 @@ import type { MessageResolver } from "../../i18n/messages";
 import {
   AGENT_BROWSER_BACKEND_SETTINGS_SEARCH_ITEMS,
   APPEARANCE_FEEL_SETTINGS_SEARCH_ITEMS,
-  AWAY_SCHEDULE_SETTINGS_SEARCH_ITEMS,
   DELEGATION_SETTINGS_SEARCH_ITEMS,
   PI_VCC_HYBRID_SETTINGS_SEARCH_ITEMS,
   VERSION_CONTROL_SETTINGS_SEARCH_ITEMS,
@@ -1407,7 +1406,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/browser",
     searchTerms: [msg("agent opens browser device simulator pop into view hide")],
   },
-  ...AWAY_SCHEDULE_SETTINGS_SEARCH_ITEMS,
   ...VERSION_CONTROL_SETTINGS_SEARCH_ITEMS,
   {
     id: "automatic-pull",

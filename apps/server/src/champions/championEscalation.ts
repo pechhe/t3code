@@ -168,7 +168,7 @@ export type EscalationStep = {
    * archived or deleted, or already worked and now idle with no owner wait. Every stuck ensure is one.
    */
   readonly fresh?: boolean | undefined;
-  /** An alarm: the case starts at once, attended or not. */
+  /** An alarm starts the case immediately. */
   readonly start?: boolean | undefined;
 };
 

@@ -768,10 +768,6 @@
       "types": "./src/champions.ts",
       "default": "./src/champions.ts"
     },
-    "./away": {
-      "types": "./src/away.ts",
-      "default": "./src/away.ts"
-    },
     "./slipjay-checkout": {
       "types": "./src/slipJayCheckout.ts",
       "default": "./src/slipJayCheckout.ts"

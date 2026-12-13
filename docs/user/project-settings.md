@@ -75,12 +75,10 @@ Champions list explains what every champion does.
 Every finding that needs work opens a **case** in your Inbox: a new problem, a
 metric that left its target, a goal score below target (7 unless the definition sets
 another), an alarm, or a champion that is stuck. The case's first turn carries
-everything an agent needs to diagnose it, fix it, write a Spec or ask you. While you
-are attended a case waits for you: choose a model and press **Investigate & fix
-here**, or reply. While you are away, a case starts on its own, and switching to Away
-starts every case that has not run yet. A metric can carry an **alarm** value beyond
-its target: reaching it, or failing to read twice in a row, starts its case at once,
-even while you are attended. A case agent asks you in its own thread when only you
+everything an agent needs to diagnose it, fix it, write a Spec or ask you. A case
+waits for you: choose a model and press **Investigate & fix here**, or reply. A
+metric can carry an **alarm** value beyond its target: reaching it, or failing to
+read twice in a row, starts its case at once. A case agent asks you in its own thread when only you
 can decide, and closes the finding when it is fixed. A reading back in target closes
 its finding only if its case never ran; once an agent has worked it, the agent closes
 it.

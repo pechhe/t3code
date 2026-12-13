@@ -1,6 +1,5 @@
 import {
   BackgroundActivityProfile,
-  EnvironmentId,
   BackgroundActivityProfileSelection,
   ExecutionEnvironmentDescriptor,
   HostPressureLevel,
@@ -20,8 +19,6 @@ import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as UnattendedReactor from "../../../orchestration-v2/UnattendedReactor.ts";
-import * as PeerEnvironments from "../../../peers/PeerEnvironments.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
@@ -78,8 +75,6 @@ const EnvironmentReadTool = Tool.make("t3_environment_read", {
     label: Schema.String,
     serverVersion: Schema.String,
     platform: ExecutionEnvironmentDescriptor.fields.platform,
-    /** Whether every thread here keeps working without the person: `t3_environment_set_away`. */
-    away: Schema.Boolean,
     preferences: Schema.Struct(PreferenceFields),
     /** Absent from older servers. */
     machine: Schema.optionalKey(Machine),
@@ -100,27 +95,6 @@ const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update"
     sourceControlWritingStyle: ServerSettingsPatch.fields.sourceControlWritingStyle,
   }),
   success: Schema.Struct(PreferenceFields),
-}).annotate(Tool.Destructive, false);
-const EnvironmentSetAwayTool = Tool.make("t3_environment_set_away", {
-  ...shared,
-  dependencies: [
-    ...shared.dependencies,
-    UnattendedReactor.UnattendedReactor,
-    PeerEnvironments.PeerEnvironments,
-  ],
-  description:
-    "Turn Away on or off for every thread on this environment and every linked one: while it is on, T3 answers their free-text questions with the away answer and continues their finished turns. Turn it on when the person says they are stepping away, and off only when they ask. Live full-access or default caller thread only.",
-  parameters: Schema.Struct({ away: Schema.Boolean }),
-  success: Schema.Struct({
-    environments: Schema.Array(
-      Schema.Struct({
-        environmentId: EnvironmentId,
-        /** Null when the environment could not be reached or refused. */
-        away: Schema.NullOr(Schema.Boolean),
-        error: Schema.optional(Schema.String),
-      }),
-    ),
-  }),
 }).annotate(Tool.Destructive, false);
 // A secret is never a plain value: settings.json holds plain values as written.
 const McpValueRead = Schema.Union([Schema.String, Schema.Struct({ stored: Schema.Boolean })]);
@@ -179,7 +153,6 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
 export const EnvironmentToolkit = Toolkit.make(
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
-  EnvironmentSetAwayTool,
   McpServersReadTool,
   McpServerUpdateTool,
 );

@@ -15,7 +15,7 @@ export const MAX_CONTINUATION_CHAIN = 3;
 // Only continuations in quick succession count as a loop; a slow chain is a thread still working.
 const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
 
-/** A run T3 started on its own to keep a thread going, after a restart or while Away. */
+/** A run T3 started on its own to keep a thread going, after a restart or in Persistent mode. */
 export function isServerContinuationRun(
   run: Pick<OrchestrationV2Run, "restartContinuationOfRunId" | "userMessageId">,
 ): boolean {

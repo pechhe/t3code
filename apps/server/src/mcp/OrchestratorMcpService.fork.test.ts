@@ -459,6 +459,7 @@ describe("OrchestratorMcpService", () => {
         ...liveThreadShell(ThreadId.make(`thread:mcp-standing-${state}`), { activeRunId: null }),
         status: "completed" as const,
         standing: { state },
+        ...(state === "working" ? { persistent: true as const } : {}),
       }));
       const byId = new Map(shells.map((shell) => [shell.id, shell]));
       const layerDependencies = Layer.mergeAll(
@@ -515,6 +516,7 @@ describe("OrchestratorMcpService", () => {
           const read = yield* service.readThread(caller, { threadId: shell.id } as never);
           const waited = yield* service.waitForThread(caller, { threadId: shell.id });
           assert.deepEqual(read.thread.standing, shell.standing);
+          assert.equal(read.thread.persistent, shell.persistent);
           assert.deepEqual(waited.standing, shell.standing);
           assert.deepEqual(
             listed.threads.find((thread) => thread.threadId === shell.id)?.standing,

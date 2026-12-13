@@ -30,6 +30,8 @@ import {
   canMarkLatestRunUnread,
   isThreadTriageAction,
   threadActionRequiresOperate,
+  threadCanStartBoundedRun,
+  boundedRunLabel,
   type ThreadActionMenuId,
 } from "../components/threadActionMenu.logic";
 import { openLinkForgeItemDialog } from "../components/forgeItem/LinkForgeItemDialog";
@@ -122,6 +124,9 @@ export function useThreadActionMenu(input: {
   const regenerateThreadTitle = useOrchestrationCommand(threadEnvironment.regenerateTitle, {
     reportFailure: false,
   });
+  const setAutonomousRun = useOrchestrationCommand(threadEnvironment.setAutonomousRun, {
+    reportFailure: false,
+  });
   const handleNewThread = useNewThreadHandler();
   const confirmThreadDelete = useClientSettings((s) => s.confirmThreadDelete);
   const confirmThreadArchive = useClientSettings((s) => s.confirmThreadArchive);
@@ -189,6 +194,7 @@ export function useThreadActionMenu(input: {
         threadCanStartHandoff(thread.handoff) && readCanMoveThreads(threadRef.environmentId),
       canTurnIntoProject: canTurnThreadIntoProject(threadRef),
       canLinkForgeItem,
+      canStartBoundedRun: threadCanStartBoundedRun(thread),
     });
     const run = async (action: ThreadActionMenuId) => {
       const api = readLocalApi();
@@ -343,6 +349,18 @@ export function useThreadActionMenu(input: {
         case "export-transcript":
           openExportTranscriptDialog(threadRef);
           return;
+        case "start-bounded-run": {
+          // Read again: a run can start or end, here or elsewhere, while the menu is open.
+          const current = readThreadShell(threadRef);
+          if (!current || !threadCanStartBoundedRun(current)) return;
+          await reportFailure(m(msg("Failed to start bounded run")), () =>
+            setAutonomousRun({
+              environmentId: threadRef.environmentId,
+              input: { threadId: threadRef.threadId, op: "start", label: boundedRunLabel(current) },
+            }),
+          );
+          return;
+        }
         case "turn-into-project": {
           const result = await turnThreadIntoProject(threadRef);
           if (result._tag === "Success") {

@@ -136,6 +136,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   parkedWaitWoke: "keep",
   arcRun: "keep",
   autonomousRun: "keep",
+  persistent: "keep",
   awayOptOut: "keep",
   workspaceAttachments: "keep",
   standing: "keep",

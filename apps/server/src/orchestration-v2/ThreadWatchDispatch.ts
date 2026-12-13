@@ -20,7 +20,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Ref from "effect/Ref";
-import type { ServerSettingsService } from "../serverSettings.ts";
 import { runWaitDeadlineRefusal } from "./arcRun.ts";
 import type { EffectOutboxError, PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
 import {
@@ -70,7 +69,6 @@ interface ThreadWatchDispatchDeps<
   TCancelError,
   TFollowupError,
 > extends OrchestrationDispatchDeps {
-  readonly serverSettings: Pick<ServerSettingsService["Service"], "getSettings">;
   readonly nextTurnItemOrdinal: NextTurnItemOrdinal;
   readonly childAwaitsRestartContinuation: (
     runs: ReadonlyArray<OrchestrationV2Run>,
@@ -98,7 +96,6 @@ interface ThreadWatchDispatchDeps<
 export function makeThreadWatchDispatch<TMessageError, TCancelError, TFollowupError>({
   projectionStore,
   nextTurnItemOrdinal,
-  serverSettings,
   emit,
   getProjectionWithPendingEvents,
   dispatchMessage,
@@ -165,10 +162,6 @@ export function makeThreadWatchDispatch<TMessageError, TCancelError, TFollowupEr
         ownerWait: {
           question: target.question,
           startedAt: DateTime.formatIso(now),
-          setWhileAway: yield* serverSettings.getSettings.pipe(
-            Effect.map((settings) => settings.away),
-            Effect.orElseSucceed(() => false),
-          ),
         },
       });
     }

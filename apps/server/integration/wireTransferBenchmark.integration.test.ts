@@ -130,7 +130,6 @@ import * as SavedSecrets from "../src/secrets/SavedSecrets.ts";
 import * as SlipJayLandings from "../src/project/SlipJayLandings.ts";
 import * as SlipJayReleases from "../src/project/SlipJayReleases.ts";
 import * as SlipJaySettings from "../src/project/SlipJaySettings.ts";
-import * as UnattendedReactor from "../src/orchestration-v2/UnattendedReactor.ts";
 import * as WeaveSignIn from "../src/weave/WeaveSignIn.ts";
 import * as WorkspaceAttachments from "../src/orchestration-v2/WorkspaceAttachments.ts";
 import * as GuestShareService from "../src/guest/GuestShareService.ts";
@@ -1380,7 +1379,6 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
         Layer.mock(SlipJayLandings.SlipJayLandings)({}),
         Layer.mock(SlipJayReleases.SlipJayReleases)({}),
         Layer.mock(SlipJaySettings.SlipJaySettings)({}),
-        Layer.mock(UnattendedReactor.UnattendedReactor)({ onOwnerMessage: () => Effect.void }),
         Layer.mock(WeaveSignIn.WeaveSignIn)({}),
         Layer.mock(WorkspaceAttachments.WorkspaceAttachments)({}),
         Layer.mock(PortScanner.PortDiscovery)({ trackAgent: () => () => undefined }),

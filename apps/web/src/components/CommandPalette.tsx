@@ -67,7 +67,6 @@ import {
   ArrowLeftIcon,
   BotIcon,
   CalendarClockIcon,
-  MoonIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -140,7 +139,6 @@ import { sourceControlEnvironment } from "../state/sourceControl";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
-import { useAway } from "../state/away";
 import { useScratchProject } from "../hooks/useScratchProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
@@ -468,7 +466,6 @@ function OpenCommandPaletteDialog(props: {
   ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
-  const away = useAway();
   const gt = useGT();
   const messages = useMessages();
   const router = useRouter();
@@ -1994,17 +1991,6 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         await navigate({ to: "/issues", search: readIssueListPreferences() });
       },
-    });
-  }
-
-  if (away.total > 0) {
-    actionItems.push({
-      kind: "action",
-      value: "action:away",
-      searchTerms: ["away", "unattended", "back"],
-      title: away.next ? gt`Turn Away on` : gt`Turn Away off`,
-      icon: <MoonIcon className={ITEM_ICON_CLASS} />,
-      run: async () => away.toggle(),
     });
   }
 

@@ -500,8 +500,6 @@ it.effect(
           messageId: parkedMessage.id,
           slashCommand: false,
           goalCommand: false,
-          getAway: Effect.succeed(false),
-          getThread: () => Effect.succeed(thread),
         });
         assert.match(note, /run deadline .* has passed/);
         for (const run of runs.filter(
@@ -518,7 +516,7 @@ it.effect(
 );
 
 it.layer(layerTest)("ArcRunReactor", (it) => {
-  it.effect("wakes a completed Arc run with Away off, naming the Arc and its role", () =>
+  it.effect("wakes a completed Arc run naming the Arc and its role", () =>
     Effect.gen(function* () {
       const reactor = yield* ArcRunReactor.ArcRunReactor;
       const { threadId, number, run } = yield* setup("wake");
@@ -1657,17 +1655,15 @@ it.layer(layerTest)("ArcRunReactor", (it) => {
     }),
   );
 
-  it.effect("a Spec lead's turn-end goes to its Arc lead, with Away on, not back to itself", () =>
+  it.effect("a Spec lead's turn-end goes to its Arc lead, not back to itself", () =>
     Effect.gen(function* () {
       const unattended = yield* UnattendedReactor.UnattendedReactor;
       const parent = yield* setup("arc-parent");
       const child = yield* setup("spec-lead", { arc: false });
       yield* delegateTo(parent.threadId, child.threadId);
-      yield* unattended.setAway(true);
       yield* unattended.handle(yield* finish(child.run));
       const { messages } = yield* records(child.threadId);
       assert.isFalse(messages.some((message) => message.id.includes("unattended-continuation")));
-      yield* unattended.setAway(false);
     }),
   );
 

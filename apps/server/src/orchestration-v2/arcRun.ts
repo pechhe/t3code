@@ -1,6 +1,8 @@
 /* oxlint-disable t3code/no-em-dash-copy -- model-facing prompt instructions, not UI copy */
 import {
   autonomousRunDeadlineAt,
+  isDelegatedAppThread,
+  isListedThreadLineage,
   type OrchestrationV2AppThread,
   type OrchestrationV2Notification,
   type OrchestrationV2ProviderThread,
@@ -12,7 +14,7 @@ import {
   type OrchestrationV2ThreadDecisionEntry,
   type OrchestrationV2TurnItem,
   type RunId,
-  type ThreadId,
+  type CommandId,
 } from "@t3tools/contracts";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -43,23 +45,13 @@ export const HARD_STOP_BOUNDARY =
 /** Answers an autonomous or Arc lead's own question: true whether or not the owner is at his desk. */
 export const ARC_RUN_ANSWER = `This thread is running autonomously, so you decide reversible choices yourself from the evidence, testing and the governing intent — including UI/UX look-and-feel on develop, previews or behind gates. Log each consequential assumption or decision with t3_thread_update (action arc_run, op decision). Hold only what is truly hard to reverse (${HARD_STOP_BOUNDARY}) with a watch on the owner, and carry on with all other work.`;
 
-/** Answers a question while global Away is on. */
-export const AWAY_ANSWER = `The owner is away and this thread is unattended, so nobody will answer questions. Decide reversible choices yourself from the evidence, testing and the governing intent — including UI/UX look-and-feel on develop, previews or behind gates. Log each consequential assumption or decision with t3_thread_update (action arc_run, op decision). Hold only what is truly hard to reverse (${HARD_STOP_BOUNDARY}) as an owner wait, and carry on with all other work.`;
+const AUTHORITY = `Stay within existing scope, permissions and delegation stance. Decide reversible choices from evidence and testing. Log consequential decisions and assumptions with t3_thread_update (action arc_run, op decision) and report them at close-out. Never grant approvals. For hard-to-reverse actions (${HARD_STOP_BOUNDARY}), wait on the owner with watch({kind: "owner", question}) and continue only independent authorised work.`;
 
-/** Answers a delegated Spec lead's question while global Away is on (delegated threads cannot call op decision/start). */
-export const AWAY_LEAD_ANSWER = `The owner is away and this thread is unattended, so nobody will answer questions. Decide reversible choices yourself from the evidence, testing and the governing intent — including UI/UX look-and-feel on develop, previews or behind gates. Record each consequential assumption or decision in your close-out report. Hold only what is truly hard to reverse (${HARD_STOP_BOUNDARY}) as an owner wait, and carry on with all other work.`;
+const AUTONOMOUS_AUTHORITY_NOTE = `Bounded objective: ${AUTHORITY} Honour steering without losing unfinished commitments. Work through reversible blockers and keep making progress within your deadline. Record checkpoints. Continue until the outcome is complete (call op end), only hard owner holds remain, or you must wait with a real wake trigger such as a child result or watch. Park rather than poll.`;
 
-/** Continuation prompt when a non-run thread stops mid-work while global Away is on. */
-export const AWAY_CONTINUE_PROMPT = `This automatic wake is not a new request. This thread is unattended while the owner is away. If the requested outcome is already complete, do not repeat the report or start more work: end with a '🟢 Status: Done' line. Otherwise continue only the remaining work: decide reversible choices yourself by judgement or testing, log consequential assumptions or decisions with t3_thread_update (action arc_run, op decision), and start an autonomous run (op start) if multi-step work remains. End with a '🟢 Status: Done' line (listing the decisions and assumptions made) once finished, or record an owner watch if only hard-to-reverse holds (${HARD_STOP_BOUNDARY}) remain.`;
+const PERSISTENT_TURN_NOTE = `Persistent mode is on for this thread. ${AUTHORITY} Answer questions and follow steering without silently dropping unfinished commitments. Continue only authorised work; after a restart or compaction, check what already happened before retrying. Persistent mode needs no Arc or run. Never start a run for an ordinary request, recovery, a decision log entry or a wait. Only an explicit request or governing workflow can authorise a new bounded run. Honour any existing run's deadline and holds. When waiting on a child, watch or approval, end the turn without polling. When finished, end with 🟢 Status: Done and rest until a new request.`;
 
-/** Continuation prompt when a delegated Spec lead stops mid-work while global Away is on. */
-export const AWAY_LEAD_CONTINUE_PROMPT = `This automatic wake is not a new request. This thread is unattended while the owner is away. If the requested outcome is already complete, do not repeat the report or start more work: end with a '🟢 Status: Done' line. Otherwise continue only the remaining work: decide reversible choices yourself by judgement or testing, and record consequential assumptions or decisions in your close-out report. End with a '🟢 Status: Done' line (listing the decisions and assumptions made) once finished, or record an owner watch if only hard-to-reverse holds (${HARD_STOP_BOUNDARY}) remain.`;
-
-const AUTONOMOUS_AUTHORITY_NOTE = `Unattended authority: decide reversible choices yourself from evidence, testing and governing intent — including UI/UX look-and-feel on develop, previews or behind gates (show screenshots in your report). Hold only hard-to-reverse actions (${HARD_STOP_BOUNDARY}). Log each consequential assumption or decision with t3_thread_update (action arc_run, op decision) and surface the full list in your closing report. Do not stop until the work is finished (call op end) or only hard-to-reverse holds remain.`;
-
-const AWAY_TURN_NOTE = `Global Away is on: the owner is away and this thread is unattended. Decide reversible choices yourself from evidence, testing and governing intent — including UI/UX look-and-feel on develop, previews or behind gates (show screenshots in your report). Hold only hard-to-reverse actions (${HARD_STOP_BOUNDARY}) using watch {kind: "owner"}. Log consequential assumptions or decisions with t3_thread_update (action arc_run, op decision) and surface them in your closing report. If multi-step work remains, start an autonomous run with t3_thread_update (action arc_run, op start) and call op end when finished; otherwise finish with a '🟢 Status: Done' line.`;
-
-const AWAY_LEAD_TURN_NOTE = `Global Away is on: the owner is away and this thread is unattended. Decide reversible choices yourself from evidence, testing and governing intent — including UI/UX look-and-feel on develop, previews or behind gates (show screenshots in your report). Hold only hard-to-reverse actions (${HARD_STOP_BOUNDARY}) using watch {kind: "owner"}. Record consequential assumptions or decisions in your close-out report, and finish with a '🟢 Status: Done' line once complete.`;
+export const PERSISTENT_CONTINUE_PROMPT = `This automatic wake is not a new request. Check the current state. If finished, do not repeat the report or start new work; end with 🟢 Status: Done. If waiting, rest. Otherwise continue only the remaining work.\n\n${PERSISTENT_TURN_NOTE}`;
 
 export type AnyThreadRun = OrchestrationV2ThreadArcRun | OrchestrationV2ThreadAutonomousRun;
 
@@ -115,9 +107,14 @@ export const isDelegatedTaskDone = (status: OrchestrationV2Subagent["status"]) =
 export const isArcRunObject = (run: AnyThreadRun | undefined): run is OrchestrationV2ThreadArcRun =>
   run !== undefined && "arc" in run;
 
+// Legacy child projections could contain their parent's objective, never their own.
 export const activeRunOf = (
-  thread: Pick<OrchestrationV2AppThread, "arcRun" | "autonomousRun">,
-): AnyThreadRun | undefined => thread.arcRun ?? thread.autonomousRun;
+  thread: Pick<OrchestrationV2AppThread, "arcRun" | "autonomousRun"> &
+    Partial<Pick<OrchestrationV2AppThread, "lineage" | "agentTask">>,
+): AnyThreadRun | undefined =>
+  thread.lineage?.relationshipToParent === "subagent" || thread.agentTask !== undefined
+    ? undefined
+    : (thread.arcRun ?? thread.autonomousRun);
 
 export const hasActiveRun = (
   thread: Pick<OrchestrationV2AppThread, "arcRun" | "autonomousRun">,
@@ -129,7 +126,7 @@ export const isArcRunHeld = (run: AnyThreadRun | undefined) =>
 
 export const isThreadRunHeld = (
   thread: Pick<OrchestrationV2AppThread, "arcRun" | "autonomousRun">,
-): boolean => isArcRunHeld(thread.arcRun) || isArcRunHeld(thread.autonomousRun);
+): boolean => isArcRunHeld(activeRunOf(thread));
 
 export function withoutThreadRun(thread: OrchestrationV2AppThread): OrchestrationV2AppThread {
   const { arcRun: _arcRun, autonomousRun: _autonomousRun, ...rest } = thread;
@@ -140,25 +137,32 @@ export function withoutThreadRun(thread: OrchestrationV2AppThread): Orchestratio
 export const hasDoneStatusMarker = (text: string | undefined): boolean =>
   text !== undefined && DONE_STATUS_LINE.test(text);
 
-const PAUSED_STATUS_LINE =
-  /(?:^|\r?\n)[ \t]*(?:🟡[ \t]*Status:[ \t]*Checkpoint|🔴[ \t]*Status:[ \t]*Waiting on you)\b/;
+export const hasCheckpointMarker = (text: string): boolean =>
+  /(?:^|\r?\n)\s*🟡\s*Status:\s*Checkpoint\b/.test(text);
 
-export const hasPausedStatusMarker = (text: string | undefined): boolean =>
-  text !== undefined && PAUSED_STATUS_LINE.test(text);
+export const hasOwnerHoldMarker = (text: string | undefined): boolean =>
+  text !== undefined && /(?:^|\r?\n)\s*🔴\s*Status:\s*Waiting on you\b/.test(text);
 
-/** Away covers every top-level thread and standalone Spec lead (not read-only or writing helpers). */
-const isAwayEligibleThread = (thread: {
-  readonly lineage: Pick<OrchestrationV2AppThread["lineage"], "parentThreadId">;
-  readonly agentTask?: OrchestrationV2AppThread["agentTask"] | undefined;
-}): boolean =>
-  (thread.lineage.parentThreadId === null && thread.agentTask === undefined) ||
-  thread.agentTask?.role === "lead";
+type ModeThread = Pick<
+  OrchestrationV2AppThread,
+  "lineage" | "agentTask" | "delegatedFrom" | "handoff" | "persistent" | "arcRun" | "autonomousRun"
+>;
 
-/** Away covers every eligible thread that is live, unsettled and not snoozed. */
-export function isCoveredByAway(thread: OrchestrationV2AppThread, now: DateTime.Utc): boolean {
+/** A listed fork has its own owner; a linked task can have a parent without a local lineage edge. */
+export function persistentEligible(thread: ModeThread): boolean {
   return (
-    isAwayEligibleThread(thread) &&
-    thread.awayOptOut !== true &&
+    isListedThreadLineage(thread.lineage) &&
+    !isDelegatedAppThread(thread) &&
+    thread.agentTask === undefined &&
+    (thread.handoff === undefined || thread.handoff.state === "failed")
+  );
+}
+
+export function isPersistentThread(thread: OrchestrationV2AppThread, now: DateTime.Utc): boolean {
+  return (
+    thread.persistent === true &&
+    persistentEligible(thread) &&
+    activeRunOf(thread) === undefined &&
     thread.archivedAt === null &&
     thread.deletedAt === null &&
     thread.settledOverride !== "settled" &&
@@ -260,7 +264,7 @@ export function latestArcRunTurn(
 }
 
 /** Whether something already promises to bring this thread back, so a wake would only make it poll. */
-function arcRunHasNextTrigger(state: ArcRunState): boolean {
+export function arcRunHasNextTrigger(state: ArcRunState): boolean {
   const { thread, runs } = state;
   if (runs.some((run) => LIVE_RUN.has(run.status))) return true;
   // The owner's answer brings back a lead waiting on its owner.
@@ -378,21 +382,9 @@ function describeAnyRun(run: AnyThreadRun): string {
   return isArcRunObject(run) ? describeArcRun(run) : describeAutonomousRun(run);
 }
 
-/**
- * The turn-start unattended / autonomous-run note injected on ordinary turns whenever either
- * global Away is on or the thread holds an active Arc or autonomous run.
- */
 export function describeUnattendedTurnNote(input: {
-  readonly thread: {
-    readonly arcRun?: OrchestrationV2ThreadArcRun | undefined;
-    readonly autonomousRun?: OrchestrationV2ThreadAutonomousRun | undefined;
-    readonly lineage: Pick<OrchestrationV2AppThread["lineage"], "parentThreadId">;
-    readonly agentTask?: OrchestrationV2AppThread["agentTask"] | undefined;
-    readonly awayOptOut?: true | undefined;
-  };
-  readonly away: boolean;
+  readonly thread: ModeThread;
   readonly skipForWake?: boolean;
-  readonly reportsToParentRun?: boolean;
 }): string {
   if (input.skipForWake === true) return "";
   const run = activeRunOf(input.thread);
@@ -400,15 +392,9 @@ export function describeUnattendedTurnNote(input: {
     const summary = describeAnyRun(run);
     return run.state === "active" ? `${summary}\n\n${AUTONOMOUS_AUTHORITY_NOTE}` : summary;
   }
-  if (
-    input.away &&
-    input.reportsToParentRun !== true &&
-    input.thread.awayOptOut !== true &&
-    isAwayEligibleThread(input.thread)
-  ) {
-    return input.thread.agentTask !== undefined ? AWAY_LEAD_TURN_NOTE : AWAY_TURN_NOTE;
-  }
-  return "";
+  return input.thread.persistent === true && persistentEligible(input.thread)
+    ? PERSISTENT_TURN_NOTE
+    : "";
 }
 
 function formatDecisionLog(
@@ -608,16 +594,31 @@ export function evaluateRunOnMessageDispatch(input: {
 export function evaluateRunOnStop(input: {
   readonly thread: OrchestrationV2AppThread;
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
+  readonly command: { readonly commandId: CommandId };
   readonly now: DateTime.Utc;
 }): {
   readonly cancelWakeRunIds: ReadonlyArray<RunId>;
   readonly updatedThread?: OrchestrationV2AppThread;
 } {
   const run = activeRunOf(input.thread);
-  if (run === undefined) return { cancelWakeRunIds: [] };
+  if (run === undefined && input.thread.persistent !== true) return { cancelWakeRunIds: [] };
   const cancelWakeRunIds = input.runs
-    .filter((r) => r.status === "queued" && r.userMessageId.startsWith(ARC_RUN_WAKE_MESSAGE_PREFIX))
+    .filter(
+      (r) =>
+        r.status === "queued" &&
+        (r.userMessageId.startsWith(ARC_RUN_WAKE_MESSAGE_PREFIX) ||
+          r.userMessageId.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX)),
+    )
     .map((r) => r.id);
+  if (run === undefined)
+    return {
+      cancelWakeRunIds,
+      updatedThread: {
+        ...input.thread,
+        persistentActivation: input.command.commandId,
+        updatedAt: input.now,
+      },
+    };
   const { resumed: _resumed, ...rest } = run;
   const pausedRun = { ...rest, state: "paused" as const };
   const updatedThread: OrchestrationV2AppThread = isArcRunObject(run)
@@ -665,43 +666,23 @@ export function arcRunClaimsSpec(
   return arcRun.current === specNumber;
 }
 
-/** Thin hook called by ProviderTurnStartService to compute the turn-start unattended/run note. */
-export const resolveUnattendedTurnNote = Effect.fnUntraced(function* <E1, E2>(input: {
-  readonly thread: {
-    readonly arcRun?: OrchestrationV2ThreadArcRun | undefined;
-    readonly autonomousRun?: OrchestrationV2ThreadAutonomousRun | undefined;
-    readonly lineage: Pick<OrchestrationV2AppThread["lineage"], "parentThreadId">;
-    readonly agentTask?: OrchestrationV2AppThread["agentTask"] | undefined;
-    readonly awayOptOut?: true | undefined;
-  };
+export const resolveUnattendedTurnNote = Effect.fnUntraced(function* (input: {
+  readonly thread: ModeThread;
   readonly slashCommand: boolean;
   readonly goalCommand: boolean;
   readonly messageId: string;
   readonly parkedWake?: boolean;
-  readonly getAway: Effect.Effect<boolean, E1>;
-  readonly getThread: (threadId: ThreadId) => Effect.Effect<OrchestrationV2AppThread, E2>;
 }) {
   if (input.slashCommand) return "";
-  const away = yield* input.getAway;
-  const parentLeadId = away ? arcLeadThreadId(input.thread) : undefined;
-  const reportsToParentRun =
-    parentLeadId === undefined
-      ? false
-      : yield* input.getThread(parentLeadId).pipe(
-          Effect.map((parent) => activeRunOf(parent) !== undefined),
-          Effect.orElseSucceed(() => false),
-        );
   const run = activeRunOf(input.thread);
   const deadline =
     run === undefined || input.goalCommand ? "" : deadlineTurnNote(run, yield* DateTime.now);
   const unattended = describeUnattendedTurnNote({
     thread: input.thread,
-    away,
     skipForWake:
       input.goalCommand ||
       input.messageId.startsWith(ARC_RUN_WAKE_MESSAGE_PREFIX) ||
       input.messageId.startsWith(UNATTENDED_CONTINUATION_MESSAGE_PREFIX),
-    reportsToParentRun,
   });
   const parkedWake =
     run !== undefined && input.parkedWake === true && !input.goalCommand

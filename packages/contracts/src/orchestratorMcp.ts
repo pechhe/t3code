@@ -660,6 +660,7 @@ export const OrchestratorMcpThreadDetail = Schema.Struct({
   /** Absent from linked environments that predate it. */
   pendingBackgroundTasks: Schema.optional(Schema.Array(OrchestratorMcpThreadBackgroundTask)),
   arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
+  persistent: Schema.optional(Schema.Literal(true)),
   autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
   decisionLog: Schema.optional(Schema.Array(OrchestrationV2ThreadDecisionEntry)),
   createdAt: IsoDateTime,

@@ -267,8 +267,8 @@ export interface EnvironmentThreadShell {
   readonly workItem?: import("@t3tools/contracts").OrchestrationV2ThreadWorkItem | null;
   readonly arcRun?: import("@t3tools/contracts").OrchestrationV2ThreadArcRun | null;
   readonly autonomousRun?: import("@t3tools/contracts").OrchestrationV2ThreadAutonomousRun | null;
-  /** The owner turned unattended off for this thread while global Away is on. */
-  readonly awayOptOut?: boolean;
+  /** The owner left this top-level thread responsible for its work across turns. */
+  readonly persistent?: boolean;
   readonly isDelegatedTask?: boolean;
   /** Slot in the user-arranged pinned order; null for keyless (legacy) pins. */
   readonly pinOrderKey: string | null;
@@ -473,7 +473,7 @@ export function presentThreadShell(
     workItem: thread.workItem ?? null,
     arcRun: thread.arcRun ?? null,
     autonomousRun: thread.autonomousRun ?? null,
-    awayOptOut: thread.awayOptOut === true,
+    persistent: thread.persistent === true,
     isDelegatedTask:
       thread.agentTask !== undefined || thread.lineage.relationshipToParent === "subagent",
     pinOrderKey: thread.pinOrderKey ?? null,

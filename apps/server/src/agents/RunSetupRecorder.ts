@@ -34,7 +34,6 @@ import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
-import { ServerSettingsService } from "../serverSettings.ts";
 import * as AgentConfigCheckout from "./AgentConfigCheckout.ts";
 import { agentPolicyRoot } from "./agentPolicyRoot.ts";
 import * as Policy from "./AgentPolicyService.ts";
@@ -132,13 +131,11 @@ const skillsIn = Effect.fn("RunSetupRecorder.skillsIn")(function* (
 export const captureRunSetup = Effect.fn("RunSetupRecorder.captureRunSetup")(function* (input: {
   readonly run: Pick<OrchestrationV2Run, "id" | "threadId" | "modelSelection"> &
     Partial<Pick<OrchestrationV2Run, "ordinal">>;
-  readonly thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource">;
+  readonly thread: Pick<OrchestrationV2AppThread, "lineage" | "creationSource" | "persistent">;
   readonly workingDirectory: string | null;
   /** The run's model capabilities from the provider snapshot, or null when unknown. */
   readonly capabilities: ModelCapabilities | null;
   readonly policy: (root: string) => Effect.Effect<{ hash: string; sourceRevision: string } | null>;
-  /** Whether Away was on as the run started. */
-  readonly away: boolean;
 }) {
   const path = yield* Path.Path;
   const root = Option.getOrNull(yield* agentPolicyRoot);
@@ -177,7 +174,7 @@ export const captureRunSetup = Effect.fn("RunSetupRecorder.captureRunSetup")(fun
               selections: input.run.modelSelection.options,
             }),
           ) ?? []),
-    away: input.away,
+    persistent: input.thread.persistent === true,
   } satisfies RunSetupRecord;
 });
 
@@ -326,7 +323,6 @@ export const make = Effect.gen(function* () {
   const projects = yield* ProjectStore.ProjectStoreV2;
   const policyService = yield* Policy.AgentPolicyService;
   const providers = yield* ProviderRegistry.ProviderRegistry;
-  const settings = yield* ServerSettingsService;
   const routingDecisions = yield* Effect.serviceOption(RoutingDecisions.RoutingDecisions);
   const sql = yield* SqlClient.SqlClient;
   const context = yield* Effect.context<
@@ -359,12 +355,7 @@ export const make = Effect.gen(function* () {
       const provider = (yield* providers.getProviders).find(
         (candidate) => candidate.instanceId === run.modelSelection.instanceId,
       );
-      const away = yield* settings.getSettings.pipe(
-        Effect.map((current) => current.away),
-        Effect.orElseSucceed(() => false),
-      );
       const record = yield* captureRunSetup({
-        away,
         run,
         thread,
         workingDirectory:

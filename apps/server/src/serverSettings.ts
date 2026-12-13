@@ -214,11 +214,18 @@ function migrateProviderDisplayNames(settings: ServerSettings): ServerSettings {
   return { ...settings, providerInstances, providerDisplayNamesMigrated: true };
 }
 
+// Keep old clients and settings files readable without reviving environment-wide automation.
+function disableLegacyAway(settings: ServerSettings): ServerSettings {
+  if (!settings.away && !settings.awaySchedule.enabled) return settings;
+  return { ...settings, away: false, awaySchedule: { ...settings.awaySchedule, enabled: false } };
+}
+
 const normalizeServerSettings = (
   settings: ServerSettings,
 ): Effect.Effect<ServerSettings, ServerSettingsError> =>
   encodeServerSettings(settings).pipe(
     Effect.flatMap(decodeServerSettings),
+    Effect.map(disableLegacyAway),
     Effect.map(normalizeProviderInstances),
     Effect.map(foldInstanceModelCompactAt),
     Effect.map(foldRouteReserves),
@@ -462,30 +469,6 @@ function ensureProviderInstanceMutationAllowed(
   return Effect.void;
 }
 
-export interface SetAwayOptions {
-  readonly scheduledCycleDate?: string;
-}
-
-const updateAwayState = Effect.fn("ServerSettings.updateAwayState")(function* (
-  current: ServerSettings,
-  away: boolean,
-  options?: SetAwayOptions,
-) {
-  const now = DateTime.formatIso(yield* DateTime.now);
-  return {
-    ...current,
-    away,
-    awayState: {
-      ...current.awayState,
-      ...(!current.away && away ? { turnedOnAt: now } : {}),
-      ...(current.away && !away ? { lastOffAt: now } : {}),
-      ...(options?.scheduledCycleDate === undefined
-        ? {}
-        : { lastScheduledOnDate: options.scheduledCycleDate }),
-    },
-  };
-});
-
 export class ServerSettingsService extends Context.Service<
   ServerSettingsService,
   {
@@ -529,11 +512,8 @@ export class ServerSettingsService extends Context.Service<
       shared: boolean,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
-    /** Away stays out of the settings patch so the reactor's `setAway` is the one way to change it. */
-    readonly setAway: (
-      away: boolean,
-      options?: SetAwayOptions,
-    ) => Effect.Effect<ServerSettings, ServerSettingsError>;
+    /** Compatibility only: the global switch is permanently disabled. */
+    readonly setAway: (away: boolean) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
     /** One MCP server in a project's overrides, set on the latest settings so no other change is lost. */
     readonly updateProjectMcpServer: (
@@ -648,8 +628,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
           sharedProviderSetup: { ...sharedProviderSetupOf(current), shared },
         }),
       ),
-    setAway: (away, options) =>
-      updateTestSettings((current) => updateAwayState(current, away, options)),
+    setAway: () => getSettings,
     updateProjectMcpServer: (projectId, name, server) =>
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
@@ -1398,7 +1377,7 @@ const make = Effect.gen(function* () {
       ? migrateLegacySourceControlSettings(folded, legacySourceControl)
       : { settings: folded, secretMoves: [] };
     const migrated = settingsFileTrusted
-      ? yield* moveInlineSettingsSecrets(sourceControlMigration.settings)
+      ? disableLegacyAway(yield* moveInlineSettingsSecrets(sourceControlMigration.settings))
       : folded;
     if (
       migrated !== loaded ||
@@ -2285,8 +2264,7 @@ const make = Effect.gen(function* () {
           }),
         "received",
       ),
-    setAway: (away, options) =>
-      updateAndPersistSettings({}, (current) => updateAwayState(current, away, options)),
+    setAway: () => getMaterializedSettings,
     updateProjectMcpServer: (projectId, name, server) =>
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),

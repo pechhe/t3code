@@ -69,6 +69,10 @@ export function makeSubagentChildThread(input: {
   // parent thread, not its subagents.
   const {
     arcRun: _parentArcRun,
+    autonomousRun: _parentAutonomousRun,
+    persistent: _parentPersistent,
+    persistentActivation: _parentActivation,
+    decisionLog: _parentDecisions,
     delegatedFrom: _delegatedFrom,
     endedThreadWatches: _parentEndedThreadWatches,
     parkedWaits: _parentParkedWaits,

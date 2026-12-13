@@ -42,7 +42,8 @@ import { ProjectChip } from "../ProjectChip";
 import { useNextThemeKeyShown } from "../NextThemeKey";
 import { ForgeWorkItemSegment } from "../forgeItem/ForgeWorkItemSegment";
 import { ArcRunChip } from "../arcRun/ArcRunChip";
-import { ThreadUnattendedButton } from "./ThreadUnattendedButton";
+import { BoundedRunChip } from "../arcRun/BoundedRunChip";
+import { ThreadPersistentButton } from "./ThreadPersistentButton";
 import { useThreadShell } from "../../state/entities";
 import { useForgeConnected, useThreadForgeWorkItem } from "../../state/forgeWorkItems";
 import {
@@ -127,7 +128,9 @@ export const ChatHeader = memo(function ChatHeader({
     reportFailure: false,
   });
   const forgeWorkItem = useThreadForgeWorkItem(isServerThread ? activeThreadRef : null).data;
-  const arcRun = useThreadShell(isServerThread ? activeThreadRef : null)?.arcRun;
+  const activeShell = useThreadShell(isServerThread ? activeThreadRef : null);
+  const arcRun = activeShell?.arcRun;
+  const autonomousRun = activeShell?.autonomousRun;
   const buildConnected = useForgeConnected(isServerThread ? activeThreadEnvironmentId : null);
   const [renaming, setRenaming] = useState<{
     threadId: ThreadId;
@@ -498,14 +501,23 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {arcRun ? (
-        <ArcRunChip threadRef={activeThreadRef} arcRun={arcRun} onOpenThread={onOpenThread} />
+        <ArcRunChip
+          threadRef={activeThreadRef}
+          arcRun={arcRun}
+          canOperate={canOperateThread}
+          onOpenThread={onOpenThread}
+        />
+      ) : autonomousRun ? (
+        <BoundedRunChip
+          threadRef={activeThreadRef}
+          run={autonomousRun}
+          canOperate={canOperateThread}
+        />
       ) : null}
       {isServerThread ? (
-        <ThreadUnattendedButton
-          environmentId={activeThreadEnvironmentId}
-          threadId={activeThreadId}
+        <ThreadPersistentButton
+          key={`${activeThreadEnvironmentId}:${activeThreadId}`}
           threadRef={activeThreadRef}
-          threadTitle={activeThreadTitle}
           canOperate={canOperateThread}
         />
       ) : null}

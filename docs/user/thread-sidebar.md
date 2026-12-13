@@ -39,40 +39,50 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 - **Undo** (web/desktop): Unpinning, settling, snoozing, archiving, or discarding a draft shows a 5-second **Undo** toast (`mod+z`).
 - **Titles**: Choose **Regenerate title** from a thread's menu, or customize title style in **Settings → Threads → Utility model → Thread title instructions** (global or per-project).
 
-### Away
+### Persistent threads
 
-Press the Away key (the moon beside T3 Peach at the top of the sidebar) when you step away, and
-again when you are back. On a phone it is in the thread list's header, and the command palette
-toggles it too. Away covers every thread on every machine you are connected to, except
-subagents. If one machine was offline when you pressed it, `1/2` shows beside the key;
-press it again to turn Away on everywhere. You can also tell an agent you are stepping away: it
-turns Away on for this machine and every machine linked to it, and turns it off only when you ask.
+Press **∞ Persistent** in a thread's header (web and desktop) to leave that one thread responsible
+for its work across messages, restarts and model switches. Your other threads behave as usual, and
+delegated tasks stay with the thread that started them. It stays on until you press it again, and
+a change applies from the thread's next turn, not to one already running. It changes neither the
+thread's delegation stance (Auto, Implement or Orchestrate) nor its permissions.
 
-While Away is on, T3 Code keeps your threads working without you:
+Hover or focus the toggle to see what the thread is doing:
 
-- When an agent asks a question, T3 Code answers that you are away and tells it to decide
-  for itself. Approval requests and questions that only offer fixed choices still wait for you.
-- When a turn finishes, T3 Code asks the agent to continue. It stops after three continuations
-  in a row, or sooner once a turn ends without the agent doing any work. It also waits while the
-  thread is snoozed or settled, or while the agent's own tasks, background commands or waits
-  will wake it.
-- Turning Away on answers questions threads were already waiting on, and continues threads that
-  finished in the last few minutes. Older finished threads are left alone.
+- **Working**: a turn is running.
+- **Resting**: the work is done, or the thread waits for a task, a child thread or a watched
+  event. Resting makes no model calls; T3 Code wakes the thread when something relevant arrives.
+- **Held**: the thread waits for you (an approval, a question or a release) or its bounded run is
+  paused. Persistent never answers these for you.
 
-Pressing stop ends the current turn as usual, and no continuation follows. Turning Away off
-takes effect when each current turn ends.
+When a turn ends with work you gave it since turning Persistent on still unfinished, T3 Code
+brings the thread back a limited number of times. It never restarts work from older history.
+Pressing Stop ends the current turn and no continuation follows. Turning Persistent off ends its
+continuations but leaves the tasks, child threads and watches already under way.
+
+With Pi on `openai-codex/gpt-6.3-astra`, a Persistent thread also asks the model for its
+Persistent effort, and the effort you chose returns when you turn it off. Other models keep their
+own effort settings.
+
+A bounded run is separate from Persistent. To give one task a deadline, choose **Start bounded
+run** from a thread's menu or the command palette: the thread keeps working until the task is done,
+for up to 7 days. Only a top-level thread without a run offers it, and only on a connection that can
+change threads. A Spec or task run keeps its own chip in the header, with its deadline and **End
+run**. While a run exists, even paused, it decides when the thread continues; Persistent takes over
+once it ends. Persistent replaces Away and scheduled Away: nothing turns automation on for every
+thread.
 
 ### Running an Arc
 
 Tell an agent to run an Arc and that one thread takes responsibility for the Arc's whole
-outcome, whether or not Away is on. It moves between Specs and makes its own decisions without
+outcome. It moves between Specs and makes its own decisions without
 waiting for you to say continue, and T3 Code brings it back whenever a turn ends with nothing
 else due to wake it. Your other threads behave as usual. A request that takes a few Specs inside
 an Arc gets a run over just those Specs, so another thread can run other Specs in that Arc.
 
 Press Stop, or tell it to stop, to pause the run; send it a message to resume. If it stops making
 progress, T3 Code gives it one last turn to tell you what is stuck, then leaves it until you reply.
-Settling or archiving the thread ends the run. What it still waits for you on stays the same:
+Settling or archiving the thread ends the run, and **End run** in the Arc chip ends it early. What it still waits for you on stays the same:
 acceptance, releases, spending and permissions. Look-and-feel changes are the exception: during
 an Arc it decides those itself and lists them for you to review together afterwards.
 

@@ -18,6 +18,7 @@ import { cn } from "~/lib/utils";
 import { useThreadArcRunDetail } from "~/state/forgeWorkItems";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { ARC_RUN_STATE_LABEL, ArcRunStateDot, ArcSpecGlyph } from "./ArcRunGlyphs";
+import { EndRunButton } from "./EndRunButton";
 import { RunDeadline } from "./RunDeadline";
 
 const BAR_TONE = {
@@ -45,6 +46,7 @@ export function ArcRunView(props: {
   threadRef: ScopedThreadRef;
   arcRun: OrchestrationV2ThreadArcRun;
   opening: string;
+  canOperate: boolean;
   onOpenThread: (threadId: ThreadId) => void;
 }) {
   const { arcRun } = props;
@@ -147,8 +149,8 @@ export function ArcRunView(props: {
         </>
       ) : null}
 
-      {detail ? (
-        <div className="mt-3 border-t border-border pt-2 text-xs">
+      <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2 text-xs">
+        {detail ? (
           <a
             href={detail.arc.url}
             target="_blank"
@@ -157,8 +159,11 @@ export function ArcRunView(props: {
           >
             Open the Arc in Forge
           </a>
-        </div>
-      ) : null}
+        ) : (
+          <span />
+        )}
+        <EndRunButton threadRef={props.threadRef} canOperate={props.canOperate} />
+      </div>
     </div>
   );
 }

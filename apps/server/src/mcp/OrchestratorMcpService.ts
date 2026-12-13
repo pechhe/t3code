@@ -1241,6 +1241,7 @@ function threadDetail(
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
     ...threadBackgroundWork(shell),
     ...(projection.thread.arcRun === undefined ? {} : { arcRun: projection.thread.arcRun }),
+    ...(projection.thread.persistent === true ? { persistent: true as const } : {}),
     ...(projection.thread.autonomousRun === undefined
       ? {}
       : { autonomousRun: projection.thread.autonomousRun }),

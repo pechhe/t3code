@@ -18,18 +18,15 @@ import {
   TurnItemId,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as TestClock from "effect/testing/TestClock";
-import * as SqlClient from "effect/sql/SqlClient";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { resolveUnattendedTurnNote } from "./arcRun.ts";
 import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
 import * as EventSink from "./EventSink.ts";
+import { restartContinuationBlocked } from "./RestartContinuation.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
@@ -73,11 +70,16 @@ const layerTest = UnattendedReactor.layer.pipe(
 
 const CONTINUATION = "message:unattended-continuation:";
 
-const setAway = Effect.fn(function* (away: boolean) {
-  return yield* (yield* UnattendedReactor.UnattendedReactor).setAway(away);
+const toggle = Effect.fn(function* (threadId: ThreadId, on: boolean, suffix = "") {
+  yield* (yield* Orchestrator.OrchestratorV2).dispatch({
+    type: "thread.arc-run",
+    commandId: CommandId.make(`toggle:${threadId}:${on}:${suffix}`),
+    threadId,
+    op: on ? "persistent-on" : "persistent-off",
+  });
 });
 
-const setup = Effect.fn(function* (name: string) {
+const setup = Effect.fn(function* (name: string, persistent = true) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const threadId = ThreadId.make(`thread:${name}`);
@@ -95,6 +97,7 @@ const setup = Effect.fn(function* (name: string) {
     createdBy: "user",
     creationSource: "web",
   });
+  if (persistent) yield* toggle(threadId, true);
   yield* orchestrator.dispatch({
     type: "message.dispatch",
     commandId: CommandId.make(`start:${name}`),
@@ -175,191 +178,190 @@ const continuations = (threadId: ThreadId) =>
     runs.filter((run) => run.userMessageId.startsWith(CONTINUATION)),
   );
 
-const markPaused = Effect.fn(function* (run: OrchestrationV2Run, now: DateTime.Utc) {
-  yield* (yield* EventSink.EventSinkV2).write({
-    events: [
-      {
-        id: EventId.make(`event:pause:${run.id}`),
-        type: "message.updated",
-        threadId: run.threadId,
-        runId: run.id,
-        occurredAt: now,
-        payload: {
-          id: MessageId.make(`message:pause:${run.id}`),
-          threadId: run.threadId,
-          runId: run.id,
-          nodeId: null,
-          role: "assistant",
-          createdBy: "agent",
-          creationSource: "provider",
-          text: "Stopped here for a review.\n\n🟡 Status: Checkpoint",
-          attachments: [],
-          streaming: false,
-          createdAt: now,
-          updatedAt: now,
-        },
-      },
-    ],
-  });
-});
-
 it.layer(layerTest)("UnattendedReactor", (it) => {
-  it.effect(
-    "sweeps paused threads since last off, clears earlier owner waits, and respects Away holds",
-    () =>
-      Effect.gen(function* () {
-        yield* TestClock.adjust("3 hours");
-        yield* setAway(true);
-        yield* setAway(false);
-        yield* TestClock.adjust("2 hours");
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const now = yield* DateTime.now;
-        const hourAgo = DateTime.subtract(now, { hours: 1 });
-        const beforeLastOff = DateTime.subtract(now, { hours: 3 });
-        const prior = yield* setup("prior-owner-wait");
-        yield* orchestrator.dispatch({
-          type: "thread.thread-watch",
-          commandId: CommandId.make("watch:prior-owner-wait"),
-          threadId: prior.threadId,
-          watching: true,
-          target: { kind: "owner", question: "Keep the old column?" },
-        });
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        assert.isFalse((yield* projections.getThread(prior.threadId)).ownerWait?.setWhileAway);
-        yield* finish(prior.run, "completed", hourAgo);
-        const paused = yield* setup("old-checkpoint");
-        yield* markPaused(paused.run, hourAgo);
-        yield* finish(paused.run, "completed", hourAgo);
-        const stale = yield* setup("checkpoint-before-last-off");
-        yield* markPaused(stale.run, beforeLastOff);
-        yield* finish(stale.run, "completed", beforeLastOff);
-        yield* setAway(true);
-        assert.lengthOf(yield* continuations(prior.threadId), 1);
-        const after = yield* runs(prior.threadId);
-        assert.isUndefined(after.thread.ownerWait);
-        assert.include(
-          after.messages.find((message) => message.id.startsWith(CONTINUATION))?.text,
-          "Keep the old column?",
-        );
-        assert.lengthOf(yield* continuations(paused.threadId), 1);
-        assert.lengthOf(yield* continuations(stale.threadId), 0);
-
-        const held = yield* setup("away-owner-wait");
-        yield* orchestrator.dispatch({
-          type: "thread.thread-watch",
-          commandId: CommandId.make("watch:away-owner-wait"),
-          threadId: held.threadId,
-          watching: true,
-          target: { kind: "owner", question: "Should I deploy?" },
-        });
-        assert.isTrue((yield* projections.getThread(held.threadId)).ownerWait?.setWhileAway);
-        const reactor = yield* UnattendedReactor.UnattendedReactor;
-        yield* reactor.handle(yield* finish(held.run));
-        yield* reactor.sweep;
-        assert.lengthOf(yield* continuations(held.threadId), 0);
-      }),
-  );
-
-  it.effect("wakes expired snoozes while Away without applying the hot bucket", () =>
+  it.effect("activation cannot recover old work, even after off/on and a delayed event", () =>
     Effect.gen(function* () {
-      yield* setAway(true);
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
       const reactor = yield* UnattendedReactor.UnattendedReactor;
-      const now = yield* DateTime.now;
-      const expiry = DateTime.formatIso(DateTime.add(now, { minutes: 2 }));
-      const paused = yield* setup("snoozed-checkpoint");
-      const unstructured = yield* setup("snoozed-unstructured");
-      for (const { threadId, run } of [unstructured, paused]) {
-        yield* orchestrator.dispatch({
-          type: "thread.snooze",
-          commandId: CommandId.make(`snooze:${threadId}`),
-          threadId,
-          snoozedUntil: expiry,
-        });
-        if (threadId === paused.threadId) yield* markPaused(run, now);
-        yield* finish(run);
-      }
-      yield* reactor.start();
-      yield* TestClock.adjust("119 seconds");
-      assert.lengthOf(yield* continuations(paused.threadId), 0);
-      yield* TestClock.adjust("1 second");
-      yield* TestClock.adjust(0);
-      assert.lengthOf(yield* continuations(paused.threadId), 1);
-      assert.lengthOf(yield* continuations(unstructured.threadId), 0);
+      const old = yield* setup("old", false);
+      const done = yield* finish(old.run);
+      yield* toggle(old.threadId, true);
+      yield* reactor.handle(done);
+      const switched = yield* setup("switched");
+      const delayed = yield* finish(switched.run);
+      yield* toggle(switched.threadId, false);
+      yield* toggle(switched.threadId, true, "again");
+      yield* reactor.handle(delayed);
+      yield* reactor.sweep;
+      assert.lengthOf(yield* continuations(old.threadId), 0);
+      assert.lengthOf(yield* continuations(switched.threadId), 0);
     }),
   );
 
   it.effect(
-    "starts one scheduled cycle, protects replies inside the core and persists morning auto-off",
+    "Stop and active, paused or ended objectives beat a late wake and startup recovery",
     () =>
       Effect.gen(function* () {
-        yield* TestClock.setTime(0);
-        const settings = yield* ServerSettings.ServerSettingsService;
         const reactor = yield* UnattendedReactor.UnattendedReactor;
-        yield* reactor.setAway(false);
-        yield* settings.updateSettings({
-          awaySchedule: {
-            enabled: true,
-            timezone: "UTC",
-            startTime: "00:01",
-            autoOffAfterTime: "00:04",
-          },
-        });
-        yield* reactor.start();
-        yield* TestClock.adjust("1 minute");
-        yield* TestClock.adjust(0);
-        const scheduled = yield* settings.getSettings;
-        assert.isTrue(scheduled.away);
-        assert.equal(scheduled.awayState.lastScheduledOnDate, "1970-01-01");
-        yield* reactor.onOwnerMessage();
-        assert.isTrue((yield* settings.getSettings).away);
-        yield* reactor.setAway(false);
-        yield* TestClock.adjust("1 minute");
-        assert.isFalse((yield* settings.getSettings).away);
-        yield* TestClock.adjust("1 minute");
-        yield* reactor.setAway(true);
-        yield* TestClock.adjust("1 minute");
-        const called = yield* Deferred.make<unknown>();
-        const releasePeer = yield* Deferred.make<void>();
-        const environmentId = EnvironmentId.make("peer");
-        yield* reactor.onOwnerMessage({
-          linked: Effect.succeed([{ environmentId, label: "Peer" }]),
-          callTool: (input) =>
-            Deferred.succeed(called, input).pipe(
-              Effect.andThen(Deferred.await(releasePeer)),
-              Effect.as({ isError: false, text: "", structuredContent: {} }),
-            ),
-        });
-        const morning = yield* settings.getSettings;
-        const { threadId, run } = yield* setup("morning-message");
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        assert.equal(
-          yield* resolveUnattendedTurnNote({
-            thread: yield* projections.getThread(threadId),
-            slashCommand: false,
-            goalCommand: false,
-            messageId: run.userMessageId,
-            getAway: settings.getSettings.pipe(Effect.map(({ away }) => away)),
-            getThread: projections.getThread,
-          }),
-          "",
-        );
-        assert.deepEqual(yield* Deferred.await(called), {
-          environmentId,
-          name: "t3_environment_set_away",
-          arguments: { away: false },
-        });
-        yield* Deferred.succeed(releasePeer, undefined);
-        assert.isFalse(morning.away);
-        assert.equal(morning.awayState.lastOffAt, "1970-01-01T00:04:00.000Z");
-        yield* settings.updateSettings({ awaySchedule: { enabled: false } });
+        const engine = yield* Orchestrator.OrchestratorV2;
+        for (const op of ["stop", "start", "pause", "end"] as const) {
+          const { threadId, run } = yield* setup(`late-${op}`);
+          const delayed = yield* finish(run);
+          if (op === "stop") {
+            yield* engine.dispatch({
+              type: "thread.stop",
+              threadId,
+              commandId: CommandId.make("late:stop"),
+            });
+          } else {
+            yield* engine.dispatch({
+              type: "thread.arc-run",
+              threadId,
+              commandId: CommandId.make(`start:late:${op}`),
+              op: "start",
+              label: "Bounded",
+            });
+            if (op !== "start")
+              yield* engine.dispatch({
+                type: "thread.arc-run",
+                threadId,
+                commandId: CommandId.make(`late:${op}`),
+                op,
+              });
+          }
+          // The reactor could also already have read the completion and sent its command.
+          yield* engine.dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(`late-wake:${run.id}`),
+            threadId,
+            messageId: MessageId.make(`${CONTINUATION}${run.id}`),
+            text: "Continue unfinished work",
+            attachments: [],
+            dispatchMode: { type: "queue_after_active" },
+            createdBy: "agent",
+            creationSource: "server",
+          });
+          yield* reactor.handle(delayed);
+          yield* reactor.sweep;
+          assert.lengthOf(yield* continuations(threadId), 0, op);
+        }
       }),
   );
 
-  it.effect("continues a thread once after a completed run while Away is on", () =>
+  it.effect("a move does not recover the source during handoff or after departure", () =>
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
-      yield* setAway(true);
+      const engine = yield* Orchestrator.OrchestratorV2;
+      const { threadId, run } = yield* setup("move");
+      const done = yield* finish(run);
+      const handoff = {
+        handoffId: "handoff:move",
+        environmentId: EnvironmentId.make("remote"),
+        label: "Remote",
+      };
+      yield* engine.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("move:start"),
+        threadId,
+        expected: null,
+        handoff: { ...handoff, state: "departing" },
+      });
+      yield* reactor.handle(done);
+      yield* engine.dispatch({
+        type: "thread.handoff.update",
+        commandId: CommandId.make("move:end"),
+        threadId,
+        expected: "departing",
+        handoff: { ...handoff, state: "departed", threadId: ThreadId.make("thread:remote") },
+      });
+      yield* reactor.sweep;
+      assert.lengthOf(yield* continuations(threadId), 0);
+    }),
+  );
+
+  it.effect(
+    "off revokes restart retries of a mode wake without revoking independent user work",
+    () =>
+      Effect.gen(function* () {
+        const reactor = yield* UnattendedReactor.UnattendedReactor;
+        const { threadId, run } = yield* setup("restart-off");
+        yield* reactor.handle(yield* finish(run));
+        const [wake] = yield* continuations(threadId);
+        yield* toggle(threadId, false);
+        const { thread, runs: history } = yield* runs(threadId);
+        const now = yield* DateTime.now;
+        const records = {
+          thread,
+          runs: history,
+          providerTurns: [],
+          runtimeRequests: [],
+          turnItems: [],
+        };
+        const retry = (source: OrchestrationV2Run) => ({
+          ...source,
+          id: RunId.make("retry"),
+          userMessageId: MessageId.make("restart:retry"),
+          restartContinuationOfRunId: source.id,
+        });
+        assert.isTrue(restartContinuationBlocked(records, wake!, now, false));
+        assert.isTrue(restartContinuationBlocked(records, retry(wake!), now, false));
+        assert.isFalse(restartContinuationBlocked(records, retry(run), now, false));
+      }),
+  );
+
+  it.effect(
+    "rests after plain replies and recovers unfinished output on completion and startup",
+    () =>
+      Effect.gen(function* () {
+        const reactor = yield* UnattendedReactor.UnattendedReactor;
+        const sink = yield* EventSink.EventSinkV2;
+        const now = yield* DateTime.now;
+        for (const [name, text, worked, streaming, expected] of [
+          ["answer", "The default port is 8080.", false, false, 0],
+          ["question", "Which project should I use?", false, false, 0],
+          ["tools", "I checked the first package. Next I’ll check the other one.", true, false, 1],
+          ["cut-short", "I started checking the", false, true, 1],
+          ["empty", "  ", false, false, 1],
+          ["owner", "🔴 Status: Waiting on you", true, false, 0],
+          ["done", "🟢 Status: Done", true, false, 0],
+        ] as const) {
+          const { threadId, run } = yield* setup(`reply-${name}`);
+          if (worked) yield* toolCall(run);
+          yield* sink.write({
+            events: [
+              {
+                type: "message.updated",
+                id: EventId.make(`reply:${name}`),
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: {
+                  id: MessageId.make(`reply:${name}`),
+                  threadId,
+                  runId: run.id,
+                  nodeId: run.rootNodeId,
+                  role: "assistant",
+                  createdBy: "agent",
+                  creationSource: "provider",
+                  text,
+                  attachments: [],
+                  streaming,
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              },
+            ],
+          });
+          yield* reactor.handle(yield* finish(run));
+          assert.lengthOf(yield* continuations(threadId), expected, name);
+          yield* reactor.sweep;
+          assert.lengthOf(yield* continuations(threadId), expected, `startup: ${name}`);
+        }
+      }),
+  );
+
+  it.effect("continues a thread once after a completed run while Persistent is on", () =>
+    Effect.gen(function* () {
+      const reactor = yield* UnattendedReactor.UnattendedReactor;
       const { threadId, run } = yield* setup("continue");
       const event = yield* finish(run);
       yield* reactor.handle(event);
@@ -374,14 +376,12 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
     }),
   );
 
-  it.effect("leaves a run while Away is off, and a failed or interrupted run", () =>
+  it.effect("leaves a run while Persistent is off, and a failed or interrupted run", () =>
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
-      yield* setAway(false);
-      const attended = yield* setup("attended");
+      const attended = yield* setup("attended", false);
       yield* reactor.handle(yield* finish(attended.run));
       assert.equal((yield* continuations(attended.threadId)).length, 0);
-      yield* setAway(true);
       const failed = yield* setup("failed");
       yield* reactor.handle(yield* finish(failed.run, "failed"));
       assert.equal((yield* continuations(failed.threadId)).length, 0);
@@ -394,7 +394,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
   it.effect("keeps going while continuations do work, up to three in a row", () =>
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
-      yield* setAway(true);
       const { threadId, run } = yield* setup("chain");
       yield* reactor.handle(yield* finish(run));
       for (let step = 1; step <= 3; step += 1) {
@@ -410,7 +409,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* setAway(true);
       const { threadId, run } = yield* setup("snoozed");
       const later = DateTime.add(yield* DateTime.now, { hours: 1 });
       yield* orchestrator.dispatch({
@@ -428,7 +426,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* setAway(true);
       const { threadId, run } = yield* setup("settled");
       const finished = yield* finish(run);
       yield* orchestrator.dispatch({
@@ -446,7 +443,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      yield* setAway(true);
       const delegating = yield* setup("delegating");
       yield* orchestrator.dispatch({
         type: "delegated_task.request",
@@ -500,7 +496,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
 
   it.effect("waits while a background command the run started is still going", () =>
     Effect.gen(function* () {
-      yield* setAway(true);
       const { threadId, run } = yield* setup("background");
       const now = yield* DateTime.now;
       yield* (yield* EventSink.EventSinkV2).write({
@@ -541,7 +536,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* setAway(true);
       const { threadId, run } = yield* setup("queued");
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -562,7 +556,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
   it.effect("stops after a continuation run that did no work", () =>
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
-      yield* setAway(true);
       const { threadId, run } = yield* setup("idle");
       yield* reactor.handle(yield* finish(run));
       const [continuation] = yield* continuations(threadId);
@@ -574,7 +567,6 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
   it.effect("continues a run that completed while the server was down from the sweep", () =>
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
-      yield* setAway(true);
       const { threadId, run } = yield* setup("restart");
       yield* finish(run);
       yield* reactor.sweep;
@@ -583,18 +575,7 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
     }),
   );
 
-  it.effect("does not sweep up a run that ended long before the restart", () =>
-    Effect.gen(function* () {
-      const reactor = yield* UnattendedReactor.UnattendedReactor;
-      yield* setAway(true);
-      const { threadId, run } = yield* setup("stale");
-      yield* finish(run, "completed", DateTime.subtract(yield* DateTime.now, { hours: 2 }));
-      yield* reactor.sweep;
-      assert.equal((yield* continuations(threadId)).length, 0);
-    }),
-  );
-
-  it.effect("answers a live question with the away answer, but not a fixed choice", () =>
+  it.effect("does not answer owner questions or approvals", () =>
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -606,8 +587,7 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
         allowCustomAnswer?: false,
         kind: "user_input" | "command" = "user_input",
       ) {
-        yield* setAway(unattended);
-        const { threadId, run } = yield* setup(name);
+        const { threadId, run } = yield* setup(name, unattended);
         const sessionId = ProviderSessionId.make(`session:${name}`);
         yield* projections.apply({
           id: EventId.make(`event:session:${name}`),
@@ -691,211 +671,54 @@ it.layer(layerTest)("UnattendedReactor", (it) => {
         return runtimeRequests.find((candidate) => candidate.id === requestId)!;
       });
       const answered = yield* ask("question", true);
-      assert.equal(answered.status, "resolved");
-      assert.include(String(answered.answers?.["Which database?"]), "The owner is away");
+      assert.equal(answered.status, "pending");
       assert.equal((yield* ask("question-attended", false)).status, "pending");
       assert.equal((yield* ask("question-fixed", true, false)).status, "pending");
       assert.equal((yield* ask("approval", true, undefined, "command")).status, "pending");
     }),
   );
 
-  it.effect(
-    "dismisses a question asked after the turn ended and answers it in the continuation",
-    () =>
-      Effect.gen(function* () {
-        const reactor = yield* UnattendedReactor.UnattendedReactor;
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const now = yield* DateTime.now;
-        yield* setAway(true);
-        const { threadId, run } = yield* setup("late-question");
-        const requestId = RuntimeRequestId.make("request:late-question");
-        yield* projections.apply({
-          id: EventId.make("event:late-question"),
-          type: "runtime-request.updated",
-          threadId,
-          runId: run.id,
-          occurredAt: now,
-          payload: {
-            id: requestId,
-            nodeId: run.rootNodeId!,
-            providerTurnId: null,
-            nativeRequestRef: null,
-            kind: "user_input",
-            status: "pending",
-            responseCapability: { type: "message" },
-            createdAt: now,
-            resolvedAt: null,
-          },
-        });
-        yield* reactor.handle(yield* finish(run));
-        const records = yield* projections.getThreadRecords(threadId, [
-          "runtimeRequests",
-          "runs",
-          "messages",
-        ]);
-        assert.notEqual(
-          records.runtimeRequests.find((request) => request.id === requestId)?.status,
-          "pending",
-        );
-        const continuation = records.runs.find((candidate) =>
-          candidate.userMessageId.startsWith(CONTINUATION),
-        )!;
-        const message = records.messages.find((m) => m.id === continuation.userMessageId)!;
-        assert.include(message.text, "The owner is away");
-        assert.equal(message.createdBy, "agent");
-      }),
-  );
-
-  it.effect("covers a thread that older data marks as a Chat", () =>
+  it.effect("holds a question asked after the turn ended", () =>
     Effect.gen(function* () {
       const reactor = yield* UnattendedReactor.UnattendedReactor;
-      const sql = yield* SqlClient.SqlClient;
-      const markChat = (threadId: ThreadId) =>
-        sql`UPDATE orchestration_v2_projection_threads
-          SET payload_json = json_set(payload_json, '$.workflow', json('{"kind":"chat","unattended":false}'))
-          WHERE thread_id = ${threadId}`;
-      yield* setAway(true);
-      const handled = yield* setup("chat-handled");
-      const ended = yield* finish(handled.run);
-      yield* markChat(handled.threadId);
-      yield* reactor.handle(ended);
-      assert.equal((yield* continuations(handled.threadId)).length, 1);
-
-      yield* setAway(false);
-      const swept = yield* setup("chat-swept");
-      yield* finish(swept.run);
-      yield* markChat(swept.threadId);
-      yield* setAway(true);
-      assert.equal((yield* continuations(swept.threadId)).length, 1);
-    }),
-  );
-
-  it.effect("turning Away on answers waiting questions and continues only recent runs", () =>
-    Effect.gen(function* () {
       const projections = yield* ProjectionStore.ProjectionStoreV2;
-      const eventSink = yield* EventSink.EventSinkV2;
-      yield* setAway(false);
       const now = yield* DateTime.now;
-      const hourAgo = DateTime.subtract(now, { hours: 1 });
-
-      const recent = yield* setup("on-recent");
-      yield* finish(recent.run, "completed", DateTime.subtract(now, { minutes: 5 }));
-      const old = yield* setup("on-old");
-      yield* finish(old.run, "completed", DateTime.subtract(now, { minutes: 15 }));
-
-      // A question asked after its turn ended an hour ago, answered through a continuation.
-      const late = yield* setup("on-late");
-      yield* finish(late.run, "completed", hourAgo);
-      const lateRequest = RuntimeRequestId.make("request:on-late");
+      const { threadId, run } = yield* setup("late-question");
+      const requestId = RuntimeRequestId.make("request:late-question");
       yield* projections.apply({
-        id: EventId.make("event:on-late"),
+        id: EventId.make("event:late-question"),
         type: "runtime-request.updated",
-        threadId: late.threadId,
-        runId: late.run.id,
-        occurredAt: hourAgo,
+        threadId,
+        runId: run.id,
+        occurredAt: now,
         payload: {
-          id: lateRequest,
-          nodeId: late.run.rootNodeId!,
+          id: requestId,
+          nodeId: run.rootNodeId!,
           providerTurnId: null,
           nativeRequestRef: null,
           kind: "user_input",
           status: "pending",
           responseCapability: { type: "message" },
-          createdAt: hourAgo,
+          createdAt: now,
           resolvedAt: null,
         },
       });
-
-      // A question the running turn has waited on for an hour, answered live.
-      const live = yield* setup("on-live");
-      const sessionId = ProviderSessionId.make("session:on-live");
-      yield* projections.apply({
-        id: EventId.make("event:session:on-live"),
-        type: "provider-session.attached",
-        threadId: live.threadId,
-        occurredAt: hourAgo,
-        payload: {
-          id: sessionId,
-          driver: adapter.driver,
-          providerInstanceId: instanceId,
-          status: "ready",
-          cwd: "/repo",
-          model: modelSelection.model,
-          capabilities: CodexProviderCapabilitiesV2,
-          createdAt: hourAgo,
-          updatedAt: hourAgo,
-          lastError: null,
-        },
-      });
-      const liveRequest = RuntimeRequestId.make("request:on-live");
-      yield* eventSink.write({
-        events: [
-          {
-            id: EventId.make("event:request:on-live"),
-            type: "runtime-request.updated",
-            threadId: live.threadId,
-            runId: live.run.id,
-            occurredAt: hourAgo,
-            payload: {
-              id: liveRequest,
-              nodeId: live.run.rootNodeId!,
-              providerTurnId: null,
-              nativeRequestRef: null,
-              kind: "user_input",
-              status: "pending",
-              responseCapability: { type: "live", providerSessionId: sessionId },
-              createdAt: hourAgo,
-              resolvedAt: null,
-            },
-          },
-          {
-            id: EventId.make("event:item:on-live"),
-            type: "turn-item.updated",
-            threadId: live.threadId,
-            runId: live.run.id,
-            occurredAt: hourAgo,
-            payload: {
-              type: "user_input_request",
-              id: TurnItemId.make("item:on-live"),
-              threadId: live.threadId,
-              runId: live.run.id,
-              nodeId: NodeId.make("node:on-live"),
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              parentItemId: null,
-              ordinal: 1,
-              status: "waiting",
-              title: null,
-              startedAt: hourAgo,
-              completedAt: null,
-              updatedAt: hourAgo,
-              requestId: liveRequest,
-              questions: [
-                { id: "Which queue?", header: "Queue", question: "Which queue?", options: [] },
-              ],
-            },
-          },
-        ],
-      });
-
-      yield* setAway(true);
-      assert.equal((yield* continuations(recent.threadId)).length, 1);
-      assert.equal((yield* continuations(old.threadId)).length, 0);
-      assert.equal((yield* continuations(late.threadId)).length, 1);
-      const requestStatus = Effect.fn(function* (threadId: ThreadId, id: RuntimeRequestId) {
-        const records = yield* projections.getThreadRecords(threadId, ["runtimeRequests"]);
-        return records.runtimeRequests.find((request) => request.id === id)!;
-      });
-      assert.notEqual((yield* requestStatus(late.threadId, lateRequest)).status, "pending");
-      const answered = yield* requestStatus(live.threadId, liveRequest);
-      assert.equal(answered.status, "resolved");
-      assert.include(String(answered.answers?.["Which queue?"]), "The owner is away");
+      yield* reactor.handle(yield* finish(run));
+      const records = yield* projections.getThreadRecords(threadId, [
+        "runtimeRequests",
+        "runs",
+        "messages",
+      ]);
+      assert.equal(
+        records.runtimeRequests.find((request) => request.id === requestId)?.status,
+        "pending",
+      );
+      assert.lengthOf(records.runs, 1);
     }),
   );
 });
 
-it("keeps the restart cap intact but skips restart turns in the untimed Away cap", () => {
+it("keeps the restart cap intact but skips restart turns in the Persistent cap", () => {
   const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
   const run = (ordinal: number, message: string, restart?: boolean) =>
     ({

@@ -144,7 +144,9 @@ export const RunSetupRecord = Schema.Struct({
   routing: Schema.optional(RunSetupRouting),
   /** Every model option the run used, provider defaults included; null when the model's options are unknown. */
   effectiveOptions: Schema.NullOr(Schema.Array(ProviderOptionSelection)),
-  /** Whether Away was on as the run started; absent when capture failed or the record predates it. */
+  /** Thread mode at capture, absent for older or uncaptured runs. */
+  persistent: Schema.optional(Schema.Boolean),
+  /** Legacy, read-only: whether Away was on as the run started. */
   away: Schema.optional(Schema.Boolean),
   /** Legacy, read-only: older records kept Away here, beside a thread workflow kind T3 dropped. */
   workflow: Schema.optional(Schema.NullOr(Schema.Struct({ unattended: Schema.Boolean }))),

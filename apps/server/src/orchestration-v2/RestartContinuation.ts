@@ -24,6 +24,7 @@ import * as Option from "effect/Option";
 import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import { isThreadRunHeld } from "./arcRun.ts";
+import { revokedContinuation } from "./persistentRecovery.ts";
 import { MAX_CONTINUATION_CHAIN, serverContinuationCapReached } from "./serverContinuation.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
@@ -47,7 +48,7 @@ const CONTINUE_PROMPT =
 export function restartContinuationBlocked(
   projection: Pick<
     ProjectionRuntimeRecoveryState,
-    "thread" | "runtimeRequests" | "providerTurns" | "turnItems"
+    "thread" | "runs" | "runtimeRequests" | "providerTurns" | "turnItems"
   >,
   source: OrchestrationV2Run,
   now: DateTime.Utc,
@@ -57,6 +58,9 @@ export function restartContinuationBlocked(
   if (
     thread.archivedAt !== null ||
     thread.deletedAt !== null ||
+    revokedContinuation(projection, source) ||
+    isThreadRunHeld(thread) ||
+    (thread.persistent === true && thread.ownerWait !== undefined) ||
     thread.settledOverride === "settled" ||
     (thread.snoozedUntil != null && DateTime.isGreaterThan(thread.snoozedUntil, now))
   )

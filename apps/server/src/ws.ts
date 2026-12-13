@@ -182,9 +182,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
-import * as UnattendedReactor from "./orchestration-v2/UnattendedReactor.ts";
 import { layerWsAwayRpc } from "./background/AwayWsRpc.ts";
-import { isSlashCommandMessage } from "./orchestration-v2/ContextHandoffDelivery.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -2070,12 +2068,6 @@ export const layerWsRpc = (
         settings: Parameters<typeof ServerSettings.redactServerSettingsForClient>[0],
       ) => ServerSettings.redactServerSettingsForClient(settings, settingsClient);
       const currentSessionId = currentSession.sessionId;
-      const awayReactor = yield* UnattendedReactor.UnattendedReactor;
-      const awayPeers = yield* PeerEnvironments.PeerEnvironments;
-      const onOwnerMessage = (text: string) =>
-        isSlashCommandMessage({ role: "user", text })
-          ? Effect.void
-          : awayReactor.onOwnerMessage(awayPeers);
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
       const intakeContext = yield* Effect.context<
@@ -2725,36 +2717,26 @@ export const layerWsRpc = (
             Effect.andThen(
               startup
                 .enqueueCommand(
-                  Effect.gen(function* () {
-                    if (
-                      command.type === "message.dispatch" &&
-                      command.createdBy === "user" &&
-                      (command.creationSource === "web" || command.creationSource === "mobile") &&
-                      command.guestMessageId === undefined
-                    )
-                      yield* onOwnerMessage(command.text);
-                    return yield* (
-                      command.type === "prepared-run.retry"
-                        ? threadLaunch.retryPreparation(command)
-                        : ThreadMessageIntake.dispatchCommand(
-                            ThreadManagementService.withCreationProvenance(command, {
-                              createdBy: "user",
-                              creationSource:
-                                "creationSource" in command ? command.creationSource : "web",
-                            }),
-                            {
-                              managesProviders:
-                                currentSession.scopes.includes(AuthProvidersManageScope),
-                            },
-                          )
-                    ).pipe(
-                      Effect.provide(intakeContext),
-                      Effect.provideService(
-                        SettingsWriteAuthority,
-                        currentSession.scopes.includes(AuthSettingsWriteScope),
-                      ),
-                    );
-                  }),
+                  (command.type === "prepared-run.retry"
+                    ? threadLaunch.retryPreparation(command)
+                    : ThreadMessageIntake.dispatchCommand(
+                        ThreadManagementService.withCreationProvenance(command, {
+                          createdBy: "user",
+                          creationSource:
+                            "creationSource" in command ? command.creationSource : "web",
+                        }),
+                        {
+                          managesProviders:
+                            currentSession.scopes.includes(AuthProvidersManageScope),
+                        },
+                      )
+                  ).pipe(
+                    Effect.provide(intakeContext),
+                    Effect.provideService(
+                      SettingsWriteAuthority,
+                      currentSession.scopes.includes(AuthSettingsWriteScope),
+                    ),
+                  ),
                 )
                 .pipe(
                   Effect.tap((result) =>
@@ -2978,15 +2960,8 @@ export const layerWsRpc = (
                       }),
                     ),
                     Effect.flatMap((workspaceStrategy) =>
-                      (input.initialMessage === undefined
-                        ? Effect.void
-                        : onOwnerMessage(input.initialMessage.text)
-                      ).pipe(
-                        Effect.andThen(
-                          ThreadMessageIntake.launchThread(
-                            clientThreadLaunchInput(input, workspaceStrategy),
-                          ),
-                        ),
+                      ThreadMessageIntake.launchThread(
+                        clientThreadLaunchInput(input, workspaceStrategy),
                       ),
                     ),
                     Effect.provide(intakeContext),

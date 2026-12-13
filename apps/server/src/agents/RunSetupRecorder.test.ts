@@ -2,7 +2,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
-  DEFAULT_SERVER_SETTINGS,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
   RunId,
@@ -30,7 +29,6 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import * as Policy from "./AgentPolicyService.ts";
 import * as RunSetup from "./RunSetupRecorder.ts";
 import * as RunSetupStoreModule from "./RunSetupStore.ts";
@@ -46,6 +44,7 @@ const run = {
 const thread = {
   lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
   creationSource: "web",
+  persistent: true,
 } as const;
 
 const layer = ProcessRunner.layer.pipe(
@@ -87,7 +86,6 @@ const capture = (root: string | null, workingDirectory: string | null) =>
       ],
     } as never,
     policy: () => Effect.succeed({ hash: "a".repeat(64), sourceRevision: "2026-10-15.4" }),
-    away: true,
   }).pipe(
     Effect.provideService(
       HostProcess.Environment,
@@ -137,7 +135,8 @@ describe("captureRunSetup", () => {
         policyHash: "a".repeat(64),
         policyRevision: "2026-10-15.4",
       });
-      assert.isTrue(record.away);
+      assert.isTrue(record.persistent);
+      assert.notProperty(record, "away");
       // No effort was chosen, so the provider default is what the run used.
       assert.deepEqual(record.effectiveOptions, [{ id: "reasoningEffort", value: "medium" }]);
     }).pipe(Effect.scoped, Effect.provide(layer)),
@@ -560,9 +559,6 @@ const recorderLayer = (getThread: ProjectionStore.ProjectionStoreV2["Service"]["
             { instanceId: "codex", driver: "codex", models: [] },
           ] as never),
         }),
-        Layer.mock(ServerSettings.ServerSettingsService)({
-          getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, away: true }),
-        }),
       ),
     ),
     Layer.provideMerge(RunSetupStoreModule.storeLayer),
@@ -599,7 +595,7 @@ describe("RunSetupRecorder.record", () => {
         "run:setup:1",
         "run:setup:2",
       ]);
-      assert.isTrue(records[0]?.away);
+      assert.isTrue(records[0]?.persistent);
       const first = records.find((record) => record.runId === "run:setup:1");
       assert.deepEqual(first?.composedPrompt, composed);
       assert.isArray(first?.instructions);

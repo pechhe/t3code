@@ -469,11 +469,46 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     },
   });
 
+  // Only agent inference starts a Pi turn. Compaction and cache replays must not
+  // inherit the override, even when a tool is running in a Persistent thread.
+  let persistent = false;
+  let persistentRequest = false;
+  pi.on("turn_start", () => {
+    persistentRequest = persistent;
+  });
+  pi.on("agent_end", () => {
+    persistentRequest = false;
+  });
   pi.on("before_provider_request", (event, ctx) => {
+    const applyPersistent = persistentRequest;
+    persistentRequest = false;
     const payload = event.payload;
     if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return;
     const replacement = { ...payload } as Record<string, unknown>;
     let changed = false;
+    if (
+      applyPersistent &&
+      ctx.model?.provider === "openai-codex" &&
+      ctx.model.api === "openai-codex-responses" &&
+      ctx.model.id === "gpt-6.3-astra" &&
+      replacement.model === ctx.model.id
+    ) {
+      // Codex 0.177.4 maps Persistent to request-level "disabled". Pi pins
+      // the initial effort and replays later changes as configuration items.
+      const reasoning = isSchemaObject(replacement.reasoning) ? replacement.reasoning : {};
+      replacement.reasoning = { ...reasoning, effort: "disabled" };
+      if (Array.isArray(replacement.input)) {
+        replacement.input = replacement.input.flatMap((item) => {
+          if (!isSchemaObject(item) || item.type !== "configuration_update" ||
+              !isSchemaObject(item.reasoning) || !("effort" in item.reasoning)) return [item];
+          const { reasoning, ...rest } = item;
+          const { effort, ...remaining } = reasoning;
+          if (Object.keys(remaining).length) return [{ ...rest, reasoning: remaining }];
+          return Object.keys(rest).length > 1 ? [rest] : [];
+        });
+      }
+      changed = true;
+    }
     // Workaround for an upstream Pi context-budgeting bug: pi-ai reuses the
     // previous response's usage even when a fork's instructions/tools differ,
     // then reserves almost all remaining context for output. OpenRouter can
@@ -894,8 +929,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     handler: async (args) => {
       runtimeInstructions = undefined;
       feedbackInstructions = undefined;
+      persistent = false;
       try {
         const value = JSON.parse(args);
+        persistent = !delegatedTask && value?.persistent === true;
         runtimeInstructions = nonBlank(value?.runtime);
         feedbackInstructions = nonBlank(value?.feedback);
       } catch {

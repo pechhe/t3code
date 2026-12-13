@@ -7590,7 +7590,7 @@ describe("escalation threads", () => {
         const finding = yield* openedFinding(f, service);
         assert.equal(f.escalationLaunches.length, 1);
         const [thread] = f.escalationLaunches;
-        // Only the check's own thread was sent a message; while attended the case starts no turn.
+        // Only the check's own thread was sent a message; the case starts no turn.
         assert.equal(f.launchRequests.length, 1);
         assert.isFalse(thread!.started);
         assert.equal(thread!.threadId, finding.escalationThreadId);
@@ -8301,49 +8301,42 @@ describe("observe and assess (T3-928)", () => {
       ),
   );
 
-  it.effect(
-    "caps concurrent non-alarm Away case starts at 3 and never auto-starts decision-requested findings",
-    () =>
-      withFixture((f, service) =>
-        Effect.gen(function* () {
-          yield* definitions(service);
-          yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
-          // Open 4 regular findings via readings + 1 decision finding via review while attended.
-          yield* service.runCheck({ id: config.id });
-          yield* service.report(f.caller(), {
-            samples: [sample],
-            findings: [
-              { title: "Backlog A", evidence: "A" },
-              { title: "Backlog B", evidence: "B" },
-              { title: "Backlog C", evidence: "C" },
-              { title: "Backlog D", evidence: "D" },
-            ],
-            summary: "Backlog",
-          });
-          yield* service.runReview({ id: config.id });
-          const afterReview = yield* service.report(f.caller(), {
-            ...goal(),
-            findings: [
-              {
-                title: "Needs Henry decision",
-                evidence: "Structural choice.",
-                decision: { question: "Simplify layer X?" },
-              },
-            ],
-          });
-          const decisionThread = afterReview.findings.find(
-            (x) => x.title === "Needs Henry decision",
-          )!.escalationThreadId!;
-          const awayStarts = () => f.sent.filter((m) => m.text.includes("Henry is away"));
-          assert.equal(awayStarts().length, 0);
-
-          // Turning Away on starts at most 3 non-alarm cases and skips the decision case.
-          yield* f.settings.setAway(true).pipe(Effect.orDie);
-          yield* service.runDue;
-          assert.equal(awayStarts().length, 3);
-          assert.isFalse(awayStarts().some((m) => m.threadId === decisionThread));
-        }),
-      ),
+  it.effect("leaves regular and decision cases idle on a legacy Away request", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        yield* definitions(service);
+        yield* service.setLifecycle({ id: config.id, lifecycle: "active" });
+        yield* service.runCheck({ id: config.id });
+        yield* service.report(f.caller(), {
+          samples: [sample],
+          findings: [
+            { title: "Backlog A", evidence: "A" },
+            { title: "Backlog B", evidence: "B" },
+            { title: "Backlog C", evidence: "C" },
+            { title: "Backlog D", evidence: "D" },
+          ],
+          summary: "Backlog",
+        });
+        yield* service.runReview({ id: config.id });
+        const afterReview = yield* service.report(f.caller(), {
+          ...goal(),
+          findings: [
+            {
+              title: "Needs Henry decision",
+              evidence: "Structural choice.",
+              decision: { question: "Simplify layer X?" },
+            },
+          ],
+        });
+        const cases = afterReview.findings.flatMap((finding) =>
+          finding.escalationThreadId === undefined ? [] : [finding.escalationThreadId],
+        );
+        assert.lengthOf(cases, 5);
+        yield* f.settings.setAway(true).pipe(Effect.orDie);
+        yield* service.runDue;
+        assert.isFalse(f.sent.some((message) => cases.includes(message.threadId)));
+      }),
+    ),
   );
 
   it.effect("preserves untouched legacy :goal findings during runDue", () =>
@@ -8411,7 +8404,7 @@ describe("observe and assess (T3-928)", () => {
     ),
   );
 
-  it.effect("starts an alarm case at once while attended, flagged as an alarm", () =>
+  it.effect("starts an alarm case at once, flagged as an alarm", () =>
     withFixture((f, service) =>
       Effect.gen(function* () {
         const reading = NodePath.join(f.realProjectRoot(), "reading");
@@ -8547,54 +8540,38 @@ describe("observe and assess (T3-928)", () => {
       ),
   );
 
-  it.effect(
-    "starts a case opened while Away with its first message on the escalation model, and switching to Away starts a never-run case",
-    () =>
-      withFixture((f, service) =>
-        Effect.gen(function* () {
-          const attended = yield* caseFinding(f, service);
-          assert.isFalse(f.escalationLaunches[0]!.started);
-          assert.isFalse(
-            f.sent.some((message) => message.threadId === attended.escalationThreadId),
-          );
-          yield* f.settings.setAway(true).pipe(Effect.orDie);
-          // A case that never ran starts on the next pass.
-          yield* service.runDue;
-          const started = f.sent.filter(
-            (message) => message.threadId === attended.escalationThreadId,
-          );
-          assert.equal(started.length, 1);
-          assert.include(started[0]!.text, "Henry is away");
-          yield* service.runDue;
-          assert.equal(
-            f.sent.filter((message) => message.threadId === attended.escalationThreadId).length,
-            1,
-          );
-          // A case opened while away starts in the same launch.
-          yield* service.runCheck({ id: config.id });
-          yield* service.report(f.caller(), {
-            samples: [{ ...sample, value: 1 }],
-            findings: [{ title: "Search is slow", evidence: "Ten seconds." }],
-            summary: "Another",
-          });
-          assert.deepEqual(
-            f.escalationLaunches.map(({ started, model }) => ({ started, model })),
-            [
-              { started: false, model: "strong" },
-              { started: true, model: "strong" },
-            ],
-          );
-        }),
-      ),
+  it.effect("keeps existing and new non-alarm cases idle after a legacy Away request", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const existing = yield* caseFinding(f, service);
+        assert.isFalse(f.escalationLaunches[0]!.started);
+        assert.isFalse(f.sent.some((message) => message.threadId === existing.escalationThreadId));
+        yield* f.settings.setAway(true).pipe(Effect.orDie);
+        yield* service.runDue;
+        assert.isFalse(f.sent.some((message) => message.threadId === existing.escalationThreadId));
+        yield* service.runCheck({ id: config.id });
+        yield* service.report(f.caller(), {
+          samples: [{ ...sample, value: 1 }],
+          findings: [{ title: "Search is slow", evidence: "Ten seconds." }],
+          summary: "Another",
+        });
+        assert.deepEqual(
+          f.escalationLaunches.map(({ started, model }) => ({ started, model })),
+          [
+            { started: false, model: "strong" },
+            { started: false, model: "strong" },
+          ],
+        );
+      }),
+    ),
   );
 
-  it.effect("switching to Away leaves a never-run case Henry settled in the Inbox idle", () =>
+  it.effect("leaves a never-run case Henry settled in the Inbox idle", () =>
     withFixture((f, service) =>
       Effect.gen(function* () {
         const finding = yield* caseFinding(f, service);
         const caseThread = finding.escalationThreadId!;
         f.updateCase(caseThread, { settledOverride: "settled" } as never);
-        yield* f.settings.setAway(true).pipe(Effect.orDie);
         yield* service.runDue;
         assert.isFalse(f.sent.some((message) => message.threadId === caseThread));
         assert.isFalse(
@@ -8606,39 +8583,34 @@ describe("observe and assess (T3-928)", () => {
     ),
   );
 
-  it.effect(
-    "unsettles and starts a settled never-run case while Away when its finding reopens",
-    () =>
-      withFixture((f, service) =>
-        Effect.gen(function* () {
-          const finding = yield* caseFinding(f, service);
-          const caseThread = finding.escalationThreadId!;
-          const act = (action: "verify" | "reopen") =>
-            service.findingAction(
-              { id: config.id, findingId: finding.id, action, reason: `${action} it` },
-              "user",
-            );
-          yield* act("verify");
-          assert.isTrue(
-            f.commands.some(
-              (command) => command.type === "thread.settle" && command.threadId === caseThread,
-            ),
+  it.effect("unsettles but does not start a settled never-run case when its finding reopens", () =>
+    withFixture((f, service) =>
+      Effect.gen(function* () {
+        const finding = yield* caseFinding(f, service);
+        const caseThread = finding.escalationThreadId!;
+        const act = (action: "verify" | "reopen") =>
+          service.findingAction(
+            { id: config.id, findingId: finding.id, action, reason: `${action} it` },
+            "user",
           );
-          yield* f.settings.setAway(true).pipe(Effect.orDie);
-          yield* service.runDue;
-          assert.isFalse(f.sent.some((message) => message.threadId === caseThread));
-          const reopened = (yield* act("reopen")).findings.find((x) => x.id === finding.id)!;
-          assert.equal(reopened.escalationThreadId, caseThread);
-          assert.isTrue(
-            f.commands.some(
-              (command) => command.type === "thread.unsettle" && command.threadId === caseThread,
-            ),
-          );
-          const started = f.sent.filter((message) => message.threadId === caseThread);
-          assert.equal(started.length, 1);
-          assert.include(started[0]!.text, "Henry is away");
-        }),
-      ),
+        yield* act("verify");
+        assert.isTrue(
+          f.commands.some(
+            (command) => command.type === "thread.settle" && command.threadId === caseThread,
+          ),
+        );
+        yield* service.runDue;
+        assert.isFalse(f.sent.some((message) => message.threadId === caseThread));
+        const reopened = (yield* act("reopen")).findings.find((x) => x.id === finding.id)!;
+        assert.equal(reopened.escalationThreadId, caseThread);
+        assert.isTrue(
+          f.commands.some(
+            (command) => command.type === "thread.unsettle" && command.threadId === caseThread,
+          ),
+        );
+        assert.isFalse(f.sent.some((message) => message.threadId === caseThread));
+      }),
+    ),
   );
 
   it.effect("opens an upgraded finding's case once and lets it be dismissed", () =>
@@ -8913,7 +8885,7 @@ describe("learnings reach their home (T3-937)", () => {
           )!;
           assert.equal(again.id, opened.id);
           assert.equal(again.status, "open");
-          // Its first case already took its brief, so the reopened finding gets a fresh one (Attended: idle).
+          // Its first case already took its brief, so the reopened finding gets a fresh idle one.
           assert.lengthOf(f.escalationLaunches, 2);
           assert.notEqual(again.escalationThreadId, caseThread);
           assert.equal(f.escalationLaunches[1]!.threadId, again.escalationThreadId);
@@ -8965,17 +8937,16 @@ describe("learnings reach their home (T3-937)", () => {
       ),
   );
 
-  it.effect("starts a fresh tidy-up case while Away when a closed one that ran is reopened", () =>
+  it.effect("opens a fresh idle tidy-up case when a closed one that ran is reopened", () =>
     withFixture((f, service) =>
       Effect.gen(function* () {
         yield* activeChampion(service);
-        yield* f.settings.setAway(true).pipe(Effect.orDie);
         const first = tidy(
           yield* review(f, service, {
             learningCandidates: [candidate(1), candidate(2), candidate(3)],
           }),
         )!;
-        assert.isTrue(f.escalationLaunches[0]!.started);
+        f.updateCase(first.escalationThreadId!, { latestRunId: RunId.make("run:case") } as never);
         yield* service.findingAction({
           id: config.id,
           findingId: first.id,
@@ -8990,7 +8961,7 @@ describe("learnings reach their home (T3-937)", () => {
         assert.equal(again.id, first.id);
         assert.notEqual(again.escalationThreadId, first.escalationThreadId);
         assert.lengthOf(f.escalationLaunches, 2);
-        assert.isTrue(f.escalationLaunches[1]!.started);
+        assert.isFalse(f.escalationLaunches[1]!.started);
         assert.equal(f.escalationLaunches[1]!.threadId, again.escalationThreadId);
         const brief = yield* briefOf(again.escalationThreadId!);
         for (const n of [4, 5, 6]) assert.include(brief, `Trap ${n}`);
@@ -9192,47 +9163,31 @@ describe("learnings reach their home (T3-937)", () => {
     ),
   );
 
-  it.effect(
-    "starts the tidy-up case at once while Away, with the workspace rule and every learnings route",
-    () =>
-      withFixture((f, service) =>
-        Effect.gen(function* () {
-          yield* activeChampion(service);
-          const attended = tidy(
-            yield* review(f, service, {
-              learningCandidates: [candidate(1), candidate(2), candidate(3)],
-            }),
-          )!;
-          assert.isFalse(f.escalationLaunches[0]!.started);
-          yield* f.settings.setAway(true).pipe(Effect.orDie);
-          yield* service.runDue;
-          assert.equal(
-            f.sent.filter((message) => message.threadId === attended.escalationThreadId).length,
-            1,
-          );
-          const brief = yield* briefOf(attended.escalationThreadId!);
-          for (const part of [
-            CASE_WORKSPACE_RULE,
-            "decision: a product or architectural rule becomes a Decision proposal",
-            "agents: a tool or harness behaviour goes in ~/.agents, which is plain git",
-            `.agents/champions/<id>/learnings/ by landing`,
-            "check: a rule a test or check can enforce",
-            "~/.agents/references/learnings.md",
-          ])
-            assert.include(brief, part);
-        }),
-      ),
-  );
-
-  it.effect("starts a tidy-up case opened while Away in its launch", () =>
+  it.effect("keeps the tidy-up case idle with the workspace rule and every learnings route", () =>
     withFixture((f, service) =>
       Effect.gen(function* () {
         yield* activeChampion(service);
-        yield* f.settings.setAway(true).pipe(Effect.orDie);
-        yield* review(f, service, {
-          learningCandidates: [candidate(1), candidate(2), candidate(3)],
-        });
-        assert.isTrue(f.escalationLaunches.at(-1)!.started);
+        const pending = tidy(
+          yield* review(f, service, {
+            learningCandidates: [candidate(1), candidate(2), candidate(3)],
+          }),
+        )!;
+        assert.isFalse(f.escalationLaunches[0]!.started);
+        yield* service.runDue;
+        assert.equal(
+          f.sent.filter((message) => message.threadId === pending.escalationThreadId).length,
+          0,
+        );
+        const brief = yield* briefOf(pending.escalationThreadId!);
+        for (const part of [
+          CASE_WORKSPACE_RULE,
+          "decision: a product or architectural rule becomes a Decision proposal",
+          "agents: a tool or harness behaviour goes in ~/.agents, which is plain git",
+          `.agents/champions/<id>/learnings/ by landing`,
+          "check: a rule a test or check can enforce",
+          "~/.agents/references/learnings.md",
+        ])
+          assert.include(brief, part);
       }),
     ),
   );

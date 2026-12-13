@@ -54,7 +54,7 @@ export const runDeadlineStartFields = {
   durationMinutes: Schema.optional(PositiveInt),
 };
 
-/** A thread's responsibility for an Arc, independent of Away. */
+/** A thread's responsibility for an Arc, independent of Persistent mode. */
 export const OrchestrationV2ThreadArcRun = Schema.Struct({
   arc: Schema.Struct({
     number: PositiveInt,
@@ -105,7 +105,7 @@ export const OrchestrationV2ThreadAutonomousRun = Schema.Struct({
 });
 export type OrchestrationV2ThreadAutonomousRun = typeof OrchestrationV2ThreadAutonomousRun.Type;
 
-/** One consequential judgement call or assumption logged during an autonomous or Away run. */
+/** One consequential judgement call or assumption logged on a thread. */
 export const OrchestrationV2ThreadDecisionInput = Schema.Struct({
   decision: TrimmedNonEmptyString,
   alternative: TrimmedNonEmptyString,
@@ -123,7 +123,7 @@ export const OrchestrationV2ThreadDecisionEntry = Schema.Struct({
   howToReverse: TrimmedNonEmptyString,
   source: Schema.optional(TrimmedNonEmptyString),
   recordedAt: IsoDateTime,
-  /** Marked on `op: "end"` so starting a subsequent run drops the ended run's entries while preserving pre-run Away entries. */
+  /** Marked on `op: "end"` so starting a subsequent run drops the ended run's entries while preserving pre-run entries. */
   endedRun: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2ThreadDecisionEntry = typeof OrchestrationV2ThreadDecisionEntry.Type;
@@ -133,8 +133,18 @@ export const OrchestrationV2ThreadArcRunCommand = Schema.Struct({
   type: Schema.Literal("thread.arc-run"),
   commandId: CommandId,
   threadId: ThreadId,
-  /** `away-off` exempts the thread from global Away until `away-on` or a run starts. */
-  op: Schema.Literals(["start", "checkpoint", "decision", "pause", "end", "away-off", "away-on"]),
+  /** Legacy away operations decode but cannot opt in to Persistent mode. */
+  op: Schema.Literals([
+    "start",
+    "checkpoint",
+    "decision",
+    "pause",
+    "end",
+    "away-off",
+    "away-on",
+    "persistent-on",
+    "persistent-off",
+  ]),
   arc: Schema.optional(OrchestrationV2ThreadArcRun.fields.arc),
   spec: Schema.optional(
     Schema.Struct({

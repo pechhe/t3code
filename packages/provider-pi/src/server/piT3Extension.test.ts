@@ -1915,6 +1915,32 @@ async function loadRequestHook() {
   });
 }
 
+describe("Pi Persistent effort isolation", () => {
+  it("never enables a delegated helper or reuses an aborted turn's request", async () => {
+    const model = { provider: "openai-codex", id: "gpt-6.3-astra", api: "openai-codex-responses" };
+    const payload = { model: model.id, reasoning: { effort: "high" } };
+    for (const delegatedInstructions of [undefined, "Review the change"]) {
+      const extension = await loadPiT3Extension(
+        delegatedInstructions ? { delegatedInstructions } : {},
+      );
+      const command = extension.commands.get(PI_T3_RUNTIME_INSTRUCTIONS_COMMAND)!;
+      const start = extension.hook<() => void>("turn_start");
+      const request = extension.hook<RequestHook>("before_provider_request");
+      await command(JSON.stringify({ persistent: true }));
+      start();
+      extension.hook<() => void>("agent_end")();
+      assert.isUndefined(request({ payload }, { model }));
+      start();
+      const result = request({ payload }, { model });
+      if (delegatedInstructions) assert.isUndefined(result);
+      else assert.deepEqual(result?.reasoning, { effort: "disabled" });
+      await command("not json");
+      start();
+      assert.isUndefined(request({ payload }, { model }));
+    }
+  });
+});
+
 describe("Pi service tier", () => {
   it("sends only a tier the active model advertises, until Standard clears it", async () => {
     const hook = await loadRequestHook();

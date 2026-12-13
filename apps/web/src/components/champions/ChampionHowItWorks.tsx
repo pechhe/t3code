@@ -158,9 +158,8 @@ export function HowChampionsWorkDialog() {
             <dd>
               <T>
                 Every finding that needs work opens a case in your Inbox, with a brief an agent can
-                act on. While you are attended a case waits for you to start it; while you are away,
-                and for alarms, it starts on its own. A problem that comes back after it was settled
-                returns to a live case.
+                act on. A case waits for you to start it; an alarm starts on its own. A problem that
+                comes back after it was settled returns to a live case.
               </T>
             </dd>
             <dt className="text-muted-foreground">

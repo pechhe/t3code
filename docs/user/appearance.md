@@ -26,7 +26,7 @@ rotation carries on from where the calendar left it, and **Back to rotation** re
 schedule. Reordering or adding favourites never changes today's theme. Project themes are kept but
 not shown while the mode is not per-project. The mode and rotation are saved on each device.
 
-In a daily rotation, the key beside the Away key in the sidebar header (also **Next theme** in the
+In a daily rotation, the theme key in the sidebar header (also **Next theme** in the
 command palette) moves today on to your next favourite. Without a rotation of two or more
 favourites, the key opens Appearance, where you choose them.
 

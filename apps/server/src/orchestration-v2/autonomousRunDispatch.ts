@@ -29,12 +29,16 @@ import {
   decideArcRunWake,
   isArcRunHeld,
   isArcRunObject,
+  persistentEligible,
   latestArcRunTurn,
   queuedRunMayPassDeadline,
   runDeadlinePassed,
   trimDecisionField,
 } from "./arcRun.ts";
-import { ARC_RUN_WAKE_MESSAGE_PREFIX } from "./serverContinuation.ts";
+import {
+  ARC_RUN_WAKE_MESSAGE_PREFIX,
+  UNATTENDED_CONTINUATION_MESSAGE_PREFIX,
+} from "./serverContinuation.ts";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -116,9 +120,10 @@ const cancelQueuedRunWakes = Effect.fn("AutonomousRunDispatch.cancelQueuedRunWak
   command: { readonly commandId: CommandId; readonly threadId: ThreadId },
   events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   runs: ReadonlyArray<OrchestrationV2Run>,
+  prefix = ARC_RUN_WAKE_MESSAGE_PREFIX,
 ) {
   for (const run of runs) {
-    if (run.status !== "queued" || !run.userMessageId.startsWith(ARC_RUN_WAKE_MESSAGE_PREFIX)) {
+    if (run.status !== "queued" || !run.userMessageId.startsWith(prefix)) {
       continue;
     }
     yield* deps.cancelQueuedRun(
@@ -159,7 +164,7 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
   const now = yield* DateTime.now;
   const nowIso = DateTime.formatIso(now);
 
-  // Append-only decision/assumption logging works on any active run or top-level Away thread.
+  // Append-only decisions can precede a bounded objective.
   if (command.op === "decision") {
     if (command.decision === undefined) {
       return yield* refuse("A decision log entry requires decision details.");
@@ -190,18 +195,28 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
     return;
   }
 
-  // The owner's per-thread switch while global Away is on; a run itself is unaffected.
-  if (command.op === "away-off" || command.op === "away-on") {
-    const optOut = command.op === "away-off";
-    if ((thread.awayOptOut === true) === optOut) return;
-    const { awayOptOut: _previous, ...withoutOptOut } = thread;
+  if (command.op === "away-off" || command.op === "away-on") return;
+  if (command.op === "persistent-on" || command.op === "persistent-off") {
+    const enable = command.op === "persistent-on";
+    if (enable && !persistentEligible(thread))
+      return yield* refuse("Only a top-level thread can use Persistent mode.");
+    if ((thread.persistent === true) === enable) return;
+    const { persistent: _mode, persistentActivation: _activation, ...rest } = thread;
+    if (!enable)
+      yield* cancelQueuedRunWakes(
+        deps,
+        command,
+        events,
+        runs,
+        UNATTENDED_CONTINUATION_MESSAGE_PREFIX,
+      );
     yield* deps.emitThreadMetadata(events, command, {
       threadId: thread.id,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
       payload: {
-        ...withoutOptOut,
-        ...(optOut ? { awayOptOut: true as const } : {}),
+        ...rest,
+        ...(enable ? { persistent: true as const, persistentActivation: command.commandId } : {}),
         updatedAt: now,
       },
     });
@@ -488,13 +503,12 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
     }
   }
 
-  // Starting a brand-new run drops entries from any prior ended run while preserving pre-run Away
+  // Starting a brand-new run drops entries from any prior ended run while preserving pre-run
   // entries; op end marks the log as belonging to an ended run and preserves it for readback.
   const {
     arcRun: _prevArc,
     autonomousRun: _prevAuto,
     decisionLog: prevDecisionLog,
-    awayOptOut: prevAwayOptOut,
     ...rest
   } = thread;
   let nextDecisionLog: ReadonlyArray<OrchestrationV2ThreadDecisionEntry> | undefined =
@@ -517,8 +531,10 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
       ...(nextArc === undefined ? {} : { arcRun: nextArc }),
       ...(nextAuto === undefined ? {} : { autonomousRun: nextAuto }),
       ...(nextDecisionLog === undefined ? {} : { decisionLog: nextDecisionLog }),
-      // Starting a run is an explicit "on", so it clears an earlier Away opt-out.
-      ...(prevAwayOptOut === true && command.op !== "start" ? { awayOptOut: true as const } : {}),
+      // A turn ending its objective cannot become unfinished work on the next restart.
+      ...(thread.persistent === true && command.op === "end"
+        ? { persistentActivation: command.commandId }
+        : {}),
       updatedAt: now,
     },
   });

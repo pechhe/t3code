@@ -816,30 +816,6 @@ export const contributes = <P, A, E, R>(
     ),
   );
 
-/**
- * Away is one of the two writes a linked environment may make here (`contributes` is the other): its link already reads every thread,
- * and it lets the person set Away on each machine from an agent on another.
- */
-export const setsAway = <P, A, E, R>(
-  handle: (params: P, fromPeer: boolean) => Effect.Effect<A, E, R>,
-) =>
-  outsideClientsToo(
-    declare(
-      (params: P) =>
-        McpInvocationContext.McpInvocationContext.pipe(
-          Effect.flatMap((scope) =>
-            scope.client?.access === "peer-threads"
-              ? handle(params, true)
-              : orchestratingCaller.pipe(
-                  Effect.tap((caller) => assertFullAccess(caller, fullAccessRequired)),
-                  Effect.flatMap(() => handle(params, false)),
-                ),
-          ),
-        ),
-      undefined,
-    ),
-  );
-
 type CheckServices = Effect.Services<typeof orchestratingCaller>;
 
 type Declarations<Handlers> = {
@@ -872,16 +848,14 @@ export class HandlersLayer<Tools extends Record<string, Tool.Any>, EX = never, R
 }
 
 /**
- * The only tools a linked environment may call: thread and Champion reads, whether a watched
- * thread has ended, Away (`setsAway`) and passing on a contributed learning (`contributes`). Every other tool refuses it before
- * running, so a tool added later is closed to peers until listed here.
+ * Peers may read thread, Champion and environment information and contribute a learning.
+ * Every other tool refuses them before running.
  */
 const PEER_THREAD_TOOLS: ReadonlySet<string> = new Set([
   "t3_thread_list",
   "t3_thread_search",
   "t3_thread_read",
   "t3_environment_read",
-  "t3_environment_set_away",
   "t3_champions_list",
   "t3_champions_get",
   "t3_champions_learning_search",

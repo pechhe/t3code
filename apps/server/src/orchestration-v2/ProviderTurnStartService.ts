@@ -70,11 +70,11 @@ import { threadStanceNote } from "../agents/delegationStanceNote.ts";
 import { threadRoleRecoveryNote } from "../agents/roleRecoveryNote.ts";
 import * as ForgeWorkItems from "../weave/ForgeWorkItems.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ProviderAuthService from "../provider/ProviderAuthService.ts";
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import {
   makeRestoreMissingWorktree,
   ThreadWorktreeRestore,
@@ -472,7 +472,6 @@ export const layer: Layer.Layer<
     const providerAuth = yield* ProviderAuthService.ProviderAuthService;
     // Optional: a layer without managed agents notes no delegation stance.
     const managedAgents = yield* Effect.serviceOption(ManagedAgent.ManagedAgentService);
-    const serverSettings = yield* ServerSettings.ServerSettingsService;
     // Optional: a layer without Forge links states only the linked item's number.
     const forgeWorkItems = yield* Effect.serviceOption(ForgeWorkItems.ForgeWorkItems);
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
@@ -3040,8 +3039,6 @@ export const layer: Layer.Layer<
           goalCommand,
           messageId: message.id,
           parkedWake: message.notification?.parked !== undefined,
-          getAway: serverSettings.getSettings.pipe(Effect.map((settings) => settings.away)),
-          getThread: (id) => projectionStore.getThread(id),
         });
         const turnRoleRecovery =
           goalCommand || slashCommand

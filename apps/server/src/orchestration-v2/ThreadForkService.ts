@@ -116,6 +116,8 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         // One thread owns an Arc's run, and watching stays the source thread's.
         arcRun: _sourceArcRun,
         autonomousRun: _sourceAutonomousRun,
+        persistent: _sourcePersistent,
+        persistentActivation: _sourcePersistentActivation,
         decisionLog: _sourceDecisionLog,
         endedThreadWatches: _sourceEndedThreadWatches,
         parkedWaits: _sourceParkedWaits,

@@ -225,6 +225,7 @@ import {
 } from "./arcRun.ts";
 import { dispatchAutonomousRun, dispatchAutonomousRunWake } from "./autonomousRunDispatch.ts";
 import { PAUSED_TASK_RESUME_MESSAGE_PREFIX } from "./serverContinuation.ts";
+import * as Persistent from "./persistentRecovery.ts";
 import {
   isBufferedProviderNotification,
   isUndeliveredMailboxSteer,
@@ -8272,7 +8273,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
     }
-    if (yield* isStaleQuestionWake(projection, command.messageId, command.notification)) {
+    if (
+      (yield* Persistent.isStaleWake(projectionStore, command)) ||
+      (yield* isStaleQuestionWake(projection, command.messageId, command.notification))
+    ) {
       yield* emit(
         events,
         command,
@@ -8330,6 +8334,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const now = yield* DateTime.now;
       if (
         run?.id !== command.usageLimitContinuationOfRunId ||
+        Persistent.revokedContinuation(projection, run) ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
         !recovery?.autoResume ||
@@ -8371,6 +8376,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const source = projection.runs.find((run) => run.id === command.restartContinuationOfRunId);
       if (
         !source ||
+        Persistent.revokedContinuation(projection, source) ||
         !(
           isRestartContinuationSource(source, projection.providerTurns) ||
           continuationFailedBeforePrompt(source, projection.providerTurns)
@@ -9096,6 +9102,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       resumesThread,
       now: yield* DateTime.now,
     });
+    const admission = Persistent.admission(projection, command);
     const parkedWakeResumesArcRun = runMessagePlan.parkedWakeResumesRun;
     const arcRunHoldsMessage = runMessagePlan.runHoldsMessage;
     const queueBehindRun =
@@ -9327,6 +9334,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection,
         providerThreadId: queuedProviderThread.id,
         userMessageId: command.messageId,
+        ...admission,
         rootNodeId,
         activeAttemptId: attemptId,
         status: "queued",
@@ -9777,6 +9785,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         modelSelection,
         providerThreadId,
         userMessageId: command.messageId,
+        ...admission,
         rootNodeId,
         activeAttemptId: attemptId,
         status: dispatchMode.type === "defer_start" ? "preparing" : "starting",
@@ -10640,6 +10649,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection,
       providerThreadId: providerThread.id,
       userMessageId: command.messageId,
+      ...admission,
       rootNodeId,
       activeAttemptId: attemptId,
       status: "starting",
@@ -15444,7 +15454,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const emitEvent = emit(input.events, input.command);
     const { subagents } = input.projection;
     let { thread, runs } = input.projection;
-    const stopRun = evaluateRunOnStop({ thread, runs, now: input.now });
+    const stopRun = evaluateRunOnStop({ thread, runs, now: input.now, command: input.command });
     if (stopRun.updatedThread !== undefined) {
       for (const runId of stopRun.cancelWakeRunIds) {
         yield* dispatchQueuedRunCancel(
@@ -18310,7 +18320,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   } = makeThreadWatchDispatch({
     projectionStore,
     nextTurnItemOrdinal,
-    serverSettings,
     emit,
     getProjectionWithPendingEvents,
     dispatchMessage,

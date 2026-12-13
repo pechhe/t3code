@@ -50,10 +50,7 @@ import { invalidOptionSelections } from "../provider/modelSelectionValidation.ts
 import * as ChampionModels from "./ChampionModels.ts";
 import * as Escalation from "./championEscalation.ts";
 import { isUsageLimitFailure } from "../orchestration-v2/AccountFailover.ts";
-import {
-  isAutoSettlementCandidate,
-  isSnoozed,
-} from "../orchestration-v2/ThreadSettlementService.ts";
+import { isAutoSettlementCandidate } from "../orchestration-v2/ThreadSettlementService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as AccountAvailability from "../provider/AccountAvailability.ts";
 import {
@@ -391,8 +388,6 @@ const settled = (finding: ChampionFinding) =>
 const MAX_OPEN_FINDINGS = 10;
 /** A goal review may open at most this many new findings; lower-priority items go in summary. */
 const MAX_REVIEW_NEW_FINDINGS = 2;
-/** Non-alarm cases Away mode may run concurrently, so a review backlog never floods the host. */
-const MAX_AWAY_CONCURRENT_CASES = 3;
 /** Waiting learning candidates that open a Champion's tidy-up finding, and the most a Champion keeps. */
 const TIDY_UP_AT = 3;
 const MAX_LEARNING_CANDIDATES = 20;
@@ -729,20 +724,8 @@ const make = Effect.gen(function* () {
           // After the commit and outside the lock: launching or settling a thread must not hold Champion writes.
           Effect.tap(() =>
             Effect.gen(function* () {
-              const needsAwayBudget = batch.escalations.some(
-                (intent) => intent.action === "ensure" && !intent.start,
-              );
-              const awayBudget =
-                needsAwayBudget && (yield* isAway)
-                  ? {
-                      remaining: Math.max(
-                        0,
-                        MAX_AWAY_CONCURRENT_CASES - (yield* countActiveNonAlarmCases),
-                      ),
-                    }
-                  : undefined;
               for (const intent of batch.escalations)
-                yield* runEscalation(intent, awayBudget).pipe(
+                yield* runEscalation(intent).pipe(
                   Effect.catchCause((cause) =>
                     Effect.logWarning("champions.escalation-failed", {
                       championId: intent.championId,
@@ -3638,116 +3621,52 @@ const make = Effect.gen(function* () {
       ? null
       : (ChampionModels.pickSlot(advice.slot, yield* modelSource).use?.selection ?? null);
   });
-  const isAway = Option.isSome(serverSettings)
-    ? serverSettings.value.getSettings.pipe(
-        Effect.map((settings) => settings.away === true),
-        Effect.orElseSucceed(() => true),
-      )
-    : Effect.succeed(false);
-  /** The first message a case the server starts carries; the brief itself joins it at turn start. */
-  const caseStartText = (alarm: boolean) =>
-    alarm
-      ? `This case started at once because its finding reached an alarm. Work it as unattended work, whether or not Henry is at his desk: decide reversible choices yourself from evidence and testing, and hold only hard-to-reverse actions (${HARD_STOP_BOUNDARY}) for Henry with watch {kind: "owner"}.`
-      : "Henry is away, so this case started on its own. Work it from the brief.";
-  /**
-   * Starts an idle case that has never had a run: its first message, with the brief, on the thread it
-   * has. A case Henry settled stays idle; `runEscalation` unsettles it first when its finding
-   * reopens or alarms, and that dispatch commits the projection this shell read sees.
-   */
+  const alarmStartText = `This case started at once because its finding reached an alarm. Work from the brief: decide reversible choices yourself from evidence and testing, and hold hard-to-reverse actions (${HARD_STOP_BOUNDARY}) for Henry with watch {kind: "owner"}.`;
   const findingAwaitsDecision = (finding: Pick<ChampionFinding, "decision">) =>
     finding.decision?.status === "requested";
-  const countActiveNonAlarmCases = Effect.gen(function* () {
-    let active = 0;
-    for (const summary of (yield* list({})).champions) {
-      if (!runsHere(summary)) continue;
-      if (summary.openFindingCount === 0 && summary.stuckEscalationThreadId == null) continue;
-      const doc = yield* read(summary.id);
-      const threadIds = [
-        ...doc.findings
-          .filter(
-            (finding) =>
-              !settled(finding) &&
-              finding.alarm !== true &&
-              !findingAwaitsDecision(finding) &&
-              finding.escalationThreadId != null,
-          )
-          .map((finding) => finding.escalationThreadId!),
-        ...(doc.champion.stuckEscalationThreadId != null &&
-        Escalation.stuckState(doc.champion).stuck
-          ? [doc.champion.stuckEscalationThreadId]
-          : []),
-      ];
-      for (const threadId of threadIds) {
-        const shell = yield* threads.getThreadShell(threadId).pipe(Effect.option);
-        if (
-          Option.isSome(shell) &&
-          shell.value !== null &&
-          shell.value.deletedAt === null &&
-          shell.value.archivedAt === null &&
-          shell.value.activeRunId != null
-        )
-          active += 1;
-      }
-    }
-    return active;
-  });
-  const startCase: (
-    doc: Document,
-    threadId: ThreadId,
-    alarm: boolean,
-  ) => Effect.Effect<boolean, ChampionError> = Effect.fn("ChampionService.startCase")(function* (
-    doc: Document,
-    threadId: ThreadId,
-    alarm: boolean,
-  ) {
-    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(failure));
-    const nowMs = yield* Clock.currentTimeMillis;
-    if (
-      shell === null ||
-      shell.deletedAt !== null ||
-      shell.archivedAt !== null ||
-      shell.settledOverride === "settled" ||
-      shell.latestRunId != null ||
-      caseBusy(shell, nowMs) ||
-      (!alarm && isSnoozed(shell, nowMs))
-    )
-      return false;
-    // One id per case, so a repeated start replays rather than sending twice.
-    yield* threads
-      .sendToThread({
-        projectId: shell.projectId,
+  /** A finding that crosses an alarm can start its existing idle case, once. */
+  const startCase: (doc: Document, threadId: ThreadId) => Effect.Effect<void, ChampionError> =
+    Effect.fn("ChampionService.startCase")(function* (doc: Document, threadId: ThreadId) {
+      const shell = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(failure));
+      const nowMs = yield* Clock.currentTimeMillis;
+      if (
+        shell === null ||
+        shell.deletedAt !== null ||
+        shell.archivedAt !== null ||
+        shell.settledOverride === "settled" ||
+        shell.latestRunId != null ||
+        caseBusy(shell, nowMs)
+      )
+        return;
+      // One id per case, so a repeated start replays rather than sending twice.
+      yield* threads
+        .sendToThread({
+          projectId: shell.projectId,
+          threadId,
+          commandId: CommandId.make(`champion-case:${threadId}:start`),
+          messageId: MessageId.make(`champion-case:${threadId}:start`),
+          text: alarmStartText,
+          attachments: [],
+          mode: "queue",
+          createdBy: "agent",
+          creationSource: "mcp",
+        })
+        .pipe(Effect.mapError(failure));
+      yield* activity(
+        doc.champion.id,
+        "case-started",
+        "An alarm case started at once.",
+        undefined,
         threadId,
-        commandId: CommandId.make(`champion-case:${threadId}:start`),
-        messageId: MessageId.make(`champion-case:${threadId}:start`),
-        text: caseStartText(alarm),
-        attachments: [],
-        mode: "queue",
-        createdBy: "agent",
-        creationSource: "mcp",
-      })
-      .pipe(Effect.mapError(failure));
-    yield* activity(
-      doc.champion.id,
-      "case-started",
-      alarm ? "An alarm case started at once." : "Henry is away, so the case started on its own.",
-      undefined,
-      threadId,
-    ).pipe(mutate);
-    return true;
-  });
+      ).pipe(mutate);
+    });
   /**
-   * Makes, unsettles, starts or settles one case (fork/differences.md `champions`). A new case stays
-   * idle while Henry is attended, so no model turn is paid for until he starts it; an alarm starts
-   * immediately, and while he is away non-alarm, non-decision cases start up to the concurrent cap.
-   * Its brief joins the first message at turn start (ProviderTurnStartService).
+   * Only alarms start immediately. Other cases wait for an explicit start; their brief
+   * joins the first message at turn start (ProviderTurnStartService).
    */
-  const runEscalation: (
-    intent: EscalationIntent,
-    awayBudget?: { remaining: number },
-  ) => Effect.Effect<void, ChampionError> = Effect.fn("ChampionService.runEscalation")(function* (
-    intent: EscalationIntent,
-    awayBudget?: { remaining: number },
-  ) {
+  const runEscalation: (intent: EscalationIntent) => Effect.Effect<void, ChampionError> = Effect.fn(
+    "ChampionService.runEscalation",
+  )(function* (intent: EscalationIntent) {
     // Effects run after their commit and outside the lock, so a later write may already have changed
     // the state: act on the Champion as it is now, never undo what a newer intent asked for.
     const doc = yield* read(intent.championId);
@@ -3778,9 +3697,6 @@ const make = Effect.gen(function* () {
     const target = intent.target;
     const finding =
       target.kind === "finding" ? doc.findings.find((f) => f.id === target.findingId) : undefined;
-    const awaitsDecision = finding !== undefined && findingAwaitsDecision(finding);
-    const startNow =
-      intent.start || (!awaitsDecision && awayBudget !== undefined && awayBudget.remaining > 0);
     if (live) {
       if (caseBusy(shell, yield* Clock.currentTimeMillis)) return;
       if (shell.settledOverride === "settled")
@@ -3792,10 +3708,7 @@ const make = Effect.gen(function* () {
             reason: "user",
           })
           .pipe(Effect.mapError(failure));
-      if (startNow) {
-        const started = yield* startCase(doc, intent.threadId, intent.start);
-        if (started && !intent.start && awayBudget !== undefined) awayBudget.remaining -= 1;
-      }
+      if (intent.start) yield* startCase(doc, intent.threadId);
       return;
     }
     if (shell !== null) return;
@@ -3821,11 +3734,11 @@ const make = Effect.gen(function* () {
         interactionMode: "default",
         // Cases launch in the project's main checkout; only work that changes code allocates a workspace.
         workspaceStrategy: { type: "root" },
-        ...(startNow
+        ...(intent.start
           ? {
               initialMessage: {
                 messageId: MessageId.make(`champion-case:${intent.threadId}:start`),
-                text: caseStartText(intent.start),
+                text: alarmStartText,
                 attachments: [],
               },
             }
@@ -3834,54 +3747,16 @@ const make = Effect.gen(function* () {
         creationSource: "mcp",
       })
       .pipe(Effect.mapError(failure));
-    if (startNow) {
-      if (!intent.start && awayBudget !== undefined) awayBudget.remaining -= 1;
+    if (intent.start) {
       yield* mutate(
         activity(
           doc.champion.id,
           "case-started",
-          intent.start
-            ? "An alarm case started at once."
-            : "Henry is away, so the case started on its own.",
+          "An alarm case started at once.",
           finding,
           intent.threadId,
         ),
       );
-    }
-  });
-  /** While Henry is away, idle non-decision cases start up to the shared concurrent cap. */
-  const startIdleCases = Effect.fn("ChampionService.startIdleCases")(function* (
-    doc: Document,
-    awayBudget: { remaining: number },
-  ) {
-    const open = [
-      ...doc.findings
-        .filter(
-          (finding) =>
-            !settled(finding) &&
-            !findingAwaitsDecision(finding) &&
-            finding.escalationThreadId != null,
-        )
-        .map((finding) => ({
-          threadId: finding.escalationThreadId!,
-          alarm: finding.alarm === true,
-        })),
-      ...(doc.champion.stuckEscalationThreadId != null && Escalation.stuckState(doc.champion).stuck
-        ? [{ threadId: doc.champion.stuckEscalationThreadId, alarm: false }]
-        : []),
-    ];
-    for (const { threadId, alarm } of open) {
-      if (!alarm && awayBudget.remaining <= 0) continue;
-      const started = yield* startCase(doc, threadId, alarm).pipe(
-        Effect.catchCause((cause) =>
-          Effect.logWarning("champions.case-start-failed", {
-            championId: doc.champion.id,
-            threadId,
-            cause,
-          }).pipe(Effect.as(false)),
-        ),
-      );
-      if (started && !alarm) awayBudget.remaining -= 1;
     }
   });
   const startMetricsLead: ChampionService["Service"]["startMetricsLead"] = Effect.fn(
@@ -4816,10 +4691,6 @@ const make = Effect.gen(function* () {
     );
     for (const row of pendingDecisions) yield* deliverDecision(row.id).pipe(Effect.ignore);
     yield* backfillCases;
-    const away = yield* isAway;
-    const awayBudget = away
-      ? { remaining: Math.max(0, MAX_AWAY_CONCURRENT_CASES - (yield* countActiveNonAlarmCases)) }
-      : { remaining: 0 };
     const resumed: Array<Effect.Effect<void>> = [];
     const { champions } = yield* list({});
     const byId = new Map(champions.map((champion) => [champion.id, champion]));
@@ -4886,9 +4757,6 @@ const make = Effect.gen(function* () {
             if (current.champion.nextReviewAt == null) yield* write(current);
           }),
         );
-      // Switching to Away, or a case opened while away, starts idle non-decision cases up to the cap.
-      if (away && (champion.openFindingCount > 0 || champion.stuckEscalationThreadId != null))
-        yield* startIdleCases(yield* read(champion.id), awayBudget);
       for (const pendingId of [
         doc.champion.outstandingCheckId,
         doc.champion.outstandingSetupId ?? null,

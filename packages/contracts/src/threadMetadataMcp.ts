@@ -210,6 +210,7 @@ export const ThreadMetadataMcpUpdateResult = Schema.Struct({
   workItem: Schema.NullOr(OrchestrationV2ThreadWorkItem),
   arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
   stanceChoice: Schema.optional(DelegationStanceChoice),
+  persistent: Schema.optional(Schema.Literal(true)),
   autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
   decisionLog: Schema.optional(Schema.Array(OrchestrationV2ThreadDecisionEntry)),
   updatedAt: IsoDateTime,

@@ -12,7 +12,6 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
@@ -20,13 +19,12 @@ import { reportLabel } from "@t3tools/provider-core/server/notification";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 
 import { forkParked } from "../serverActivation.ts";
-import * as ServerSettings from "../serverSettings.ts";
 import {
   activeRunOf,
   arcLeadThreadId,
   HARD_STOP_BOUNDARY,
   isArcRunObject,
-  isCoveredByAway,
+  isPersistentThread,
 } from "./arcRun.ts";
 import { requestPrompt } from "./threadWatch.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -43,25 +41,21 @@ export class DelegatedTaskQuestionReactor extends Context.Service<
 const make = Effect.gen(function* () {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
-  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
-
-  /** Returns "arc" for an Arc run, "unattended" for an autonomous run or global Away, else undefined. */
   const parentUnattendedMode = Effect.fnUntraced(function* (parent: OrchestrationV2AppThread) {
     const own = activeRunOf(parent);
-    if (own !== undefined) return isArcRunObject(own) ? ("arc" as const) : ("unattended" as const);
+    if (own !== undefined && own.state !== "active") return undefined;
+    if (own !== undefined) return isArcRunObject(own) ? ("Arc" as const) : ("bounded run" as const);
     const arcLeadId = arcLeadThreadId(parent);
     if (arcLeadId !== undefined) {
       const lead = yield* projections.getThread(arcLeadId);
       const leadRun = activeRunOf(lead);
-      if (leadRun !== undefined) {
-        return isArcRunObject(leadRun) ? ("arc" as const) : ("unattended" as const);
+      if (leadRun?.state === "active") {
+        return isArcRunObject(leadRun) ? ("Arc" as const) : ("bounded run" as const);
       }
     }
-    if (Option.isSome(serverSettings)) {
-      const { away } = yield* serverSettings.value.getSettings;
-      if (away && isCoveredByAway(parent, yield* DateTime.now)) return "unattended" as const;
-    }
-    return undefined;
+    return isPersistentThread(parent, yield* DateTime.now)
+      ? ("Persistent thread" as const)
+      : undefined;
   });
 
   const wakeParent = Effect.fnUntraced(function* (
@@ -75,7 +69,7 @@ const make = Effect.gen(function* () {
     const unattendedMode = yield* parentUnattendedMode(parent);
     const answering =
       unattendedMode !== undefined
-        ? `You answer for this ${unattendedMode === "arc" ? "Arc" : "unattended run"}: decide reversible choices yourself from the evidence, testing and governing intent, log consequential decisions with t3_thread_update (action arc_run, op decision), then answer with action respond. Ask the owner only for what is truly hard to reverse (${HARD_STOP_BOUNDARY}).`
+        ? `You answer for this ${unattendedMode}: within current permissions and only if this mode is still active, decide reversible choices yourself from the evidence, testing and governing intent, log consequential decisions with t3_thread_update (action arc_run, op decision), then answer with action respond. Ask the owner only for what is truly hard to reverse (${HARD_STOP_BOUNDARY}).`
         : "Answer it with action respond when the answer follows from the task or the user's instructions; otherwise ask the user, then answer it.";
     const situation =
       request.responseCapability.type === "message"

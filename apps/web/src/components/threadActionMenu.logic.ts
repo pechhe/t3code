@@ -1,8 +1,10 @@
 import type { ContextMenuItem, ThreadGroup } from "@t3tools/contracts";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+import { threadOwnsItsWork } from "./chat/threadPersistent.logic";
 
 export type ThreadActionMenuId =
   | "find"
@@ -31,6 +33,7 @@ export type ThreadActionMenuId =
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
+  | "start-bounded-run"
   | "copy"
   | "copy-path"
   | "copy-branch"
@@ -151,6 +154,30 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
+  /** A top-level thread with no Arc, Spec or task run, which may start a bounded task run. */
+  readonly canStartBoundedRun?: boolean;
+}
+
+/**
+ * Only a live thread that owns its work, as for Persistent, holds a bounded run, and only one at a
+ * time: an Arc, Spec or task run, even paused, keeps its own.
+ */
+export function threadCanStartBoundedRun(
+  thread: Parameters<typeof threadOwnsItsWork>[0] &
+    Pick<EnvironmentThreadShell, "arcRun" | "autonomousRun" | "archivedAt" | "settledOverride">,
+): boolean {
+  return (
+    threadOwnsItsWork(thread) &&
+    (thread.arcRun ?? null) === null &&
+    (thread.autonomousRun ?? null) === null &&
+    thread.archivedAt === null &&
+    thread.settledOverride !== "settled"
+  );
+}
+
+/** The server starts a run only with a label: the thread's title, or "Task run" when it has none. */
+export function boundedRunLabel(thread: { readonly title: string }, resolve = m): string {
+  return thread.title.trim() || resolve(msg("Task run"));
 }
 
 /** Local navigation, read markers, and copying remain available to read-only clients. */
@@ -392,6 +419,17 @@ export function buildThreadActionMenuItems(
             label: resolve(msg("Turn into project")),
             icon: "folder-plus",
             disabled: state.isRunning,
+          },
+        ]
+      : []),
+    ...(state.canStartBoundedRun
+      ? [
+          {
+            id: "start-bounded-run" as const,
+            label: resolve(msg("Start bounded run")),
+            // DEFAULT_AUTONOMOUS_RUN_DURATION_MS: a run started without a deadline ends after a week.
+            detail: resolve(msg("Keeps working until done, for up to 7 days")),
+            icon: "timer",
           },
         ]
       : []),

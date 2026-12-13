@@ -86,11 +86,19 @@ import {
   setThreadAutonomousRun,
 } from "../operations/commands.ts";
 import type { EndThreadWaitInput, SetThreadAutonomousRunInput } from "../operations/commands.ts";
+import { waitForShellCatchUp } from "./shellCatchUp.ts";
+
 import { connectionProjectionPhase } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as ThreadHistoryController from "./threadHistoryController.ts";
 import { bumpMcpGatewayRevision } from "./mcpGatewayRevision.ts";
+
+/** Turns the thread's ∞ Persistent mode on or off from its next turn. */
+export interface SetThreadPersistentInput {
+  readonly threadId: ThreadId;
+  readonly persistent: boolean;
+}
 
 export type LoadEarlierThreadHistoryInput = {
   readonly threadId: ThreadId;
@@ -694,6 +702,17 @@ export function createThreadEnvironmentAtoms<R, E>(
         }),
     }),
   };
+  const persistentSent = createEnvironmentCommand(runtime, {
+    label: "environment-data:commands:thread:set-persistent",
+    execute: withShellReceipt((input: SetThreadPersistentInput) =>
+      setThreadAutonomousRun({
+        threadId: input.threadId,
+        op: input.persistent ? "persistent-on" : "persistent-off",
+      }),
+    ),
+    scheduler,
+    concurrency,
+  });
   const commands = {
     ...sent,
     delete: rowAction(sent.delete),
@@ -767,9 +786,36 @@ export function createThreadEnvironmentAtoms<R, E>(
         ),
       ),
   };
+  /** Resolves once the shell shows the change, so the toggle reads the shell, never a guess. */
+  const setPersistent = {
+    label: persistentSent.label,
+    run: (
+      registry: AtomRegistry.AtomRegistry,
+      target: { readonly environmentId: EnvironmentId; readonly input: SetThreadPersistentInput },
+    ) =>
+      persistentSent.run(registry, target).pipe(
+        Effect.flatMap(({ dispatched, value }) =>
+          waitForShellCatchUp(
+            registry,
+            {
+              snapshot: snapshotAtom(target.environmentId),
+              disconnected: disconnectedAtom(target.environmentId),
+              historyInvalidated: Atom.make((get) =>
+                shellCommandHistoryInvalidated(
+                  dispatched,
+                  get(commandHistoryAtom(target.environmentId)),
+                ),
+              ),
+            },
+            value.sequence,
+          ),
+        ),
+      ),
+  };
   return {
     ...commands,
     regenerateTitle,
+    setPersistent,
     rowActionsAtom,
     mcpSignedInAtom,
     snapshotAtom: optimistic.snapshotAtom,
