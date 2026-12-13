@@ -1,5 +1,6 @@
 import type { ProviderInstanceId } from "@t3tools/contracts";
-import { providerModelKey } from "../../../modelOrdering";
+import { providerModelKey, type ProviderModelItem } from "../../../modelOrdering";
+import { FAVORITE_SLOTS } from "./favoriteSlots.logic";
 
 export interface ModelFavoriteItem {
   readonly provider: ProviderInstanceId;
@@ -24,4 +25,35 @@ export function moveFavorite<T extends ModelFavoriteItem>(
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved!);
   return next;
+}
+
+/** Lists the Favorites tab in the user's order; items it does not name keep their place after. */
+export function sortByFavoriteOrder<T extends ProviderModelItem>(
+  items: ReadonlyArray<T>,
+  favorites: ReadonlyArray<ModelFavoriteItem>,
+): T[] {
+  const rank = new Map(
+    favorites.map((favorite, index) => [
+      providerModelKey(favorite.provider, favorite.model),
+      index,
+    ]),
+  );
+  const rankOf = (item: T) =>
+    rank.get(providerModelKey(item.instanceId, item.slug)) ?? Number.POSITIVE_INFINITY;
+  return items.toSorted((left, right) => rankOf(left) - rankOf(right));
+}
+
+const COMPOSER_DIVIDER_UNITS = 6;
+
+/** The Favorites tab grows by the "On the composer" divider when favourites outnumber its detents. */
+export function addComposerDividerUnits(
+  unitsByTab: Map<string, number>,
+  input: { readonly isLocked: boolean; readonly rowUnits: number; readonly separatorUnits: number },
+) {
+  const units = unitsByTab.get("favorites");
+  if (input.isLocked || units === undefined) return;
+  const rows = Math.round((units + input.separatorUnits) / (input.rowUnits + input.separatorUnits));
+  if (rows > FAVORITE_SLOTS) {
+    unitsByTab.set("favorites", units + COMPOSER_DIVIDER_UNITS - input.separatorUnits);
+  }
 }

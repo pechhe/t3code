@@ -227,7 +227,6 @@
     "apps/web/src/components/chat/composerControlsOwnership.test.ts": 23,
     "apps/web/src/components/chat/composerSend.logic.test.ts": 1,
     "apps/web/src/components/chat/markdownStreamBlocks.test.ts": 16,
-    "apps/web/src/components/chat/timelineScrollAnchoring.test.tsx": 34,
     "apps/web/src/components/settings/ProjectDefaultsSettings.logic.test.ts": 9,
     "apps/web/src/components/settings/ProviderSettingsForm.test.ts": 20,
     "apps/web/src/components/settings/providerStatus.test.ts": 22,

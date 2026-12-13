@@ -1,13 +1,10 @@
 import type { PooledModelKey } from "@t3tools/contracts";
 import { pooledKeyOfFavorite } from "@t3tools/shared/accountPools";
 
-import {
-  providerModelKey,
-  type ModelFavoriteItem,
-  type ProviderModelItem,
-} from "../../modelOrdering";
-import { FAVORITE_SLOTS } from "./device/favoriteSlots.logic";
-import { modelPickerModelKey } from "./modelPickerKeys";
+import { providerModelKey, type ProviderModelItem } from "../../../modelOrdering";
+import type { ModelFavoriteItem } from "./favoriteOrder.logic";
+import { FAVORITE_SLOTS } from "./favoriteSlots.logic";
+import { modelPickerModelKey } from "../modelPickerKeys";
 
 // Arranging favourites, a pooled favourite sits at its saved place; each entry is the row keys
 // of one favourite, in the order the composer slider takes them.

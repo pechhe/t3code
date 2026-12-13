@@ -18,16 +18,6 @@ import { groupModelsBySubProvider } from "@t3tools/client-runtime/providerSubPro
 import { useNavigate } from "@tanstack/react-router";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import {
-  DndContext,
-  type DragEndEvent,
-  PointerSensor,
-  closestCenter,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import {
   memo,
   useState,
   useEffect,
@@ -40,16 +30,17 @@ import {
 import { ChevronRightIcon } from "lucide-react";
 import { ModelListRow } from "./ModelListRow";
 import {
-  ComposerBoundaryContext,
-  ModelListSeparator,
-  SortableFavorite,
-  SortableModelListRow,
-} from "./SortableFavoriteRow";
-import {
-  collectFavoriteSlotRows,
-  getComposerBoundaryKey,
-  getFavoriteRowMove,
-} from "./favoriteSlotRows.logic";
+  addComposerDividerUnits,
+  arrangedFavoriteRow,
+  arrangedPooledRow,
+  arrangeFavorites,
+  favoriteDragGrip,
+  sortByFavoriteOrder,
+  SortableFavoriteListbox,
+  useArrangedFavorites,
+  type FavoriteSorting,
+} from "./device/favoriteArrangement";
+import { ModelListSeparator } from "./device/SortableFavoriteRow";
 import { useModelRename } from "./useModelRename";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
@@ -62,15 +53,9 @@ import {
   parseModelPickerModelKey,
 } from "./modelPickerKeys";
 import type { ModelPickerPooling } from "./modelPickerPooling";
-import { pooledKeyOfModelRow, usePooledPickerEntries } from "./PooledModelEntries";
+import { usePooledPickerEntries } from "./PooledModelEntries";
 import { rankModelPickerSearch } from "@t3tools/client-runtime/model-search";
-import {
-  Combobox,
-  ComboboxEmpty,
-  ComboboxSearchInput,
-  ComboboxItem,
-  ComboboxListVirtualized,
-} from "../ui/combobox";
+import { Combobox, ComboboxEmpty, ComboboxSearchInput, ComboboxItem } from "../ui/combobox";
 import type { ModelEsque } from "./providerIconUtils";
 import { getCustomModelLabel } from "./modelLabels";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -82,11 +67,7 @@ import {
   resolveShortcutCommand,
   shortcutLabelForCommand,
 } from "../../keybindings";
-import {
-  useEnvironmentModelPreferences,
-  useToggleSharedModelFavorite,
-  useUpdateEnvironmentModelPreferences,
-} from "~/hooks/useSettings";
+import { useToggleSharedModelFavorite } from "~/hooks/useSettings";
 import { announce } from "~/lib/announce";
 import { cn } from "~/lib/utils";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
@@ -99,9 +80,8 @@ import {
   shouldShowInstanceBadge,
   type ProviderInstanceEntry,
 } from "../../providerInstances";
-import { moveFavorite, providerModelKey, sortProviderModelItems } from "../../modelOrdering";
+import { providerModelKey, sortProviderModelItems } from "../../modelOrdering";
 import { resolveModelPickerSelectedModel } from "../../modelSelection";
-import { FAVORITE_SLOTS } from "./device/favoriteSlots.logic";
 import { hasRuntimeModelCatalog } from "../../providerModels";
 
 type ModelPickerItem = {
@@ -188,7 +168,6 @@ const MODEL_LIST_ESTIMATED_ITEM_SIZE = 32;
 // Rendered heights in `--spacing` units. Chrome is the search box and list padding, plus a 1px border.
 const ROW_UNITS = 8;
 const ROW_SEPARATOR_UNITS = 0.5;
-const COMPOSER_DIVIDER_UNITS = 6;
 const LIST_CHROME_UNITS = 15.5;
 
 function modelJumpLabelsByKey(
@@ -287,16 +266,14 @@ function ModelPickerList({
   itemKeys,
   extraData,
   renderItem,
-  sortable,
+  sorting,
 }: {
   listRef: RefObject<LegendListRef | null>;
   itemKeys: ReadonlyArray<string>;
   extraData: unknown;
   renderItem: (props: { item: string; index: number }) => ReactNode;
-  /** Lets every row be dragged to a new place; `onMove` gets the dragged key and the one it took. */
-  sortable?: { onMove: (key: string, targetKey: string) => void } | undefined;
+  sorting?: FavoriteSorting | undefined;
 }) {
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }));
   const [showTopScrollFade, setShowTopScrollFade] = useState(false);
   const [showBottomScrollFade, setShowBottomScrollFade] = useState(false);
   const updateScrollFades = () => {
@@ -314,45 +291,30 @@ function ModelPickerList({
         itemKeys.length > 0 ? "flex-1" : "h-0",
       )}
     >
-      <ComboboxListVirtualized>
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToVerticalAxis]}
-          onDragEnd={(event: DragEndEvent) => {
-            if (event.over === null || event.active.id === event.over.id) return;
-            sortable?.onMove(String(event.active.id), String(event.over.id));
-          }}
-        >
-          <SortableContext
-            items={sortable ? [...itemKeys] : []}
-            strategy={verticalListSortingStrategy}
-          >
-            <LegendList<string>
-              ref={scrollRef}
-              data={itemKeys}
-              extraData={extraData}
-              keyExtractor={(modelKey) => modelKey}
-              renderItem={renderItem}
-              estimatedItemSize={MODEL_LIST_ESTIMATED_ITEM_SIZE}
-              drawDistance={480}
-              recycleItems
-              contentContainerClassName="pl-2 pr-px"
-              ItemSeparatorComponent={ModelListSeparator}
-              onLayout={updateScrollFades}
-              onScroll={updateScrollFades}
-              onReady={updateScrollFades}
-              className={cn(
-                "scrollbar-gutter-stable h-full overflow-x-hidden overscroll-y-contain py-1.5 [&::-webkit-scrollbar-track]:my-2",
-                getVirtualizedScrollFadeClassName({
-                  top: showTopScrollFade,
-                  bottom: showBottomScrollFade,
-                }),
-              )}
-            />
-          </SortableContext>
-        </DndContext>
-      </ComboboxListVirtualized>
+      <SortableFavoriteListbox itemKeys={itemKeys} sorting={sorting}>
+        <LegendList<string>
+          ref={scrollRef}
+          data={itemKeys}
+          extraData={extraData}
+          keyExtractor={(modelKey) => modelKey}
+          renderItem={renderItem}
+          estimatedItemSize={MODEL_LIST_ESTIMATED_ITEM_SIZE}
+          drawDistance={480}
+          recycleItems
+          contentContainerClassName="pl-2 pr-px"
+          ItemSeparatorComponent={ModelListSeparator}
+          onLayout={updateScrollFades}
+          onScroll={updateScrollFades}
+          onReady={updateScrollFades}
+          className={cn(
+            "scrollbar-gutter-stable h-full overflow-x-hidden overscroll-y-contain py-1.5 [&::-webkit-scrollbar-track]:my-2",
+            getVirtualizedScrollFadeClassName({
+              top: showTopScrollFade,
+              bottom: showBottomScrollFade,
+            }),
+          )}
+        />
+      </SortableFavoriteListbox>
     </div>
   );
 }
@@ -421,22 +383,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes this picker's mount to global keydown handlers
   useLayoutEffect(() => registerModelPickerContent(), []);
   const highlightedModelKeyRef = useRef<string | null>(null);
-  const { favorites: savedFavorites } = useEnvironmentModelPreferences(props.environmentId);
-  const saveModelPreferences = useUpdateEnvironmentModelPreferences(props.environmentId);
-  // A move shows at once and gives way when the saved favourites change.
-  const [pendingFavoriteOrder, setPendingFavoriteOrder] = useState<{
-    saved: typeof savedFavorites;
-    next: typeof savedFavorites;
-  } | null>(null);
-  const favorites =
-    pendingFavoriteOrder?.saved === savedFavorites ? pendingFavoriteOrder.next : savedFavorites;
-  const handleMoveFavorite = async (key: string, targetKey: string) => {
-    const next = moveFavorite(favorites, key, targetKey);
-    if (!next) return;
-    setPendingFavoriteOrder({ saved: savedFavorites, next });
-    const result = await saveModelPreferences({ favorites: next });
-    if (result?._tag !== "Success") setPendingFavoriteOrder(null);
-  };
+  const { favorites, moveFavoriteKey } = useArrangedFavorites(props.environmentId);
   const activeEntry = props.instanceEntries.find(
     (entry) => entry.instanceId === props.activeInstanceId,
   );
@@ -708,14 +655,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       );
     };
     const tabsWithLegacyRow = new Set<ProviderInstanceId>();
-    let favoriteRows = 0;
     for (const model of flatModels) {
       if (!matchesLockedProvider(model)) continue;
       const isFavorite = favoritesSet.has(providerModelKey(model.instanceId, model.slug));
-      if (isFavorite) {
-        addRow("favorites");
-        favoriteRows += 1;
-      }
+      if (isFavorite) addRow("favorites");
       if (model.isLegacy && !isFavorite) {
         tabsWithLegacyRow.add(model.instanceId);
       } else {
@@ -723,10 +666,11 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       }
     }
     for (const instanceId of tabsWithLegacyRow) addRow(instanceId);
-    const favoriteUnits = unitsByTab.get("favorites");
-    if (!isLocked && favoriteUnits !== undefined && favoriteRows > FAVORITE_SLOTS) {
-      unitsByTab.set("favorites", favoriteUnits + COMPOSER_DIVIDER_UNITS - ROW_SEPARATOR_UNITS);
-    }
+    addComposerDividerUnits(unitsByTab, {
+      isLocked,
+      rowUnits: ROW_UNITS,
+      separatorUnits: ROW_SEPARATOR_UNITS,
+    });
     for (const [instanceId, subProviders] of subProvidersByInstance) {
       for (const _subProvider of subProviders) addRow(instanceId);
     }
@@ -761,7 +705,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     return [...available, ...disabled];
   })();
   const showSidebar = !isSearching && sidebarInstanceEntries.length > 0;
-  const isArrangingFavorites = selectedInstanceId === "favorites" && !isSearching;
+  const instanceOrder = instanceEntries.map((entry) => entry.instanceId);
 
   const filteredModels = (() => {
     let result = flatModels;
@@ -797,15 +741,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       result = result.filter((m) => m.instanceId === selectedInstanceId);
     }
 
-    return sortProviderModelItems(result, {
+    const sorted = sortProviderModelItems(result, {
       favoriteModelKeys: favoritesSet,
       groupFavorites: selectedInstanceId !== "favorites",
-      // Favorites keep the user's order, the order the composer slider takes its four from.
-      keyOrder:
-        selectedInstanceId === "favorites"
-          ? favorites.map((favorite) => providerModelKey(favorite.provider, favorite.model))
-          : [],
+      instanceOrder: selectedInstanceId === "favorites" ? instanceOrder : [],
     });
+    return selectedInstanceId === "favorites" ? sortByFavoriteOrder(sorted, favorites) : sorted;
   })();
 
   const legacySection = (() => {
@@ -944,10 +885,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       ),
     ),
   ])();
-  const modelKeys = visibleModels.map((model) => modelPickerModelKey(model.instanceId, model.slug));
-  const favoriteSlotRows = isArrangingFavorites
-    ? collectFavoriteSlotRows(favorites, pooled.groups, modelKeys)
-    : null;
+  const favoriteArrangementSorting =
+    selectedInstanceId === "favorites" && !isSearching
+      ? arrangeFavorites({ favorites, pooled, models: visibleModels, isLocked, moveFavoriteKey })
+      : undefined;
   const filteredItemKeys = ((): string[] => {
     const keyOf = (model: ModelPickerItem) => modelPickerModelKey(model.instanceId, model.slug);
     if (subProviderSections) {
@@ -959,13 +900,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         ]),
       ];
     }
-    if (favoriteSlotRows !== null) {
-      const placed = new Set(favoriteSlotRows.flat());
-      // A pooled model listed for its active or favourited account, but not saved itself, leads.
-      const leading = pooled.keys.filter((key) => !placed.has(key));
-      const rest = modelKeys.filter((key) => !placed.has(key));
-      return [...leading, ...favoriteSlotRows.flat(), ...rest];
-    }
+    if (favoriteArrangementSorting) return favoriteArrangementSorting.keys;
+    const modelKeys = visibleModels.map(keyOf);
     // The toggle trails the list, so expanding it reveals older models above it.
     return legacySection
       ? [...pooled.keys, ...modelKeys, legacySection.key]
@@ -977,16 +913,6 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         (model) => [modelPickerModelKey(model.instanceId, model.slug), model] as const,
       ),
     ))();
-
-  const moveFavoriteRow = (rowKey: string, targetRowKey: string) => {
-    const move = getFavoriteRowMove(rowKey, targetRowKey, {
-      favorites,
-      filteredModelByKey,
-      pooledKeyOfModelRow,
-    });
-    if (move !== null) void handleMoveFavorite(move.from, move.to);
-  };
-  const composerBoundaryKey = getComposerBoundaryKey(favoriteSlotRows, isLocked);
 
   const modelJumpLabelByKey = modelJumpLabelsByKey(
     modelJumpModelKeys,
@@ -1006,7 +932,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     selectedModelKeySet,
     slotLabels,
     renamingModelKey,
-    composerBoundaryKey,
+    favoriteArrangementSorting,
   };
 
   const onWindowKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -1030,28 +956,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
       return;
     }
 
-    if (
-      isArrangingFavorites &&
-      (event.key === "ArrowUp" || event.key === "ArrowDown") &&
-      event.altKey &&
-      !event.metaKey &&
-      !event.ctrlKey &&
-      !event.shiftKey
-    ) {
-      const highlightedKey = highlightedModelKeyRef.current;
-      const index = highlightedKey ? filteredItemKeys.indexOf(highlightedKey) : -1;
-      const targetKey = filteredItemKeys[index + (event.key === "ArrowUp" ? -1 : 1)];
-      if (highlightedKey && index !== -1 && targetKey && filteredModelByKey.has(targetKey)) {
-        // The list still moves the highlight a step, so it follows the moved row.
-        moveFavoriteRow(highlightedKey, targetKey);
-      } else {
-        // At either end, or next to a pool, the list would move the highlight off the row.
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-      }
-      return;
-    }
+    if (favoriteArrangementSorting?.onKeyDown(event, highlightedModelKeyRef.current)) return;
 
     if (
       event.key === "F2" &&
@@ -1314,131 +1219,126 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onTouchStart={(e) => e.stopPropagation()}
             />
 
-            <ComposerBoundaryContext value={composerBoundaryKey}>
-              <ModelPickerList
-                listRef={modelListRef}
-                itemKeys={filteredItemKeys}
-                extraData={modelListExtraData}
-                sortable={isArrangingFavorites ? { onMove: moveFavoriteRow } : undefined}
-                renderItem={({ item: modelKey, index }) => {
-                  if (legacySection?.key === modelKey) {
-                    return (
-                      <ComboboxItem
-                        hideIndicator
-                        index={index}
-                        value={modelKey}
-                        aria-expanded={legacySection.isExpanded}
-                        className="group w-full cursor-pointer"
-                      >
-                        <span className="text-sm leading-snug text-muted-foreground group-hover:text-foreground group-data-highlighted:text-foreground">
-                          {legacySection.isExpanded
-                            ? gt({ context: "collapses the list of older models" })`Show less`
-                            : gt({ context: "expands the list of older models" })`Show more`}
-                        </span>
-                      </ComboboxItem>
-                    );
-                  }
-                  const subProviderSection = subProviderSectionByKey.get(modelKey);
-                  if (subProviderSection) {
-                    const unavailable = subProviderSection.unavailableReason !== undefined;
-                    return (
-                      <ComboboxItem
-                        hideIndicator
-                        index={index}
-                        value={modelKey}
-                        disabled={unavailable}
-                        aria-expanded={unavailable ? undefined : subProviderSection.isExpanded}
-                        className="group w-full cursor-pointer"
-                      >
-                        <div className="min-w-0 flex-1 text-left">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <div className="min-w-0 truncate text-sm font-normal leading-snug">
-                              {subProviderSection.name}
-                            </div>
-                            {unavailable ? (
-                              <Badge variant="outline" size="sm">
-                                {gt({ context: "backend cannot be used right now" })`Unavailable`}
-                              </Badge>
-                            ) : null}
+            <ModelPickerList
+              listRef={modelListRef}
+              itemKeys={filteredItemKeys}
+              extraData={modelListExtraData}
+              sorting={favoriteArrangementSorting}
+              renderItem={({ item: modelKey, index }) => {
+                if (legacySection?.key === modelKey) {
+                  return (
+                    <ComboboxItem
+                      hideIndicator
+                      index={index}
+                      value={modelKey}
+                      aria-expanded={legacySection.isExpanded}
+                      className="group w-full cursor-pointer"
+                    >
+                      <span className="text-sm leading-snug text-muted-foreground group-hover:text-foreground group-data-highlighted:text-foreground">
+                        {legacySection.isExpanded
+                          ? gt({ context: "collapses the list of older models" })`Show less`
+                          : gt({ context: "expands the list of older models" })`Show more`}
+                      </span>
+                    </ComboboxItem>
+                  );
+                }
+                const subProviderSection = subProviderSectionByKey.get(modelKey);
+                if (subProviderSection) {
+                  const unavailable = subProviderSection.unavailableReason !== undefined;
+                  return (
+                    <ComboboxItem
+                      hideIndicator
+                      index={index}
+                      value={modelKey}
+                      disabled={unavailable}
+                      aria-expanded={unavailable ? undefined : subProviderSection.isExpanded}
+                      className="group w-full cursor-pointer"
+                    >
+                      <div className="min-w-0 flex-1 text-left">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <div className="min-w-0 truncate text-sm font-normal leading-snug">
+                            {subProviderSection.name}
                           </div>
-                          <div className="mt-1 text-xs font-normal leading-snug text-muted-foreground">
-                            {subProviderSection.unavailableReason ??
-                              gt`${plural(
-                                { count: subProviderSection.models.length },
-                                {
-                                  one: part`${{ count: subProviderSection.models.length }} model`,
-                                  other: part`${{ count: subProviderSection.models.length }} models`,
-                                },
-                              )}`}
-                          </div>
+                          {unavailable ? (
+                            <Badge variant="outline" size="sm">
+                              {gt({ context: "backend cannot be used right now" })`Unavailable`}
+                            </Badge>
+                          ) : null}
                         </div>
-                        {unavailable ? null : (
-                          <ChevronRightIcon
-                            className={cn(
-                              "size-4 shrink-0 transition-transform",
-                              subProviderSection.isExpanded && "rotate-90",
-                            )}
-                          />
-                        )}
-                      </ComboboxItem>
-                    );
-                  }
-                  const pooledRow = pooled.render(modelKey, index);
-                  if (pooledRow) {
-                    const pooledKey = pooledKeyOfModelRow(modelKey);
-                    return isArrangingFavorites &&
-                      pooledKey !== undefined &&
-                      pooled.isFavorite(pooledKey) ? (
-                      <SortableFavorite key={modelKey} sortableId={modelKey}>
-                        {pooledRow}
-                      </SortableFavorite>
-                    ) : (
-                      pooledRow
-                    );
-                  }
-                  const model = filteredModelByKey.get(modelKey);
-                  if (!model) {
-                    return null;
-                  }
-                  const disabledReason =
-                    getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
-                  const rowProps = {
-                    index,
-                    slug: model.slug,
-                    name: model.name,
-                    customLabel: getCustomModelLabel(slotLabels, model.instanceId, model.slug),
-                    subProvider: model.subProvider,
-                    instanceId: model.instanceId,
-                    driverKind: model.driverKind,
-                    providerDisplayName: model.instanceDisplayName,
-                    providerAccentColor: model.instanceAccentColor,
-                    acpRegistryAgentId: model.acpRegistryAgentId,
-                    acpRegistryIconUrl: model.acpRegistryIconUrl,
-                    isFavorite: favoritesSet.has(providerModelKey(model.instanceId, model.slug)),
-                    isSelected:
+                        <div className="mt-1 text-xs font-normal leading-snug text-muted-foreground">
+                          {subProviderSection.unavailableReason ??
+                            gt`${plural(
+                              { count: subProviderSection.models.length },
+                              {
+                                one: part`${{ count: subProviderSection.models.length }} model`,
+                                other: part`${{ count: subProviderSection.models.length }} models`,
+                              },
+                            )}`}
+                        </div>
+                      </div>
+                      {unavailable ? null : (
+                        <ChevronRightIcon
+                          className={cn(
+                            "size-4 shrink-0 transition-transform",
+                            subProviderSection.isExpanded && "rotate-90",
+                          )}
+                        />
+                      )}
+                    </ComboboxItem>
+                  );
+                }
+                const pooledRow = pooled.render(modelKey, index);
+                if (pooledRow) {
+                  return arrangedPooledRow(
+                    favoriteArrangementSorting,
+                    modelKey,
+                    pooledRow,
+                    pooled.isFavorite,
+                  );
+                }
+                const model = filteredModelByKey.get(modelKey);
+                if (!model) {
+                  return null;
+                }
+                const disabledReason =
+                  getModelDisabledReason?.(model.instanceId, model.slug) ?? null;
+                const row = (
+                  <ModelListRow
+                    key={modelKey}
+                    index={index}
+                    slug={model.slug}
+                    name={model.name}
+                    customLabel={getCustomModelLabel(slotLabels, model.instanceId, model.slug)}
+                    subProvider={model.subProvider}
+                    instanceId={model.instanceId}
+                    driverKind={model.driverKind}
+                    providerDisplayName={model.instanceDisplayName}
+                    providerAccentColor={model.instanceAccentColor}
+                    acpRegistryAgentId={model.acpRegistryAgentId}
+                    acpRegistryIconUrl={model.acpRegistryIconUrl}
+                    isFavorite={favoritesSet.has(providerModelKey(model.instanceId, model.slug))}
+                    isSelected={
                       selectedModelKeys !== undefined
                         ? selectedModelKeySet.has(modelKey)
-                        : pooled.activeKey === null && modelKey === activeModelKey,
-                    isRenaming: renamingModelKey === modelKey,
-                    favoriteStarOnHover: isArrangingFavorites,
-                    showInstanceBadge: badgedInstanceIds.has(model.instanceId),
-                    showNewBadge: model.badge === "new",
-                    unavailable: model.isUnavailable === true,
-                    jumpLabel: modelJumpLabelByKey.get(modelKey) ?? null,
-                    disabledReason,
-                    onToggleFavorite: toggleFavorite,
-                    onStartRename: handleStartRename,
-                    onCommitRename: handleCommitRename,
-                    onCancelRename: handleCancelRename,
-                  };
-                  return isArrangingFavorites ? (
-                    <SortableModelListRow key={modelKey} sortableId={modelKey} {...rowProps} />
-                  ) : (
-                    <ModelListRow key={modelKey} {...rowProps} />
-                  );
-                }}
-              />
-            </ComposerBoundaryContext>
+                        : pooled.activeKey === null && modelKey === activeModelKey
+                    }
+                    isRenaming={renamingModelKey === modelKey}
+                    favoriteStarOnHover={selectedInstanceId === "favorites" && !isSearching}
+                    showInstanceBadge={badgedInstanceIds.has(model.instanceId)}
+                    showNewBadge={model.badge === "new"}
+                    unavailable={model.isUnavailable === true}
+                    jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
+                    disabledReason={disabledReason}
+                    onToggleFavorite={toggleFavorite}
+                    onStartRename={handleStartRename}
+                    onCommitRename={handleCommitRename}
+                    onCancelRename={handleCancelRename}
+                    dragHandle={favoriteArrangementSorting ? favoriteDragGrip : undefined}
+                  />
+                );
+                return arrangedFavoriteRow(favoriteArrangementSorting, modelKey, row);
+              }}
+            />
             <ModelPickerProviderNotices
               setupEntries={providerSetupEntries}
               updateRequiredNotices={updateRequiredNotices}

@@ -593,9 +593,9 @@ Retire when: upstream links or passes the user's own Antigravity MCP servers, ho
 
 ### sidebar-thread-row-indicators
 
-**UI** · Keep branch and worktree first on sidebar meta lines, truncated centrally, with machine icon only across environments. [Checks](../docs/internals/thread-navigation.md#row-metadata)
+**UI** · Show a row's machine only when it runs off the primary environment or projects span environments; branch, worktree and central truncation are upstream's own row layout. [Checks](../docs/internals/thread-navigation.md#row-metadata)
 
-Retire when: upstream's row shows branch and worktree on its meta line and the machine icon only across environments.
+Retire when: upstream's row hides the machine on single-environment rows.
 
 ### vanilla-ui
 

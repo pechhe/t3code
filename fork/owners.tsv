@@ -1634,7 +1634,7 @@ apps/web/src/components/Sidebar.pointer.browser.test.tsx	web-browser-test-remova
 apps/web/src/components/Sidebar.search.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/Sidebar.shiftGuard.browser.test.ts	web-browser-test-removal
 apps/web/src/components/Sidebar.shortcuts.browser.test.tsx	web-browser-test-removal
-apps/web/src/components/Sidebar.tsx	champions,managed-delegation,project-themes,sidebar-separate-spaces,sidebar-thread-row-indicators,slipjay-release-approvals,thread-transcript-export,thread-watches,warm-thread-start
+apps/web/src/components/Sidebar.tsx	champions,device-composer,managed-delegation,project-themes,sidebar-separate-spaces,sidebar-thread-row-indicators,slipjay-release-approvals,thread-transcript-export,thread-watches,warm-thread-start
 apps/web/src/components/SidebarReleaseApprovals.tsx	slipjay-release-approvals
 apps/web/src/components/SlipJayBox.logic.test.ts	build-items-hq,slipjay-landing,slipjay-release-approvals,slipjay-workspaces
 apps/web/src/components/SlipJayBox.logic.ts	slipjay-landing,slipjay-release-approvals,slipjay-workspaces
@@ -1751,7 +1751,7 @@ apps/web/src/components/chat/MessagesTimeline.tsx	compact-line,compact-model,man
 apps/web/src/components/chat/ModelListRow.tsx	device-composer,model-maker-icons
 apps/web/src/components/chat/ModelListRowFork.tsx	model-maker-icons
 apps/web/src/components/chat/ModelMentionChip.tsx	model-maker-icons
-apps/web/src/components/chat/ModelPickerContent.tsx	account-pools,model-maker-icons
+apps/web/src/components/chat/ModelPickerContent.tsx	account-pools,device-composer,model-maker-icons
 apps/web/src/components/chat/NativeChildWorkDialog.tsx	thread-detail-expiry
 apps/web/src/components/chat/OpenInPicker.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/chat/PanelLayoutControls.tsx	project-themes
@@ -1762,14 +1762,13 @@ apps/web/src/components/chat/ProposedPlanCard.tsx	thread-transcript-export
 apps/web/src/components/chat/ProviderInstanceIcon.test.ts	bounded-decisions,model-maker-icons
 apps/web/src/components/chat/ProviderInstanceIcon.tsx	model-maker-icons
 apps/web/src/components/chat/ProviderModelPicker.composition.browser.test.tsx	web-browser-test-removal
-apps/web/src/components/chat/ProviderModelPicker.tsx	account-pools,model-maker-icons
+apps/web/src/components/chat/ProviderModelPicker.tsx	account-pools,device-composer,model-maker-icons
 apps/web/src/components/chat/QueuedRunsControl.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/chat/QueuedRunsControl.tsx	scheduled-tasks-extensions
 apps/web/src/components/chat/ReadOnlyThreadTimeline.tsx	web-client-customisation
 apps/web/src/components/chat/ReleaseApprovalCard.tsx	slipjay-release-approvals
 apps/web/src/components/chat/SecretRequestCard.tsx	saved-and-temporary-secrets,web-client-customisation
 apps/web/src/components/chat/SideThreadPane.tsx	managed-delegation
-apps/web/src/components/chat/SortableFavoriteRow.tsx	project-themes
 apps/web/src/components/chat/SubagentModelMeta.tsx	agent-policy-roles,delegated-work-visibility,managed-delegation,model-maker-icons,subagent-return-chip
 apps/web/src/components/chat/SubagentPanel.logic.test.ts	agent-policy-roles,agent-role-chip,build-items-hq,delegated-work-visibility,managed-delegation,slipjay-landing,slipjay-workspaces,subagent-return-chip,thread-watches
 apps/web/src/components/chat/SubagentPanel.logic.ts	agent-policy-roles,agent-role-chip,build-items-hq,delegated-work-visibility,managed-delegation,slipjay-landing,slipjay-workspaces,subagent-return-chip,thread-watches
@@ -1838,8 +1837,10 @@ apps/web/src/components/chat/device/DeviceLever.tsx	agent-policy-roles,device-co
 apps/web/src/components/chat/device/DeviceModelSlider.tsx	account-pools,device-composer,model-maker-icons,project-themes,snapshot-overlay
 apps/web/src/components/chat/device/DevicePrimaryActions.tsx	device-composer
 apps/web/src/components/chat/device/DeviceReasoningDial.tsx	device-composer,project-themes
+apps/web/src/components/chat/device/DeviceSlotTrigger.tsx	device-composer
 apps/web/src/components/chat/device/DeviceStanceSwitch.tsx	agent-policy-roles,device-composer,managed-delegation,project-themes
 apps/web/src/components/chat/device/DeviceUnit.tsx	device-composer
+apps/web/src/components/chat/device/SortableFavoriteRow.tsx	device-composer,project-themes
 apps/web/src/components/chat/device/ThreadUsagePopoverSection.tsx	compact-line,device-composer,thread-usage-stats
 apps/web/src/components/chat/device/automaticDefaultModel.ts	device-composer
 apps/web/src/components/chat/device/blackholeStatus.logic.test.ts	compact-line,device-composer,pi-blackhole-status,utility-model
@@ -1855,11 +1856,18 @@ apps/web/src/components/chat/device/deviceComposerMode.logic.ts	device-composer,
 apps/web/src/components/chat/device/effortDefaults.tsx	device-composer
 apps/web/src/components/chat/device/fastSwitch.logic.test.ts	device-composer
 apps/web/src/components/chat/device/fastSwitch.logic.ts	device-composer
+apps/web/src/components/chat/device/favoriteArrangement.test.ts	account-pools,device-composer
+apps/web/src/components/chat/device/favoriteArrangement.tsx	account-pools,device-composer
+apps/web/src/components/chat/device/favoriteOrder.logic.test.ts	device-composer
 apps/web/src/components/chat/device/favoriteOrder.logic.ts	device-composer
+apps/web/src/components/chat/device/favoriteSlotRows.logic.test.ts	account-pools,device-composer
+apps/web/src/components/chat/device/favoriteSlotRows.logic.ts	account-pools,device-composer
 apps/web/src/components/chat/device/favoriteSlots.logic.test.ts	device-composer,thread-usage-stats
 apps/web/src/components/chat/device/favoriteSlots.logic.ts	device-composer
 apps/web/src/components/chat/device/leverEnvironments.logic.test.ts	device-composer
 apps/web/src/components/chat/device/leverEnvironments.logic.ts	device-composer
+apps/web/src/components/chat/device/slideAnchorEase.test.ts	device-composer
+apps/web/src/components/chat/device/slideAnchorEase.ts	device-composer
 apps/web/src/components/chat/device/themeCharacter.css	device-composer,project-themes,provider-overload-failover
 apps/web/src/components/chat/device/threadUsagePopover.logic.test.ts	compact-line,device-composer,thread-usage-stats
 apps/web/src/components/chat/device/threadUsagePopover.logic.ts	compact-line,device-composer,thread-usage-stats
@@ -1868,8 +1876,6 @@ apps/web/src/components/chat/device/useDraftHeroSendMotion.ts	device-composer
 apps/web/src/components/chat/draftHeroTransition.ts	validation-tooling
 apps/web/src/components/chat/draftWarmThread.logic.test.ts	non-git-context,warm-thread-start
 apps/web/src/components/chat/draftWarmThread.logic.ts	warm-thread-start
-apps/web/src/components/chat/favoriteSlotRows.logic.test.ts	account-pools
-apps/web/src/components/chat/favoriteSlotRows.logic.ts	account-pools
 apps/web/src/components/chat/gitProjectBannerItem.tsx	slipjay-workspaces,web-client-customisation
 apps/web/src/components/chat/imageAnnotator.css	image-annotation
 apps/web/src/components/chat/imageAnnotator.logic.test.ts	image-annotation
@@ -1904,8 +1910,6 @@ apps/web/src/components/chat/threadPersistent.logic.test.ts	arc-runs,managed-del
 apps/web/src/components/chat/threadPersistent.logic.ts	arc-runs,managed-delegation,slipjay-release-approvals,unattended-threads
 apps/web/src/components/chat/timelineMinimapWheel.browser.test.ts	web-browser-test-removal
 apps/web/src/components/chat/timelineRowContext.ts	managed-delegation,subagent-return-chip
-apps/web/src/components/chat/timelineScrollAnchoring.test.tsx	device-composer
-apps/web/src/components/chat/timelineScrollAnchoring.ts	device-composer
 apps/web/src/components/chat/timelineViewport.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/chat/useChatShortcuts.browser.test.tsx	device-composer,web-browser-test-removal,web-client-customisation
 apps/web/src/components/chat/useChatShortcuts.ts	device-composer,slipjay-workspaces,web-client-customisation
@@ -2103,7 +2107,7 @@ apps/web/src/components/settings/SettingsSidebarNav.tsx	build-items-hq,managed-d
 apps/web/src/components/settings/SharedProviderMachines.tsx	shared-provider-setup
 apps/web/src/components/settings/SharedProviderSetup.tsx	shared-provider-setup
 apps/web/src/components/settings/SidebarNavigationSettings.browser.test.tsx	web-browser-test-removal
-apps/web/src/components/settings/SidebarRowLayoutRow.tsx	thread-watches
+apps/web/src/components/settings/SidebarRowLayoutRow.tsx	sidebar-thread-row-indicators,thread-watches
 apps/web/src/components/settings/SlipJayMachineSettings.tsx	slipjay-landing,slipjay-settings,slipjay-workspaces,web-client-customisation
 apps/web/src/components/settings/SlipJayPolicySettings.tsx	slipjay-landing,slipjay-settings,slipjay-workspaces,web-client-customisation
 apps/web/src/components/settings/SlipJaySettings.logic.test.ts	slipjay-landing,slipjay-settings,slipjay-workspaces
@@ -2170,6 +2174,8 @@ apps/web/src/components/sidebar/mainAppLocation.ts	champions
 apps/web/src/components/sidebar/routeReveal.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/sidebar/sidebarDrag.logic.test.ts	thread-watches
 apps/web/src/components/sidebar/sidebarDrag.logic.ts	thread-watches,web-client-customisation
+apps/web/src/components/sidebar/sidebarRowMachine.logic.test.ts	sidebar-thread-row-indicators
+apps/web/src/components/sidebar/sidebarRowMachine.logic.ts	sidebar-thread-row-indicators
 apps/web/src/components/sidebar/sidebarRowWaiting.test.ts	thread-watches
 apps/web/src/components/sidebar/sidebarRowWaiting.ts	delegated-work-visibility,thread-watches
 apps/web/src/components/sidebar/sidebarWorking.logic.test.ts	champions,managed-delegation,thread-watches
@@ -2305,8 +2311,6 @@ apps/web/src/main.test.ts	project-themes
 apps/web/src/main.tsx	project-themes
 apps/web/src/markdown-clipboard.browser.test.ts	web-browser-test-removal
 apps/web/src/modelDefaultOptions.ts	device-composer
-apps/web/src/modelOrdering.test.ts	device-composer
-apps/web/src/modelOrdering.ts	device-composer
 apps/web/src/modelSelection.test.ts	account-pools,bounded-decisions,device-composer,managed-delegation,snapshot-overlay
 apps/web/src/modelSelection.ts	account-pools,device-composer
 apps/web/src/openVsxThemes.browser.test.ts	web-browser-test-removal
@@ -3096,4 +3100,4 @@ slipjay.json	slipjay-delivery-config
 tests/durations.json	landing-test-parallelism
 tests/quarantine.json	landing-test-parallelism,web-client-customisation
 third-party-licenses.config.json	validation-tooling
-vite.config.ts	fork-updater,slipjay-delivery-config,validation-tooling,web-browser-test-removal
+vite.config.ts	dependency-stack,fork-updater,slipjay-delivery-config,validation-tooling,web-browser-test-removal

@@ -167,6 +167,7 @@ import { ActivityShimmerOverlay } from "../chat/ActivityShimmer";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { rowShowsMachine } from "./sidebarRowMachine.logic";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -1001,8 +1002,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? getTriggerDisplayModelName(selectedModel, providerEntry?.driverKind)
     : formatModelSlugName(thread.modelSelection.model);
 
-  const showsMachine =
-    props.showsEnvironmentMachines || thread.environmentId !== props.currentEnvironmentId;
+  const showsMachine = rowShowsMachine(thread.environmentId, props);
 
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
   const detailsTooltip = (
@@ -1592,7 +1592,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </span>
         ) : null;
       case "environment":
-        // A single-environment setup would repeat its machine on every row.
         if (props.environmentLabel === null || !showsMachine) return null;
         return token.form === "compact" ? (
           compactEnvironment

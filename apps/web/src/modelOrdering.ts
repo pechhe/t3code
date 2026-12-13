@@ -60,12 +60,13 @@ export function sortProviderModelItems<T extends ProviderModelItem>(
   options?: {
     readonly favoriteModelKeys?: ReadonlySet<string> | ReadonlyArray<string>;
     readonly groupFavorites?: boolean;
-    /** Provider model keys in the order to list them; unlisted items keep their order after. */
-    readonly keyOrder?: ReadonlyArray<string>;
+    readonly instanceOrder?: ReadonlyArray<ProviderInstanceId>;
   },
 ): T[] {
   const favoriteModelKeys = toSet(options?.favoriteModelKeys);
-  const keyOrder = rankByValue(options?.keyOrder ?? []);
+  const instanceOrder = new Map(
+    Arr.map(options?.instanceOrder ?? [], (instanceId, index) => [instanceId, index] as const),
+  );
   const originalOrder = rankByValue(
     Arr.map(items, (item) => providerModelKey(item.instanceId, item.slug)),
   );
@@ -77,11 +78,9 @@ export function sortProviderModelItems<T extends ProviderModelItem>(
           ),
         ]
       : []),
-    byOptionalRank((item) => keyOrder.get(providerModelKey(item.instanceId, item.slug))),
+    byOptionalRank((item) => instanceOrder.get(item.instanceId)),
     byOptionalRank((item) => originalOrder.get(providerModelKey(item.instanceId, item.slug))),
   ];
 
   return Arr.sort(items, Order.combineAll(orders));
 }
-
-export { moveFavorite, type ModelFavoriteItem } from "./components/chat/device/favoriteOrder.logic";

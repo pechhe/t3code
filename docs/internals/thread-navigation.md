@@ -46,9 +46,9 @@ Check: `threadTranscriptMarkdown.test.ts`, `ExportTranscriptDialog.logic.test.ts
 
 ## Row metadata
 
-- `SidebarThreadRow` leads its meta line with `ThreadWorktreeIndicator` and the branch name (`MiddleTruncate`); `metaLineEmpty` keys on the checkout's branch; `remoteMachineIcon` shows in the trailing icon group, or on the title line when the meta line is empty, only when the environment is not the primary one or projects span environments (`currentEnvironmentId`, `showsEnvironmentMachines`). Upstream's environment label stays in the hover card only.
+- Branch, worktree and central truncation (`MiddleTruncate`) come from upstream's row layout tokens unchanged. Peach's only row rule: the `environment` token shows only when the thread runs off the primary environment or projects span environments (`sidebarRowMachine.logic.ts`, called once in `SidebarThreadRow`, so `Sidebar` and the row-layout preview pass only their existing environment props); the hover card always names the machine.
 
-Check: `Sidebar.logic.test.ts`.
+Check: `sidebarRowMachine.logic.test.ts`.
 
 ## Spaces
 

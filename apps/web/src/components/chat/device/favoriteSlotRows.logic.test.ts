@@ -3,7 +3,7 @@ import { pooledFavoriteModel } from "@t3tools/shared/accountPools";
 import { expect, it } from "vite-plus/test";
 
 import { collectFavoriteSlotRows, getComposerBoundaryKey } from "./favoriteSlotRows.logic";
-import { modelPickerModelKey } from "./modelPickerKeys";
+import { modelPickerModelKey } from "../modelPickerKeys";
 
 const provider = ProviderInstanceId.make("pi");
 const favorite = (model: string) => ({ provider, model });

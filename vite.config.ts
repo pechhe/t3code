@@ -618,6 +618,12 @@ export default defineConfig({
           ],
         },
       },
+      {
+        // Upstream's thread row builds tooltip-trigger classes that @shadcn/lint 0.2 cannot resolve
+        // (upstream pins 0.1). Off here instead of disable comments inside upstream lines.
+        files: ["apps/web/src/components/sidebar/SidebarThreadRow.tsx"],
+        rules: { "shadcn/require-static-classes": "off" },
+      },
       // Registered always so a disable comment for intentional English counts as used.
       // `vp run i18n:untranslated` counts what it flags.
       {

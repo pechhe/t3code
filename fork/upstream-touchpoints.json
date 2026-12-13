@@ -79,7 +79,7 @@
     },
     {
       "path": "apps/web/src/components/chat/useTimelineFollow.ts",
-      "maxChangedLines": 870,
+      "maxChangedLines": 841,
       "reason": "Upstream timeline scroll-follow hook; keep fork follow tweaks in a fork-owned helper."
     },
     {
@@ -124,7 +124,7 @@
     },
     {
       "path": "apps/web/src/components/chat/ModelPickerContent.tsx",
-      "maxChangedLines": 527,
+      "maxChangedLines": 205,
       "reason": "Upstream model picker; keep fork picker sections in sibling components and logic modules."
     },
     {

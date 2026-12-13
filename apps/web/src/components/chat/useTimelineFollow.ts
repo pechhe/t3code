@@ -5,7 +5,6 @@ import {
   TYPE_TO_FOCUS_FLOATING_LAYER_SELECTOR,
 } from "./composerFocusRedirect";
 import { type MessageId, type ThreadId } from "@t3tools/contracts";
-import { CHAT_LIST_ANCHOR_OFFSET } from "@t3tools/shared/chatList";
 import { Debouncer } from "@tanstack/react-pacer";
 import { type SetStateAction, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
@@ -14,11 +13,11 @@ import {
   timelineContentOverflowsViewport,
   readTimelinePosition,
   observeTimelineRun,
-  stepNewTurnEase,
   type TimelineRunObservation,
   type TimelineScrollMode,
 } from "./timelineScrollAnchoring";
 import { type ChatComposerHandle } from "./ChatComposer";
+import { slideToAnchor } from "./device/slideAnchorEase";
 import { createPageScrollController, type PageScrollKey } from "./pageScrollController";
 import { createUpwardScrollDetector, isTimelineScrollTarget } from "./timelineScrollTarget";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
@@ -28,8 +27,6 @@ import type { Dispatch, RefObject } from "react";
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
 import type { deriveThreadActivityRun } from "@t3tools/client-runtime/state/thread-execution";
 import type { EnvironmentThreadStatus } from "@t3tools/client-runtime/state/threads";
-
-const TIMELINE_ANCHOR_EASE_TIMEOUT_MS = 1500;
 
 interface TimelineAnchor {
   readonly threadKey: string | null;
@@ -464,58 +461,15 @@ export function useTimelineFollow(input: TimelineFollowInput) {
         }
         return;
       }
-      const settle = () => {
-        // A final instant placement lets LegendList's own state agree with
-        // where the ease ended.
-        void list
-          .scrollToIndex({
-            index: anchorIndex,
-            animated: false,
-            viewPosition: 0,
-            viewOffset: CHAT_LIST_ANCHOR_OFFSET,
-          })
-          .then(() => {
-            if (
-              legendListRef.current === list &&
-              positionedTimelineAnchorRef.current === messageId
-            ) {
-              settledTimelineAnchorRef.current = messageId;
-            }
-          });
-      };
-      const node = list.getScrollableNode() as HTMLElement | null;
-      if (!node || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        settle();
-        return;
-      }
-      // The browser's smooth scroll is cancelled by any layout shift while
-      // the new turn mounts, stranding the sent message at the bottom. Ease
-      // by hand toward the anchor's live position each frame instead.
-      const startedAt = performance.now();
-      let last: number | null = null;
-      const step = (now: number) => {
-        if (legendListRef.current !== list || positionedTimelineAnchorRef.current !== messageId) {
-          return;
-        }
-        if (now - startedAt > TIMELINE_ANCHOR_EASE_TIMEOUT_MS) {
-          settle();
-          return;
-        }
-        const next = stepNewTurnEase({
-          anchorTop: list.getState().positionAtIndex(anchorIndex),
-          scrollTop: node.scrollTop,
-          maxScrollTop: node.scrollHeight - node.clientHeight,
-          elapsedMs: last === null ? null : now - last,
-        });
-        last = now;
-        if (next.kind === "settle") {
-          settle();
-          return;
-        }
-        if (next.kind === "scroll") node.scrollTop = next.scrollTop;
-        requestAnimationFrame(step);
-      };
-      step(startedAt);
+      slideToAnchor({
+        list,
+        anchorIndex,
+        isCurrent: () =>
+          legendListRef.current === list && positionedTimelineAnchorRef.current === messageId,
+        onSettled: () => {
+          settledTimelineAnchorRef.current = messageId;
+        },
+      });
     };
     positionAnchor(12);
   };
