@@ -1,0 +1,41 @@
+# Composer
+
+Acceptance checks for maintainers. Exercise the relevant cases against the running client or service where tests do not cover them. Test names are search targets from the repository root.
+
+## Recording
+
+- Record a screen/window from the composer on desktop and web (60 fps, pause, notch indicator, source change, kept across threads); stopping returns to the thread; macOS desktop captures pointer clicks (with Accessibility element role/label/app when permitted, never keystrokes or values, normalised to recorded surface bounds and excluding the notch pill) and both desktop notch pill and in-app bar provide a manual Mark button plus recording-scoped `⌃⌥M` shortcut; attached video reaches agents as timestamped frames prioritised at marks, clicks, and screen changes, with an untrusted interaction log, explicit capture gaps, and a line per video saying what was attached and how to ask for more, or why it cannot be seen; agents can request more frames over a time range; requires ffmpeg and ffprobe, picked up once installed without a restart; additive optional `recordingContext` on `ChatFileAttachment` stays ignored by shipped upstream clients.
+
+Check: `VideoFrames.test.ts`, `frameTimes.test.ts`, `shippedClientCompatibility.test.ts`, `attachmentPrompt.fork.test.ts`, `ScreenRecordingInteractions.test.ts`, `composerScreenRecording.test.ts`, `screenRecordingSession.test.ts`, `AcpAdapterV2.fork.test.ts`, `ClaudeAdapterV2.fork.test.ts`, `CodexAdapterV2.fork.test.ts`, `packages/provider-pi/src/server/adapter.fork.test.ts`.
+
+## Capture destination
+
+- Check upstream settings default and capture destination manually on desktop. No overlay tests to restore.
+
+## Device controls
+
+- Always show context usage and compact marker. Machine switch, machined sidebar, lit deck with theme metal (Match theme falls back to sidebar), key-down/up sounds. No mic or Fast key: full picker sets Fast, slider shows it under chosen model. Embedded or narrow falls back to ordinary composer.
+- Four detents from first favourites. Favorites tab divider On the composer, drag or Alt+Up/Down writes whole list. Automatic default first runnable visible favourite over provider default over remembered selection across draft entry points including PRs. Honour configured and carried choices; project change keeps draft model unless configured there. Widen picker to 30rem beside effort column. Make default or D sets reasoning, Default × clears; apply on fresh, carried and switched models, keep in-thread changes local. Drum overshoot or multi-detent ratchet, one light sweep and per-level glass, no continuous animation.
+- Remember machine locally across restart ahead of this-device scratch fallback, clear on Auto. Local OS file links stay local. Keep lever with balancing, blue sparkle on pick, amber hand off pick, tooltip includes choosing. Knob overrides without losing automatic pick; choosing it restores Auto. Fresh empty draft/reselected project rechecks; open draft keeps choice. Attachments and manual workspaces pin. Persist through load/provider/connectivity changes except removal from project. Revalidate on acquire/apply; neutral when pending/unavailable.
+- Verify defaults, favourite reordering, draft placement and pinning including failed routing manually. Slide default send fades while scrolling bubble to top from anchor-ready frame; no hop, stable speed across refresh rates.
+
+Check: `packages/shared/src/serverSettings.test.ts`, `apps/web/src/modelSelection.test.ts`, `ProjectDefaultsSettings.logic.test.ts`, `composerDraftStore.test.ts`, `modelOrdering.test.ts`, `useScratchProject.test.ts`, `uiStateStore.test.ts`, `useHandleNewThread.test.ts`, `timelineScrollAnchoring.test.tsx`, `deviceComposerMode.logic.test.ts`.
+
+## Annotation
+
+- The annotator opens from the attachment tile and from the inline image chip in the composer (sent-message chips still expand the image).
+- The Mark tool drops a point on a click and draws a box on a drag; the Arrow tool, or holding ⌘/Ctrl (also mid-drag), draws an arrow. Clicking a box, point or arrow selects it; a selected mark moves, boxes resize from four corners and arrows from two ends, all held inside the image.
+- Every note stays visible in a callout beside its mark (up to three marks; wide strips put the cards in the stage margin), switching to a numbered side rail whose badges are placed by `computeImageMarkBadges` like the baked image once a fourth mark is added, with a Callouts/Side rail toggle that overrides the automatic switch. Delete from a card or row ×, Delete/Backspace or the toolbar; undo and redo (⌘Z, ⇧⌘Z) cover add, move, resize, delete and clear. Clicking away from a note, Esc and Enter only finish the note and never lose its text; ⌘↩ or Done adds the marks. Marks without a note are kept and show as "No note"; a single mark bakes cleanly; badges are clamped and nudged apart; notes bind to their image by `attachmentId`. Pointer drags paint SVG geometry directly and commit once on release, with no backdrop blur or drop-shadow filter, so the editor stays smooth on high-refresh displays. Notes travel as their own context chip, survive reloads, leave with their chip, reach older servers as text and tell the agent the sent image's pixel size.
+
+Check: `imageAnnotator.logic.test.ts`, `imageAnnotation.test.ts`, `composerContextLegacySend.test.ts`, `composerContextReferences.test.ts`.
+
+## Voice input
+
+- `t3 voice-bridge` serves `/v1/models`, `/v1/chat/completions` (streamed and not) and `/health` on loopback, and speaks the environment's MCP server as an outside agent with its own OAuth login (`t3 voice-bridge login`/`logout`, `McpOAuthClient`), which keeps reading a credential saved by the retired `t3 agent login`; `/v1/models` ids are `<providerInstanceId>/<model>` and only list providers whose constraints are empty; an ask becomes one Scratch thread (`t3_thread_launch` with `scratch: true`) titled from the spoken words, carrying the words plus, when `--capture` is on, a PNG of the topmost window that is not FluidVoice's own (the page behind the Command window), uploaded through `t3_attachment_prepare_upload`; a conversation continues its thread when its history carries the answer the bridge produced last and the picker's model matches the thread's, so a new Command session starts a new thread and changing the model does too; the answer streams from `t3_thread_read` pages (following `nextPosition`) and closes with the environment's web address for the thread (`<origin>/<environmentId>/<threadId>`, falling back to `t3-thread://v1/<threadId>` when the environment reports no id), because `t3-thread://` is an in-renderer link form and no other app can open it; a waiting run names the pending question from `t3_pending_request_list`/`read` and hands the wait back to T3; a turn is dispatched before the response starts so a refusal is a 502, not an assistant message; a provider that refuses the capture gets the turn again without it, with a line saying so.
+- Direct requests capture at submission. For `--command-shortcut`, observe right Option alone via passive HID without intercepting chords. Stage the frontmost eligible window before triggering FluidVoice Command; preserve it across Stop and long dictation, consume once, replace on start and clear on cancellation. Keep frontmost filtering even without exclusions. Unknown status still toggles without recapture; warn on capture, listener and wake failures. Interrupt pending triggers on cancel or 30s timeout, discard failed starts but preserve the initial image on failed stops; report before accepting another press. Check OAuth renewal, signatures and SSE in `apps/server/src/voiceBridge/` and test the native shortcut separately. External agent images start expanded; text-only handoffs stay compact. See docs/user/voice-bridge.md.
+
+## Fresh context
+
+- Show a dismissible `ComposerBannerStack` info notice once a top-level thread reaches 20 human turns or 2 completed compactions since the latest `/clear` (`freshContext`) boundary. Offer `Draft handoff` (populates the composer with a compact state-handoff request without auto-sending) and `Start fresh` (arms `/clear` when available). Suppress on subagents, side chats, draft threads, pending approvals, or while `/clear` is already armed.
+
+Check: `threadHygiene.logic.test.ts`.

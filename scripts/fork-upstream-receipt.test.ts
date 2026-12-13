@@ -155,24 +155,16 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("fork upstream 
     const { repo, merge2 } = fixture();
     repo.commitReceipt(repo.receiptFor(merge2));
     const landedBase = repo.git("rev-parse", `${merge2}^1`);
-    repo.commit("edit after review");
+    repo.commit("edit after review", {
+      "fork/owners.tsv":
+        "files/fork-work.txt\talpha\nfiles/receipt.txt\talpha\nfork/upstream-receipt.json\talpha\nfork/owners.tsv\talpha\nfiles/edit-after-review.txt\talpha\n",
+    });
     const introduced = verify({ repo: repo.dir, rev: "HEAD", landed: landedBase });
     expect(introduced.ok).toBe(false);
     expect(introduced.reasons.join("\n")).toMatch(/candidate changes follow the reconciliation/);
     // Once the merge has landed, ordinary fork work after it keeps the receipt valid.
     const landed = verify({ repo: repo.dir, rev: "HEAD", landed: repo.git("rev-parse", "HEAD~1") });
     expect(landed.reasons).toEqual([]);
-  });
-
-  it("passes a newly introduced merge reconciled in the last commit", () => {
-    const { repo, merge2 } = fixture();
-    repo.commitReceipt(repo.receiptFor(merge2));
-    const result = verify({
-      repo: repo.dir,
-      rev: "HEAD",
-      landed: repo.git("rev-parse", `${merge2}^1`),
-    });
-    expect(result.reasons).toEqual([]);
   });
 
   it("passes a valid receipt", () => {
@@ -382,12 +374,96 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("fork upstream 
     expect(repo.check().reasons).toEqual([]);
   });
 
+  it("checks current fork paths even after a v2 integration, without rejudging that receipt", () => {
+    const { repo, merge2 } = fixture();
+    const landed = repo.commitReceipt(repo.receiptFor(merge2));
+    const gate = () => verify({ repo: repo.dir, rev: "HEAD", landed });
+    const map =
+      "files/fork-work.txt\talpha\nfiles/receipt.txt\talpha\nfork/upstream-receipt.json\talpha\nfork/owners.tsv\talpha\nfiles/map.txt\talpha\n";
+    repo.commit("map", { "fork/owners.tsv": map });
+    expect(gate().reasons).toEqual([]);
+    repo.git("mv", "files/upstream-2.txt", "renamed");
+    repo.git("commit", "-qm", "rename");
+    expect(gate().reasons.join(" ")).toMatch(/unowned.*files\/upstream-2.txt.*renamed/);
+    repo.commit("map", {
+      "fork/owners.tsv": map + "files/upstream-2.txt\talpha\nrenamed\tunknown\n",
+    });
+    expect(gate().reasons.join(" ")).toContain("unknown");
+  });
+
+  it("requires both owners of upstream edits kept verbatim on our side, and explains retirements", () => {
+    const { repo, merge2 } = fixture();
+    repo.git("checkout", "-qb", "next", merge2);
+    const map =
+      "files/fork-work.txt\talpha\nfiles/maps.txt\talpha\nfiles/receipt.txt\talpha\nfork/upstream-receipt.json\talpha\nfork/owners.tsv\talpha\nfork/differences.md\talpha\nfiles/base.txt\tbeta,gamma\nfiles/upstream-2.txt\tdelta\nfiles/upstream-1.txt\tretired\n";
+    const record = "## Entries\n### alpha\n### beta\n### gamma\n### delta\n### retired\n";
+    const landed = repo.commit("maps", {
+      "fork/owners.tsv": map,
+      "fork/differences.md": record,
+      "files/base.txt": "ours",
+    });
+    repo.git("checkout", "-qb", "up3", "up2");
+    repo.commit("upstream 3", { "files/base.txt": "incoming" });
+    repo.git("checkout", "-q", "next");
+    repo.git("merge", "--no-ff", "-Xours", "-qm", "incoming", "up3");
+    repo.commit("maps", {
+      "fork/differences.md": record.replace("### retired\n", ""),
+      "fork/owners.tsv": map
+        .replace("files/upstream-1.txt\tretired\n", "")
+        .replace("beta,gamma", "gamma"),
+    });
+    const draft = skeleton({ repo: repo.dir, rev: "HEAD", tag: "v3" });
+    expect(draft.coverage.entriesConsidered).toEqual(["alpha", "beta", "gamma", "retired"]);
+    const outcomes = draft.coverage.entriesConsidered.map((entry) => ({
+      entry,
+      upstream: "#3",
+      decision: entry === "retired" ? "adopt" : "retain",
+      requirements: ["r"],
+      evidence: ["e"],
+    }));
+    const check = (
+      dispositions: typeof outcomes,
+      version = 3,
+      considered = draft.coverage.entriesConsidered,
+    ) => {
+      repo.commitReceipt({
+        ...draft,
+        version,
+        coverage: { ...draft.coverage, entriesConsidered: considered },
+        dispositions,
+        attempt: "3",
+        reviewedAt: "2026-10-19",
+        result: "reconciled",
+      });
+      return verify({ repo: repo.dir, rev: "HEAD", landed }).reasons;
+    };
+    expect(check(outcomes.slice(0, -1)).join(" ")).toContain("retired");
+    expect(check(outcomes.filter((d) => d.entry !== "beta")).join(" ")).toContain("beta");
+    expect(check(outcomes, 3, ["alpha", "beta", "retired"]).join(" ")).toContain(
+      "leaves out recorded entries: gamma",
+    );
+    expect(check(outcomes.map((d) => ({ ...d, decision: "retain" }))).join(" ")).toContain(
+      "retired without a disposition",
+    );
+    expect(check(outcomes.map((d) => ({ ...d, evidence: [" "] }))).join(" ")).toContain(
+      "non-empty explanation",
+    );
+    expect(check(outcomes, 2).join(" ")).toContain("version 3");
+    expect(check(outcomes)).toEqual([]);
+  });
+
   it("emits a skeleton that fails until filled and committed", () => {
     const { repo, merge2 } = fixture();
-    const draft = skeleton({ repo: repo.dir, rev: "HEAD", tag: "v2" }) as Record<string, any>;
-    expect(draft.version).toBe(2);
+    repo.git("checkout", "-qb", "mapped", merge2 + "^1");
+    repo.commit("map", {
+      "fork/owners.tsv":
+        "files/fork-work.txt\talpha\nfiles/receipt.txt\talpha\nfork/upstream-receipt.json\talpha\nfork/owners.tsv\talpha\nfiles/map.txt\talpha\n",
+    });
+    const merge = repo.merge("up2");
+    const draft = skeleton({ repo: repo.dir, rev: "HEAD", tag: "v2" });
+    expect(draft.version).toBe(3);
     expect(draft.upstream.baseline).toEqual({ tag: "v1", sha: repo.git("rev-parse", "up1") });
-    expect(draft.upstream.target.sha).toBe(repo.git("rev-parse", `${merge2}^2`));
+    expect(draft.upstream.target.sha).toBe(repo.git("rev-parse", `${merge}^2`));
     expect(draft.coverage.upstreamCommits).toBe(1);
     repo.commitReceipt(draft);
     expect(repo.check().ok).toBe(false);
@@ -395,7 +471,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("fork upstream 
       ...draft,
       attempt: "a1",
       reviewedAt: "2026-10-19T00:00:00Z",
-      coverage: { ...draft.coverage, entriesConsidered: repo.entries(), areas: ["all"] },
+      dispositions: [
+        {
+          entry: "alpha",
+          upstream: "v2",
+          decision: "retain",
+          requirements: ["r"],
+          evidence: ["e"],
+        },
+      ],
       result: "reconciled",
     });
     expect(repo.check().reasons).toEqual([]);

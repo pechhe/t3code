@@ -44,9 +44,8 @@ const RECORD_PATH = "fork/differences.md";
 const POLICY_PATH = "slipjay.json";
 const SHA = /^[0-9a-f]{40}$/;
 const DECISIONS = ["retain", "adopt", "adapt", "defer"];
-// Version 2 requires the receipt to name every recorded entry, so an entry cannot be
-// skipped in silence. Version 1 receipts predate that rule and are read as they were.
-const RECEIPT_VERSION = 2;
+const MAP_PATH = "fork/owners.tsv";
+const RECEIPT_VERSION = 3;
 
 export interface MergeInfo {
   readonly sha: string;
@@ -64,13 +63,14 @@ export interface VerifyResult {
 // @effect-diagnostics-next-line extendsNativeError:off - This plain Node gate never puts GitError in an Effect failure channel.
 class GitError extends Error {}
 
-function git(repo: string, args: ReadonlyArray<string>): string {
+function git(repo: string, args: ReadonlyArray<string>, trim = true): string {
   try {
-    return NodeChildProcess.execFileSync("git", ["-C", repo, ...args], {
+    const output = NodeChildProcess.execFileSync("git", ["-C", repo, ...args], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
       maxBuffer: 64 * 1024 * 1024,
-    }).trim();
+    });
+    return trim ? output.trim() : output;
   } catch (error) {
     const stderr = (error as { stderr?: Buffer | string }).stderr?.toString().trim();
     throw new GitError(`git ${args.join(" ")} failed${stderr ? `: ${stderr}` : ""}`);
@@ -114,13 +114,94 @@ export function recordHeadings(record: string): ReadonlyArray<string> {
     .map((line) => line.slice(4).trim());
 }
 
+// Git reports renames as deletion + addition so neither side can lose its owner.
+// NUL framing matters here (including leading whitespace in the first path).
+function paths(repo: string, from: string, to: string) {
+  return git(
+    repo,
+    ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", from, to, "--"],
+    false,
+  )
+    .split("\0")
+    .filter(Boolean);
+}
+
+// Only entire vendored snapshots have directory ownership. Every product,
+// generated and removed path is listed literally.
+function ownerPath(path: string) {
+  return /^\.repos\/(?:alchemy-effect|effect|effect-smol)\//.exec(path)?.[0] ?? path;
+}
+
+function ownership(repo: string, rev: string, upstream: string) {
+  const record = git(repo, ["show", rev + ":" + RECORD_PATH]);
+  const headings = recordHeadings(record);
+  const known = new Set(headings);
+  if (!known.size || known.size !== headings.length)
+    throw new GitError("missing or duplicate record entries at " + rev);
+  const owners = new Map<string, string[]>();
+  const raw = git(repo, ["show", rev + ":" + MAP_PATH], false);
+  for (const row of raw.trimEnd().split("\n")) {
+    const [path, names, ...extra] = row.split("\t");
+    const keys = names?.split(",") ?? [];
+    if (
+      !path ||
+      !keys.length ||
+      new Set(keys).size !== keys.length ||
+      extra.length ||
+      owners.has(path) ||
+      keys.some((key) => !known.has(key))
+    ) {
+      throw new GitError("invalid, duplicate or unknown ownership at " + rev + ": " + row);
+    }
+    owners.set(path, keys.sort());
+  }
+  const missing = paths(repo, upstream, rev).filter((path) => !owners.has(ownerPath(path)));
+  if (missing.length)
+    throw new GitError("unowned fork paths at " + rev + ": " + missing.join(", "));
+  return { owners, record, headings };
+}
+
+function affectedEntries(repo: string, merge: MergeInfo, baseline: string, rev: string) {
+  const before = ownership(repo, merge.base, baseline);
+  const after = ownership(repo, rev, merge.target);
+  const affected = new Set<string>();
+  const touch = (path: string) => {
+    for (const side of [before, after]) {
+      for (const key of side.owners.get(ownerPath(path)) ?? []) affected.add(key);
+    }
+  };
+  // A clean resolution to ours has no fork-side diff. Conversely, a
+  // reconciliation may edit fork-only glue upstream never touched.
+  for (const path of paths(repo, baseline, merge.target)) touch(path);
+  for (const path of paths(repo, merge.base, rev)) touch(path);
+  // Include the receipt itself even when generating its first draft.
+  touch(RECEIPT_PATH);
+  for (const path of new Set([...before.owners.keys(), ...after.owners.keys()])) {
+    if (before.owners.get(path)?.join() !== after.owners.get(path)?.join()) touch(path);
+  }
+  const sections = (record: string) =>
+    new Map(
+      record
+        .split(/^### /m)
+        .slice(1)
+        .map((body) => [body.split("\n")[0]?.trim(), body.trim()]),
+    );
+  const prior = sections(before.record);
+  const current = sections(after.record);
+  for (const key of [...before.headings, ...after.headings]) {
+    if (prior.get(key) !== current.get(key)) affected.add(key);
+  }
+  return { before, after, required: [...affected].sort() };
+}
+
 function coverageProblems(options: {
+  readonly required?: readonly string[];
   readonly record: string;
   // The record as the update found it: a disposition may still name an entry this
   // reconciliation retired, and an entry it retired must account for itself.
   readonly baselineRecord: string;
   readonly considered: ReadonlyArray<string>;
-  readonly dispositions: ReadonlyArray<{ entry: string | null }>;
+  readonly dispositions: ReadonlyArray<{ entry: string | null; decision: string }>;
 }): ReadonlyArray<string> {
   const headings = recordHeadings(options.record);
   const baseline = recordHeadings(options.baselineRecord);
@@ -128,14 +209,22 @@ function coverageProblems(options: {
   const disposed = new Set(
     options.dispositions.map((d) => d.entry).filter((entry): entry is string => entry !== null),
   );
-  const missing = headings.filter((heading) => !named.has(heading));
-  const unknown = [...disposed].filter(
+  const missing = (options.required ?? headings).filter((heading) => !named.has(heading));
+  const unknown = [...new Set([...disposed, ...(options.required ? named : [])])].filter(
     (entry) => !headings.includes(entry) && !baseline.includes(entry),
   );
   const retired = baseline.filter(
-    (heading) => !headings.includes(heading) && !disposed.has(heading),
+    (heading) =>
+      !headings.includes(heading) &&
+      (options.required
+        ? !options.dispositions.some(
+            (d) => d.entry === heading && (d.decision === "adopt" || d.decision === "adapt"),
+          )
+        : !disposed.has(heading)),
   );
+  const unexplained = options.required?.filter((key) => !disposed.has(key)) ?? [];
   return [
+    ...(unexplained.length ? ["missing owner dispositions: " + unexplained.join(", ")] : []),
     ...(missing.length > 0
       ? [`coverage.entriesConsidered leaves out recorded entries: ${missing.join(", ")}`]
       : []),
@@ -167,8 +256,8 @@ function validateSchema(receipt: unknown): ReadonlyArray<string> {
   const bad = (path: string, expected: string) => problems.push(`${path}: expected ${expected}`);
   if (!isObject(receipt)) return ["receipt: expected object"];
 
-  if (receipt.version !== 1 && receipt.version !== RECEIPT_VERSION) {
-    bad("version", `1 | ${RECEIPT_VERSION}`);
+  if (receipt.version !== 1 && receipt.version !== 2 && receipt.version !== RECEIPT_VERSION) {
+    bad("version", `1 | 2 | ${RECEIPT_VERSION}`);
   }
   if (receipt.kind !== "update" && receipt.kind !== "seed") bad("kind", '"update" | "seed"');
 
@@ -192,6 +281,7 @@ function validateSchema(receipt: unknown): ReadonlyArray<string> {
   else {
     if (receipt.record.path !== RECORD_PATH) bad("record.path", JSON.stringify(RECORD_PATH));
     sha(receipt.record.blob, "record.blob");
+    if (receipt.version === 3) sha(receipt.record.ownersBlob, "record.ownersBlob");
   }
   if (!isObject(receipt.policy)) bad("policy", "object");
   else if (
@@ -237,6 +327,15 @@ function validateSchema(receipt: unknown): ReadonlyArray<string> {
       if (!DECISIONS.includes(d.decision as string)) bad(`${path}.decision`, DECISIONS.join(" | "));
       if (!isStringArray(d.requirements)) bad(`${path}.requirements`, "string[]");
       if (!isStringArray(d.evidence)) bad(`${path}.evidence`, "string[]");
+      if (receipt.version === 3 && d.entry !== null) {
+        for (const name of ["requirements", "evidence"]) {
+          const values = d[name];
+          if (!isStringArray(values) || !values.some((v) => v.trim()))
+            bad(path + "." + name, "non-empty explanation");
+        }
+        if (!isString(d.upstream) || !d.upstream.trim())
+          bad(path + ".upstream", "non-empty explanation");
+      }
       if (d.decision === "defer" && (!isString(d.reassessWhen) || d.reassessWhen === "")) {
         bad(`${path}.reassessWhen`, "non-empty string when decision is defer");
       }
@@ -317,10 +416,10 @@ export function verify(options: {
     version: number;
     upstream: { baseline: { sha: string }; target: { sha: string } };
     fork: { base: string };
-    record: { blob: string };
+    record: { blob: string; ownersBlob?: string };
     policy: { requiredLandingVerificationSha256: string };
     coverage: { entriesConsidered: ReadonlyArray<string> };
-    dispositions: ReadonlyArray<{ entry: string | null }>;
+    dispositions: ReadonlyArray<{ entry: string | null; decision: string }>;
     unresolved: ReadonlyArray<{ kind: string; summary: string }>;
     result: string;
   };
@@ -350,6 +449,23 @@ export function verify(options: {
   // ordinary fork work, each change gated on its own, lands after it.
   const introduced =
     landed !== undefined && !gitOk(repo, ["merge-base", "--is-ancestor", merge.sha, landed]);
+  // Ordinary landings must cover today's tree, not rewrite the last receipt.
+  if (
+    landed !== undefined ||
+    r.version === 3 ||
+    gitOk(repo, ["cat-file", "-e", rev + ":" + MAP_PATH])
+  ) {
+    try {
+      ownership(repo, rev, merge.target);
+    } catch (error) {
+      reasons.push((error as Error).message);
+    }
+  }
+  if (
+    (introduced || gitOk(repo, ["cat-file", "-e", merge.base + ":" + MAP_PATH])) &&
+    r.version !== 3
+  )
+    reasons.push("new upstream merges require receipt version 3");
   if (changedIn === "" || !gitOk(repo, ["merge-base", "--is-ancestor", merge.sha, changedIn])) {
     reasons.push(`receipt was not committed at or after merge ${merge.sha}`);
   } else if (introduced && changedIn !== git(repo, ["rev-parse", rev])) {
@@ -379,7 +495,34 @@ export function verify(options: {
     }
     // A receipt a candidate introduces is judged as the candidate stands, whatever version it
     // claims; only a landed update reading an older receipt keeps that receipt's own meaning.
-    if (r.version === RECEIPT_VERSION || introduced) {
+    if (r.version === RECEIPT_VERSION) {
+      try {
+        const previous = newestMerge(repo, merge.base);
+        if (!previous || previous.target !== r.upstream.baseline.sha)
+          reasons.push("wrong previous upstream baseline");
+        else {
+          if (git(repo, ["rev-parse", changedIn + ":" + MAP_PATH]) !== r.record.ownersBlob)
+            reasons.push("ownership blob mismatch");
+          const { before, after, required } = affectedEntries(
+            repo,
+            merge,
+            previous.target,
+            changedIn,
+          );
+          reasons.push(
+            ...coverageProblems({
+              record: after.record,
+              baselineRecord: before.record,
+              required,
+              considered: r.coverage.entriesConsidered,
+              dispositions: r.dispositions,
+            }),
+          );
+        }
+      } catch (error) {
+        reasons.push((error as Error).message);
+      }
+    } else if (r.version === 2 || introduced) {
       try {
         const record = git(repo, ["show", `${changedIn}:${RECORD_PATH}`]);
         let baselineRecord = "";
@@ -434,7 +577,7 @@ export function skeleton(options: {
   readonly rev: string;
   readonly tag: string;
   readonly baselineTag?: string | undefined;
-}): unknown {
+}) {
   const { repo, rev } = options;
   const merge = newestMerge(repo, rev);
   if (merge === null) throw new GitError("no upstream merge found");
@@ -457,7 +600,11 @@ export function skeleton(options: {
       target: { tag: options.tag, sha: merge.target },
     },
     fork: { base: merge.base },
-    record: { path: RECORD_PATH, blob: git(repo, ["rev-parse", `${rev}:${RECORD_PATH}`]) },
+    record: {
+      ownersBlob: git(repo, ["rev-parse", rev + ":" + MAP_PATH]),
+      path: RECORD_PATH,
+      blob: git(repo, ["rev-parse", `${rev}:${RECORD_PATH}`]),
+    },
     policy: {
       requiredLandingVerificationSha256: policyHash(git(repo, ["show", `${rev}:${POLICY_PATH}`])),
     },
@@ -468,7 +615,7 @@ export function skeleton(options: {
       upstreamCommits: Number(
         git(repo, ["rev-list", "--count", `${baselineSha}..${merge.target}`]),
       ),
-      entriesConsidered: [],
+      entriesConsidered: affectedEntries(repo, merge, baselineSha, rev).required,
       areas: [],
       exclusions: [],
     },

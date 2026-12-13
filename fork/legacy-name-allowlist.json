@@ -171,8 +171,18 @@
   },
   {
     "path": "fork/differences.md",
-    "category": "append-only-history",
-    "reason": "Decision history and receipt-pinned entry ids keep their names; current requirements describe what is retained."
+    "category": "compatibility-aliases",
+    "reason": "Owner keys remain stable across reconciliation receipts."
+  },
+  {
+    "path": "fork/owners.tsv",
+    "category": "compatibility-aliases",
+    "reason": "Exact source paths and stable owner keys include compatibility identifiers."
+  },
+  {
+    "path": "docs/internals/forge-and-schedules.md",
+    "category": "compatibility-aliases",
+    "reason": "The server-first upgrade checks name the exact wire aliases older clients send."
   },
   {
     "path": "fork/legacy-name-allowlist.json",
