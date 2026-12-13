@@ -3630,7 +3630,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
-      const cleared = withoutThreadAttention(projection.thread);
+      const cleared = withoutThreadAttention(projection.thread, undefined, queuedMessage);
       yield* writeSystemEvents(
         [
           ...(selectionChanged
@@ -8479,6 +8479,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const cleared = withoutThreadAttention(
       projection.thread,
       command.createdBy === "user" ? "reply" : undefined,
+      command,
     );
     if (cleared !== projection.thread) {
       const now = yield* DateTime.now;
@@ -18135,7 +18136,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (delegated.length === 0) return;
       const { turnItems } = yield* projectionStore.getThreadRecords(threadId, ["turnItems"], {
         turnItemTypes: ["notification"],
-        turnItemStatuses: ["pending", "cancelled"],
+        turnItemStatuses: ["pending", "cancelled", "completed"],
         turnItemRunIds: [runId],
       });
       const unread = delegated.flatMap((message) => {
@@ -18163,7 +18164,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           yield* offerDelegatedCompletionDelivery(threadId, parentRunId);
         }
         const accepted = ofParent.filter(
-          ({ message }) => cohort.delivery?.messageId !== message.id,
+          // Failed steers look complete even without a receipt. Only retry those still claimed.
+          ({ message, item }) =>
+            item.status !== "completed" && cohort.delivery?.messageId !== message.id,
         );
         if (accepted.length === 0) continue;
         const taskIds = new Set(accepted.flatMap(({ ownership }) => ownership.taskIds));

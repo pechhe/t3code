@@ -1,5 +1,6 @@
 import type {
   OrchestrationV2AppThread,
+  OrchestrationV2ConversationMessage,
   OrchestrationV2DomainEvent,
   OrchestrationV2ServerCommand,
   RunId,
@@ -18,9 +19,12 @@ import {
 export function withoutThreadAttention(
   thread: OrchestrationV2AppThread,
   acknowledgement?: "reply" | "settle",
+  message?: Pick<OrchestrationV2ConversationMessage, "delegatedCompletion">,
 ) {
+  // A child result resumes work, but cannot answer a separate question for the owner.
+  const keepQuestion = message?.delegatedCompletion !== undefined;
   if (
-    thread.ownerWait === undefined &&
+    (keepQuestion || thread.ownerWait === undefined) &&
     thread.inferredOwnerAttention === undefined &&
     (acknowledgement === undefined || thread.parkedWaitGaveUp === undefined) &&
     (acknowledgement !== "reply" || thread.parkedWaitWoke === undefined) &&
@@ -37,6 +41,7 @@ export function withoutThreadAttention(
   } = thread;
   return {
     ...rest,
+    ...(keepQuestion && thread.ownerWait !== undefined ? { ownerWait: thread.ownerWait } : {}),
     ...(acknowledgement === undefined && parkedWaitGaveUp !== undefined
       ? { parkedWaitGaveUp }
       : {}),

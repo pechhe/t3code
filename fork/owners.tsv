@@ -776,7 +776,7 @@ apps/server/src/orchestration-v2/SelectionRestart.integration.fork.test.ts	slipj
 apps/server/src/orchestration-v2/SelectionRestart.integration.test.ts	run-interrupt-cause,slipjay-workspaces
 apps/server/src/orchestration-v2/ShellStream.fork.test.ts	champions,perf-persistence-reads,slipjay-release-approvals
 apps/server/src/orchestration-v2/StalledChildReactor.ts	delegated-work-visibility,managed-delegation,perf-persistence-reads,scheduled-tasks-extensions,thread-watches
-apps/server/src/orchestration-v2/SteeringCompletion.integration.fork.test.ts	scheduled-tasks-extensions,slipjay-workspaces
+apps/server/src/orchestration-v2/SteeringCompletion.integration.fork.test.ts	managed-delegation,scheduled-tasks-extensions,slipjay-workspaces,thread-watches
 apps/server/src/orchestration-v2/SteeringCompletion.integration.test.ts	agent-policy-roles,landing-test-parallelism,managed-delegation
 apps/server/src/orchestration-v2/SubagentProjection.fork.test.ts	build-items-hq,managed-delegation,perf-persistence-reads,slipjay-workspaces,thread-watches
 apps/server/src/orchestration-v2/SubagentProjection.test.ts	arc-runs,managed-delegation,thread-watches

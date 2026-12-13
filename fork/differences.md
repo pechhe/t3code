@@ -41,7 +41,7 @@ Retire when: upstream role or provider routing moves work off an overloaded mode
 
 ### managed-delegation
 
-**UI** · Delegate through T3 only. Preserve role and depth limits, read-only isolation, workspace custody, remote launches, pinned reviews, advice, follow-ups, stops and durable child completion/wakes. [Checks](../docs/internals/agent-lifecycle.md#delegated-work)
+**UI** · Delegate through T3 only. Preserve role and depth limits, read-only isolation, workspace custody, remote launches, pinned reviews, advice, follow-ups, stops and durable child completion/wakes. Recover an unaccepted wake at turn end even if its notification already looks complete. [Checks](../docs/internals/agent-lifecycle.md#delegated-work)
 
 Retire when: upstream ships equivalent managed scope and follow-up covering the requirements.
 
@@ -155,7 +155,7 @@ Retire when: upstream supplies equivalent per-thread ownership, bounded objectiv
 
 ### thread-watches
 
-**UI** · Wake once on relevant local or linked completion, owner input, Forge, landing, deployment or time. Preserve one waiting state, attention precedence and sidebar shelves. [Checks](../docs/internals/agent-lifecycle.md#standing-and-waits)
+**UI** · Wake once on relevant local or linked completion, owner input, Forge, landing, deployment or time. Child completion does not answer an owner question. Preserve one waiting state, attention precedence and sidebar shelves. [Checks](../docs/internals/agent-lifecycle.md#standing-and-waits)
 
 Retire when: upstream ships equivalent thread and Forge item waiting.
 
