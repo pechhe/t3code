@@ -64,12 +64,18 @@ function fixture() {
   write("dirty", "not committed");
   function snapshot() {
     const hash = NodeCrypto.createHash("sha256");
-    for (const item of NodeFS.readdirSync(dir, { recursive: true, withFileTypes: true })) {
-      const name = NodePath.join(item.parentPath, item.name);
-      hash.update(name);
-      if (item.isFile()) hash.update(NodeFS.readFileSync(name));
-      if (item.isSymbolicLink()) hash.update(NodeFS.readlinkSync(name));
-    }
+    // lstat each entry: recursive readdir follows the test's symlink loop where Dirent types are unknown.
+    const walk = (parent: string) => {
+      for (const entry of NodeFS.readdirSync(parent).toSorted()) {
+        const name = NodePath.join(parent, entry);
+        const stat = NodeFS.lstatSync(name);
+        hash.update(name);
+        if (stat.isFile()) hash.update(NodeFS.readFileSync(name));
+        else if (stat.isSymbolicLink()) hash.update(NodeFS.readlinkSync(name));
+        else if (stat.isDirectory()) walk(name);
+      }
+    };
+    walk(dir);
     return hash.digest("hex");
   }
   function run(incoming = upstream, tools = trust, ...extra: string[]) {

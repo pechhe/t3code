@@ -7,6 +7,7 @@ import { isDelegatedTaskThread, type EnvironmentId } from "@t3tools/contracts";
 import { useState, type ComponentProps } from "react";
 
 import { environmentOption } from "../../../hooks/useLogicalProjectEnvironments";
+import { useClientSettings } from "../../../hooks/useSettings";
 import type { EnvironmentPresentation } from "../../../state/environments";
 import { threadHandoffEnvironment } from "../../../state/threadHandoff";
 import type { EnvironmentOption } from "../../BranchToolbar.logic";
@@ -29,7 +30,19 @@ export function DeviceEnvironmentSwitchHost({
   );
 }
 
-export function useDeviceEnvironmentSwitchProps({
+/**
+ * The machine lever leading the device composer's controls, with its move dialog; null when
+ * the project has one machine, on phones, in side panels and in vanilla mode.
+ */
+export function useDeviceEnvironmentSwitch(
+  input: Parameters<typeof useDeviceEnvironmentSwitchProps>[0],
+) {
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
+  const props = useDeviceEnvironmentSwitchProps({ ...input, hidden: input.hidden || vanillaUi });
+  return props ? <DeviceEnvironmentSwitchHost {...props} /> : null;
+}
+
+function useDeviceEnvironmentSwitchProps({
   hidden,
   switchLocked,
   logicalProjectEnvironments,

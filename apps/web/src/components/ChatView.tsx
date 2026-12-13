@@ -48,11 +48,9 @@ import { ReleaseButton } from "./ReleaseButton";
 import { SlipJayRunnerControl } from "./SlipJayRunnerControl";
 import { ChampionEscalationCard } from "./champions/ChampionEscalationCard";
 import { ForgeHomeButton } from "./forgeItem/ForgeHomeButton";
-import {
-  DeviceEnvironmentSwitchHost,
-  useDeviceEnvironmentSwitchProps,
-} from "./chat/device/DeviceEnvironmentSwitchHost";
-import { DRAFT_HERO_TRANSITION_DURATION_MS } from "./chat/draftHeroTransition";
+import { resolveAutomaticDefaultModelSelection } from "./chat/device/automaticDefaultModel";
+import { useDeviceEnvironmentSwitch } from "./chat/device/DeviceEnvironmentSwitchHost";
+import { useDraftHeroSendMotion } from "./chat/device/useDraftHeroSendMotion";
 import { UsageCorner } from "./usage/UsageCorner";
 import {
   isThreadEnvironmentLocked,
@@ -293,7 +291,6 @@ import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations"
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useWorktreeRepositoryChoices } from "../hooks/useWorktreeRepositoryChoices";
 import { useRememberedWorktreeRepositories } from "../worktreeRepositoryChoiceStore";
-import { resolveAutomaticDefaultModelSelection } from "../modelSelection";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
 import { isPreviewFocused } from "../lib/previewFocus";
 import { getTerminalFocusOwner } from "../lib/terminalFocus";
@@ -2039,19 +2036,15 @@ export default function ChatView(props: ChatViewProps) {
     isWarmDraftThread,
     isSendBusy,
   });
-  // The glide is part of the send motion: the first message lifts out as the composer docks.
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
-  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
-  const sendMotionSetting = useClientSettings((settings) => settings.sendMotion);
-  const sendMotionActive = !vanillaUi && sendMotionSetting !== "off" && !prefersReducedMotion;
+  const draftHeroMotion = useDraftHeroSendMotion();
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
     captureComposerRect: captureDraftHeroComposerRect,
   } = useDraftHeroLayoutTransition(
     isDraftHeroState,
-    sendMotionActive,
-    DRAFT_HERO_TRANSITION_DURATION_MS,
+    draftHeroMotion.active,
+    draftHeroMotion.durationMs,
   );
   const turnDiffSummaries = useThreadCheckpointSummaries(routeThreadDetailRef);
   const availableRevertTurnCounts = deriveAvailableRevertTurnCounts(serverProjection);
@@ -2656,7 +2649,6 @@ export default function ChatView(props: ChatViewProps) {
     onTimelineAnchorSizeChangedStable,
     onIsAtEndChangeStable,
     anchorNewTurn,
-    isTimelineAtLogicalEndStable,
     cancelTimelineLiveFollowForUserNavigationStable,
   } = useTimelineFollow({
     legendListRef,
@@ -3703,8 +3695,8 @@ export default function ChatView(props: ChatViewProps) {
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
-  const deviceEnvironmentSwitchProps = useDeviceEnvironmentSwitchProps({
-    hidden: isMobileViewport || embedded || vanillaUi,
+  const deviceEnvironmentSwitch = useDeviceEnvironmentSwitch({
+    hidden: isMobileViewport || embedded,
     switchLocked: envLocked || !draftId,
     logicalProjectEnvironments,
     environments,
@@ -4636,13 +4628,6 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                                 isPreparingWorktree={isPreparingWorktree && !sendQueuesBehindSetup}
                                 queuedRunsControl={queuedRunsControl}
-                                deviceEnvironmentSwitch={
-                                  deviceEnvironmentSwitchProps ? (
-                                    <DeviceEnvironmentSwitchHost
-                                      {...deviceEnvironmentSwitchProps}
-                                    />
-                                  ) : null
-                                }
                                 bannerItems={
                                   isDraftHeroState || composerBannerItems.length === 0
                                     ? EMPTY_COMPOSER_BANNER_ITEMS
@@ -4651,6 +4636,7 @@ export default function ChatView(props: ChatViewProps) {
                                 resumeCompactionTokens={resumeCompactionTokens}
                                 resumeCompactionModelName={resumeCompactionModelName}
                                 contextWindow={activeContextWindow}
+                                deviceEnvironmentSwitch={deviceEnvironmentSwitch}
                                 isCompacting={isCompacting}
                                 extensionStatuses={deriveProviderExtensionStatuses(
                                   serverProjection,
@@ -4716,12 +4702,6 @@ export default function ChatView(props: ChatViewProps) {
                                 threadPullRequests={
                                   (activeThreadShell ?? activeThread)?.pullRequests
                                 }
-                                restingControlsHost={null}
-                                onRestingControlsVisibilityChange={() => {}}
-                                getTimelineScrollableNode={() =>
-                                  legendListRef.current?.getScrollableNode() ?? null
-                                }
-                                isTimelineAtLogicalEnd={isTimelineAtLogicalEndStable}
                                 onComposerOverlayHeightChange={publishComposerOverlayHeightStable}
                                 permissionsShownInStrip={false}
                                 promptRef={promptRef}

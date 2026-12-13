@@ -55,7 +55,6 @@ import type {
 import {
   EnvironmentRequestInvalidError,
   AuthOrchestrationOperateScope,
-  compactAtBounds as contractsCompactAtBounds,
   AuthProvidersManageScope,
   clampManagedRuntimeMode,
   ProviderDriverKind,
@@ -158,7 +157,6 @@ import { ComposerBannerStack, type ComposerBannerStackItem } from "./ComposerBan
 import { ImageAnnotator } from "./ImageAnnotator";
 import { useComposerImageAnnotation } from "./useComposerImageAnnotation";
 import { useComposerScreenRecording } from "./useComposerScreenRecording";
-import { useNavigate } from "@tanstack/react-router";
 import {
   attachmentsToReleaseOnUploadCapabilityLoss,
   classifyComposerAttachmentFile,
@@ -243,7 +241,7 @@ import {
   useThreadContextDrop,
 } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { readEnvironmentSupportsCompactAt, readThreadShell } from "~/state/entities";
+import { readThreadShell } from "~/state/entities";
 import { useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import type {
@@ -252,9 +250,6 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { threadContextAttachment } from "~/lib/threadContextAttachment";
-import { threadEnvironment } from "~/state/threads";
-
-import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import {
   type ComposerCommandItem,
   ComposerCommandMenu,
@@ -271,15 +266,12 @@ import {
 } from "./ComposerAttachmentStrip";
 import { CollapsedComposerStopAction, ComposerPrimaryActions } from "./ComposerPrimaryActions";
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
-import { playDeviceSendCue } from "~/lib/interfaceSounds";
-import { recordSendOrigin } from "~/lib/sendMotion";
 import { compactOnSendTokens } from "./compactOnSend.logic";
-import { providerHasBlackhole, type ThreadCompactionSavings } from "./device/blackholeStatus.logic";
-import { DeviceContextBar } from "./device/DeviceContextBar";
-import { type DeviceModelSliderHandle } from "./device/DeviceModelSlider";
+import type { ThreadCompactionSavings } from "./device/blackholeStatus.logic";
+import { DeviceComposerScreen } from "./device/DeviceComposerScreen";
+import { useDeviceComposerDeck } from "./device/useDeviceComposerDeck";
 import type { ModelPickerPooling } from "./modelPickerPooling";
 import { useComposerPooling } from "./useComposerPooling";
-import { type DeviceReasoningDialHandle } from "./device/DeviceReasoningDial";
 import type { SubagentPanelRequest } from "./SubagentPanel";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
@@ -308,6 +300,7 @@ const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidErro
 import { toastManager } from "../ui/toast";
 import { m as resolveMessage } from "../../i18n/messages";
 import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { assistantCitationNavigation } from "../../lib/assistantCitationNavigation";
 import { Button } from "../ui/button";
@@ -318,7 +311,6 @@ import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { isVideoAttachment, type SessionPhase, type Thread, type ThreadShell } from "../../types";
-import { providerSupportsManualCompaction } from "./compaction.logic";
 import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
@@ -377,7 +369,6 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
-import { useComposerSwitches } from "./ThreadPersistentButton";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -582,10 +573,6 @@ export interface ChatComposerProps {
   pullRequestProjectId: ProjectId | null;
   pullRequestRepository: string | null;
   threadPullRequests: ReadonlyArray<ThreadPullRequestLink> | undefined;
-  restingControlsHost: HTMLDivElement | null;
-  onRestingControlsVisibilityChange: (visible: boolean) => void;
-  getTimelineScrollableNode: () => HTMLElement | null;
-  isTimelineAtLogicalEnd: () => boolean;
   onComposerOverlayHeightChange: (height: number) => void;
   /** The new-thread strip names the permissions, so the controls row hides its chip. */
   permissionsShownInStrip: boolean;
@@ -804,7 +791,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     pullRequestProjectId,
     pullRequestRepository,
     threadPullRequests,
-    restingControlsHost,
     onComposerOverlayHeightChange,
     promptRef,
     composerRef,
@@ -1414,34 +1400,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerPrimaryActionsCompact, setIsComposerPrimaryActionsCompact] = useState(false);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
-  const [composerWidth, setComposerWidth] = useState<number | null>(null);
-  const { deviceComposer, persistentControl } = useComposerSwitches(
-    props,
-    isMobileViewport,
-    composerWidth,
-  );
-  const setCompactAt = useOrchestrationCommand(threadEnvironment.setCompactAt, {
-    label: "thread compact-at point",
-  });
-  const activeContextWindow = props.contextWindow ?? null;
-  const resolvedCompactDisabledReason =
-    props.compactDisabledReason ??
-    (noProviderAvailable ? "Compacting is unavailable right now" : null);
-  const compactCommandAvailable = providerSupportsManualCompaction(selectedProviderEntry);
-  const compactAtBounds = activeContextWindow
-    ? contractsCompactAtBounds(selectedProvider, activeContextWindow.maxTokens)
-    : null;
-  const onCompactAtChange =
-    routeKind === "server" && readEnvironmentSupportsCompactAt(routeThreadRef.environmentId)
-      ? (compactAt: number | null) =>
-          void setCompactAt({
-            environmentId: routeThreadRef.environmentId,
-            input: { threadId: routeThreadRef.threadId, compactAt },
-          })
-      : undefined;
-  const reasoningDialRef = useRef<DeviceReasoningDialHandle>(null);
-  const modelSliderRef = useRef<DeviceModelSliderHandle>(null);
-  const [sendPressKey, setSendPressKey] = useState(0);
+  const deck = useDeviceComposerDeck(props, isMobileViewport);
+  const { deviceComposer, persistentControl } = deck;
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [isComposerFocused, setIsComposerFocused] = useState(false);
   const [composerSubmissionError, setComposerSubmissionError] = useState<string | null>(null);
@@ -2004,7 +1964,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (!composerForm) return;
     const measureCompactLayouts = () => {
       const composerFormWidth = composerForm.clientWidth;
-      setComposerWidth(composerFormWidth);
+      deck.measureComposerWidth(composerFormWidth);
       const options = { hasWideActions: composerFooterHasWideActions };
       setIsComposerFooterCompact(shouldUseCompactComposerFooter(composerFormWidth));
       setIsComposerPrimaryActionsCompact(
@@ -2944,23 +2904,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event,
       onSend: (sendEvent) => {
         providerInputRejectedRef.current = false;
-        recordSendOrigin(
-          composerSurfaceRef.current?.querySelector<HTMLElement>(
-            '[data-testid="composer-editor"]',
-          ) ?? null,
-        );
+        deck.recordSendOrigin(composerSurfaceRef.current);
         onSend(sendEvent, resolvedDispatchMode, submissionIntent);
         return !providerInputRejectedRef.current;
       },
     });
     setComposerSubmissionError(submission.validationMessage);
     if (!submission.didDispatch) return false;
-    // A click already pressed the dial; keyboard sends press it here.
-    if (deviceComposer) {
-      playDeviceSendCue(resolvedDispatchMode === "queue" && !activePendingProgress, !event, () =>
-        setSendPressKey((key) => key + 1),
-      );
-    }
+    deck.onDispatched(resolvedDispatchMode === "queue" && !activePendingProgress, !event);
     onTypingGuardSend();
     if (shouldBlurMobileComposerOnSubmit()) {
       blurMobileComposerAfterSend();
@@ -3325,12 +3276,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         composerControlsHidden={composerMenusClosed}
         restingHiddenBlockCount={restingHiddenBlockCount}
         iconOnlyBlockCount={iconOnlyBlockCount}
-        showInlineRestingControls={showInlineRestingControls}
-        deviceComposer={deviceComposer}
-        deviceEnvironmentSwitch={props.deviceEnvironmentSwitch}
+        device={deck.controls}
         persistentControl={persistentControl}
-        reasoningDialRef={reasoningDialRef}
-        modelSliderRef={modelSliderRef}
         showProviderUnavailable={showProviderUnavailable}
         providerSetupInstanceId={providerSetupInstanceId}
         onOpenProviderSetup={onOpenProviderSetup}
@@ -3914,18 +3861,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   });
 
-  const onOpenProviderSettings = () => {
-    const instanceId =
-      activeThread?.runtime?.providerInstanceId ?? activeThreadModelSelection?.instanceId;
-    void navigate({
-      to: "/settings/providers",
-      search: {
-        environmentId: routeThreadRef.environmentId,
-        ...(instanceId ? { instanceId } : {}),
-      },
-    });
-  };
-
   const attachDroppedThreadFile = useEffectEvent((file: File) => addComposerAttachments([file]));
   const importDroppedThread = useEffectEvent(
     async (ref: ScopedThreadRef, isActive: () => boolean) => {
@@ -4337,8 +4272,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           openModelPickerStable();
         }
       },
-      stepEffort: (direction) => reasoningDialRef.current?.step(direction),
-      selectModelSlot: (index) => modelSliderRef.current?.selectSlot(index),
+      stepEffort: deck.stepEffort,
+      selectModelSlot: deck.selectModelSlot,
       openControl: (command) => {
         if (composerBlurFrameRef.current !== null) {
           window.cancelAnimationFrame(composerBlurFrameRef.current);
@@ -4730,10 +4665,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             cn(deviceComposer && "composer-device", composerProviderState.composerFrameClassName),
           )}
           ref={composerMainSurfaceRef}
-          data-inline-resting-controls={restingControlsHost === null ? "true" : undefined}
-          data-model-only-strip={
-            restingControlsHost?.closest("[data-composer-model-strip]") ? "true" : undefined
-          }
+          data-inline-resting-controls="true"
         >
           <div
             ref={composerSurfaceRef}
@@ -5047,34 +4979,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 ) : null}
               </div>
               {deviceComposer && !isComposerApprovalState ? (
-                <DeviceContextBar
-                  threadKey={`${routeThreadRef.environmentId}:${routeThreadRef.threadId}`}
-                  thread={routeThreadRef}
-                  usage={activeContextWindow}
-                  extensionStatuses={props.extensionStatuses}
-                  blackholeInstalled={providerHasBlackhole(
-                    selectedProviderStatus?.driver,
-                    selectedProviderSlashCommands,
-                  )}
-                  compactionSavings={props.blackholeCompactionSavings}
-                  onRunBlackholeCommand={
-                    selectedProviderStatus?.driver === "pi"
-                      ? props.onRunBlackholeCommand
-                      : undefined
+                <DeviceComposerScreen
+                  composer={props}
+                  selectedProvider={selectedProvider}
+                  selectedProviderEntry={selectedProviderEntry}
+                  selectedProviderStatus={selectedProviderStatus}
+                  selectedProviderSlashCommands={selectedProviderSlashCommands}
+                  providerInstanceId={
+                    activeThread?.runtime?.providerInstanceId ??
+                    activeThreadModelSelection?.instanceId
                   }
-                  threadCompactAt={props.activeThreadShell?.compactAt ?? null}
-                  compactAtBounds={compactAtBounds}
-                  onCompactAtChange={onCompactAtChange}
-                  onOpenProviderSettings={onOpenProviderSettings}
-                  compacting={props.isCompacting}
+                  noProviderAvailable={noProviderAvailable}
                   compactDisabled={compactDisabled || noProviderAvailable || isSendBusy}
-                  compactDisabledReason={resolvedCompactDisabledReason}
-                  {...(compactCommandAvailable ? { onCompact: compactThreadContext } : {})}
+                  onCompact={compactThreadContext}
                   compactBeforeSendTokens={compactOnSend}
-                  compactionModelName={props.resumeCompactionModelName}
-                  keepFullHistory={props.keepFullHistory}
-                  onToggleKeepFullHistory={props.onToggleKeepFullHistory}
-                  canOperateThread={canOperateThread}
                 />
               ) : null}
             </div>
@@ -5138,7 +5056,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     compact={isComposerPrimaryActionsCompact}
                     canOperateThread={canOperateThread}
                     device={deviceComposer}
-                    sendPressKey={sendPressKey}
+                    sendPressKey={deck.sendPressKey}
                     pendingAction={pendingPrimaryAction}
                     isRunning={(phase === "running" || phase === "connecting") && !draftRunsLocally}
                     canInterrupt={canInterrupt}

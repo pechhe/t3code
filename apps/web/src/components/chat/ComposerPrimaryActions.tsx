@@ -3,19 +3,22 @@ import {
   useEffect,
   useState,
   type MouseEventHandler,
-  type PointerEvent as ReactPointerEvent,
   type PointerEventHandler,
   type ReactNode,
-  useRef,
 } from "react";
-import { ArrowRightIcon, CheckIcon, ChevronLeftIcon, Minimize2Icon, PlayIcon } from "lucide-react";
-import { CornerUpRightIcon, ListPlusIcon } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  Minimize2Icon,
+  PlayIcon,
+  CornerUpRightIcon,
+  ListPlusIcon,
+} from "lucide-react";
 import { useEnvironmentIdentificationMode } from "~/hooks/useSettings";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatContextWindowTokens } from "~/lib/contextWindow";
-import { dialClicks, pressClick } from "~/lib/interfaceSounds";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
@@ -23,8 +26,11 @@ import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-
-import { DeviceUnit } from "./device/DeviceUnit";
+import {
+  DevicePendingActions,
+  DeviceSendDial,
+  DeviceStopButton,
+} from "./device/DevicePrimaryActions";
 import {
   alternateComposerDispatchAction,
   resolveComposerDispatchMode,
@@ -281,39 +287,14 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const gt = useGT();
   const m = useMessages();
   const formattingLocale = useFormattingLocale();
-  // The device dial clicks down on press and up on release, like peach-pi's.
-  const releaseDialRef = useRef<(() => void) | null>(null);
-  const releaseDial = () => {
-    releaseDialRef.current?.();
-    releaseDialRef.current = null;
-  };
-  // A send or queue cue stands in for the dial's click, so a dial that sends asks at each press whether to click.
-  const pointerPropsFor = (clicks: () => boolean) =>
-    device
-      ? {
-          onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
-            if (preserveComposerFocusOnPointerDown) event.preventDefault();
-            if (event.button === 0 && !event.currentTarget.matches(":disabled") && clicks()) {
-              releaseDialRef.current = pressClick();
-            }
-          },
-          onPointerUp: releaseDial,
-          onPointerLeave: releaseDial,
-          onPointerCancel: () => {
-            releaseDialRef.current = null;
-          },
-        }
-      : preserveComposerFocusOnPointerDown
-        ? { onPointerDown: preventPointerFocus }
-        : undefined;
-  const pointerFocusProps = pointerPropsFor(() => true);
   const [stopPhase, setStopPhase] = useStopPhase({ runId, canInterrupt, canOperateThread });
-  const isStopDisabled = stopPhase === "pending";
-  const stopLabel = stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`;
+  const pointerFocusProps = preserveComposerFocusOnPointerDown
+    ? { onPointerDown: preventPointerFocus }
+    : undefined;
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
   const shortcutModifiers = useShortcutModifierState();
-  // What a send would do even while editing a queued message, whose label stays "Update".
-  const dispatchesQueued =
+  const isQueuing =
+    !isEditingQueuedMessage &&
     resolveComposerDispatchMode({
       running: isRunning,
       activeTurnDefault: followUpBehavior,
@@ -322,50 +303,21 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         ? shortcutModifiers.metaKey
         : shortcutModifiers.ctrlKey,
     }) === "queue";
-  const isQueuing = !isEditingQueuedMessage && dispatchesQueued;
   const alternateAction = alternateComposerDispatchAction(followUpBehavior);
   const isSendDisabled = !canOperateThread || sendDisabledReason !== null;
   const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
 
   const renderStopGenerationButton = (insidePendingAction: boolean) => (
-    <Tooltip key="interrupt">
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            className={
-              device
-                ? insidePendingAction
-                  ? "device-cap device-cap--stop"
-                  : "send-dial send-dial--stop"
-                : cn(
-                    "flex shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white shadow-xs shadow-destructive/24 inset-shadow-control-highlight transition-colors duration-150 hover:bg-destructive active:inset-shadow-control-pressed active:shadow-none [&_svg]:pointer-events-none",
-                    insidePendingAction ? "size-8 sm:size-7" : "size-8 sm:h-8 sm:w-8",
-                  )
-            }
-            {...pointerFocusProps}
-            disabled={!canOperateThread || isStopDisabled}
-            onClick={() => {
-              if (!canOperateThread || isStopDisabled) return;
-              setStopPhase("pending");
-              onInterrupt();
-            }}
-            aria-label={stopLabel}
-          />
-        }
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-          <rect x="2" y="2" width="8" height="8" rx="1.5" />
-        </svg>
-      </TooltipTrigger>
-      <TooltipPopup>
-        {stopPhase === "pending"
-          ? gt`Stopping…`
-          : stopPhase === "landed"
-            ? gt`Stopped`
-            : gt`Interrupt`}
-      </TooltipPopup>
-    </Tooltip>
+    <DeviceStopButton
+      key="interrupt"
+      device={device}
+      stopPhase={stopPhase}
+      canOperateThread={canOperateThread}
+      insidePendingAction={insidePendingAction}
+      preserveComposerFocusOnPointerDown={preserveComposerFocusOnPointerDown}
+      onStopRequested={() => setStopPhase("pending")}
+      onInterrupt={onInterrupt}
+    />
   );
 
   // Keep the clicked target at the right edge even if typing changes the primary action.
@@ -380,71 +332,13 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
 
   if (pendingAction) {
     if (device) {
-      const submitDisabled =
-        !canOperateThread ||
-        isEnvironmentUnavailable ||
-        pendingAction.isResponding ||
-        (pendingAction.isLastQuestion ? !pendingAction.isComplete : !pendingAction.canAdvance);
       return (
-        <div className="device-actions">
-          {canInterrupt ? (
-            <DeviceUnit caption={gt`Stop`} lit>
-              {renderStopGenerationButton(true)}
-            </DeviceUnit>
-          ) : null}
-          {pendingAction.questionIndex > 0 ? (
-            <DeviceUnit caption={gt`Prev`} lit={false}>
-              <button
-                type="button"
-                className="device-cap"
-                {...pointerFocusProps}
-                onClick={onPreviousPendingQuestion}
-                disabled={pendingAction.isResponding}
-                aria-label={gt`Previous question`}
-              >
-                <ChevronLeftIcon aria-hidden="true" />
-              </button>
-            </DeviceUnit>
-          ) : null}
-          <DeviceUnit
-            caption={
-              pendingAction.isResponding
-                ? gt`Sending`
-                : pendingAction.isLastQuestion
-                  ? gt`Submit`
-                  : gt`Next · ${{ number: pendingAction.questionIndex + 1 }}`
-            }
-            lit
-          >
-            <button
-              type="submit"
-              className="send-dial"
-              data-has-input={submitDisabled ? undefined : ""}
-              {...pointerPropsFor(() => dialClicks(false))}
-              onClick={(event) => {
-                if (stopPhase === "landed") event.preventDefault();
-              }}
-              disabled={submitDisabled}
-              aria-label={formatPendingPrimaryActionLabel(
-                {
-                  compact: false,
-                  isLastQuestion: pendingAction.isLastQuestion,
-                  isResponding: pendingAction.isResponding,
-                  questionIndex: pendingAction.questionIndex,
-                },
-                m,
-              )}
-            >
-              {pendingAction.isResponding ? (
-                <Spinner size="sm" aria-hidden="true" />
-              ) : pendingAction.isLastQuestion ? (
-                <CheckIcon aria-hidden="true" />
-              ) : (
-                <ArrowRightIcon aria-hidden="true" />
-              )}
-            </button>
-          </DeviceUnit>
-        </div>
+        <DevicePendingActions
+          {...{ pendingAction, canOperateThread, isEnvironmentUnavailable, stopPhase }}
+          {...{ preserveComposerFocusOnPointerDown, onPreviousPendingQuestion }}
+          stopButton={canInterrupt ? renderStopGenerationButton(true) : null}
+          submitLabel={formatPendingPrimaryActionLabel({ ...pendingAction, compact: false }, m)}
+        />
       );
     }
     return (
@@ -477,7 +371,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <button
           type="submit"
           className={cn(messageActionPillClassName, "h-8 sm:h-7", compact ? "px-3" : "px-4")}
-          {...pointerPropsFor(() => dialClicks(false))}
+          {...pointerFocusProps}
           onClick={(event) => {
             if (stopPhase === "landed") event.preventDefault();
           }}
@@ -574,44 +468,32 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
-  const deviceCaption = isEnvironmentUnavailable
-    ? "Offline"
-    : isPreparingWorktree
-      ? "Worktree"
-      : isBusyOrHeld
-        ? "Sending"
-        : showResume
-          ? "Resume"
-          : isEditingQueuedMessage
-            ? "Update"
-            : compactsBeforeSend
-              ? "Compact + send"
-              : isQueuing
-                ? "Queue"
-                : isRunning
-                  ? "Steer"
-                  : "Send";
-
+  if (device) {
+    return (
+      <DeviceSendDial
+        {...{ sendPressKey, isRunning, followUpBehavior, canSteer, isEnvironmentUnavailable }}
+        {...{ isPreparingWorktree, isBusyOrHeld, showResume, isEditingQueuedMessage, isQueuing }}
+        {...{ compactsBeforeSend, hasSendableContent, submitStatus, submitLabel, submitTooltip }}
+        {...{ stopPhase, preserveComposerFocusOnPointerDown, onSubmitMessage, onResume }}
+        disabled={
+          isBusyOrHeld ||
+          isSendDisabled ||
+          isEnvironmentUnavailable ||
+          (!hasSendableContent && !showResume)
+        }
+      />
+    );
+  }
   const sendButton = (
     <button
-      key={device ? sendPressKey : undefined}
       type={showResume ? "button" : "submit"}
-      data-has-input={device && (hasSendableContent || showResume || isRunning) ? "" : undefined}
-      className={
-        device
-          ? cn(
-              "send-dial",
-              sendPressKey > 0 && "send-dial--pressed",
-              compactsBeforeSend && submitStatus === null && "send-dial--compact",
-            )
-          : cn(
-              "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
-              stageBackdropVariant
-                ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"
-                : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",
-            )
-      }
-      {...pointerPropsFor(() => showResume || dialClicks(dispatchesQueued))}
+      className={cn(
+        "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
+        stageBackdropVariant
+          ? "bg-transparent text-white enabled:shadow-black/24 enabled:hover:brightness-110 disabled:opacity-64"
+          : "bg-message-action text-message-action-foreground enabled:shadow-message-action/24 hover:bg-message-action-hover disabled:bg-foreground/12 disabled:text-muted-foreground",
+      )}
+      {...pointerFocusProps}
       onClick={(event) => {
         if (stopPhase === "landed") {
           event.preventDefault();
@@ -629,7 +511,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       aria-label={submitStatus ?? submitLabel}
       aria-busy={isBusyOrHeld || undefined}
     >
-      {stageBackdropVariant && !device ? (
+      {stageBackdropVariant ? (
         <span className="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
           <StageBackdropButtonArt variant={stageBackdropVariant} />
         </span>
@@ -644,16 +526,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <ListPlusIcon className="size-4" aria-hidden="true" />
       ) : isRunning ? (
         <CornerUpRightIcon className="size-4" aria-hidden="true" />
-      ) : device && compactsBeforeSend && submitStatus === null ? (
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-          <path
-            d="M7 12.5V5.5M7 5.5L3.5 9M7 5.5L10.5 9M2.5 2h9"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
       ) : (
         <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
           <path
@@ -674,17 +546,6 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
       <TooltipPopup>{submitTooltip}</TooltipPopup>
     </Tooltip>
   );
-  // The device shows compact-on-send as a flag on its screen, so the dial only mirrors it.
-  if (device) {
-    return (
-      <DeviceUnit
-        caption={deviceCaption}
-        lit={deviceCaption !== "Send" && deviceCaption !== "Offline"}
-      >
-        {submit}
-      </DeviceUnit>
-    );
-  }
   if (compactTokens === null || hideCompactToggle) {
     return withStopButton(
       <>

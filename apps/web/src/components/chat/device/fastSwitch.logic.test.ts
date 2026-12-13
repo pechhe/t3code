@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ProviderOptionDescriptor } from "@t3tools/contracts";
 import { buildProviderOptionSelectionsFromDescriptors } from "@t3tools/shared/model";
 
-import { resolveFastSwitch } from "./TraitsSpeed";
+import { resolveFastSwitch } from "./fastSwitch.logic";
 
 const effort: ProviderOptionDescriptor = {
   id: "effort",

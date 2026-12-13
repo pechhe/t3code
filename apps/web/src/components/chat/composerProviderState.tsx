@@ -9,7 +9,6 @@ import {
 } from "@t3tools/contracts";
 import {
   buildExplicitProviderOptionSelectionsFromDescriptors,
-  buildProviderOptionSelectionsFromDescriptors,
   getProviderOptionCurrentValue,
   getProviderOptionDescriptors,
   isClaudeUltrathinkPrompt,
@@ -19,7 +18,6 @@ import {
 
 import type { DraftId } from "../../composerDraftStore";
 import { getProviderModelCapabilities, keepsUnavailableModelOptions } from "../../providerModels";
-import { resolveFastSwitch } from "./TraitsSpeed";
 import {
   getReasoningTraitStep,
   type PromptUltrathink,
@@ -77,33 +75,6 @@ function resolveComposerOptionSelections(
 } {
   const caps = getProviderModelCapabilities(models, model, provider, includePlanAgent);
   return { caps, selections: withImplicitFastModeDefault(caps, modelOptions) };
-}
-
-/** The selected model's Fast switch state; null when the model has no Fast option. */
-export function getComposerFastSwitch(input: {
-  provider: ProviderDriverKind;
-  model: string;
-  models: ReadonlyArray<ServerProviderModel>;
-  modelOptions: ReadonlyArray<ProviderOptionSelection> | null | undefined;
-  includePlanAgent: boolean | undefined;
-}): {
-  active: boolean;
-  modelOptionsWithFast: (active: boolean) => ReadonlyArray<ProviderOptionSelection> | undefined;
-} | null {
-  const { caps, selections } = resolveComposerOptionSelections(
-    input.models,
-    input.model,
-    input.provider,
-    input.modelOptions,
-    input.includePlanAgent,
-  );
-  const fastSwitch = resolveFastSwitch(getProviderOptionDescriptors({ caps, selections }));
-  if (!fastSwitch) return null;
-  return {
-    active: fastSwitch.active,
-    modelOptionsWithFast: (active) =>
-      buildProviderOptionSelectionsFromDescriptors(fastSwitch.setActive(active)),
-  };
 }
 
 export function getComposerProviderState(input: ComposerProviderStateInput): ComposerProviderState {

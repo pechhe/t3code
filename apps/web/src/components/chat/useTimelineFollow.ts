@@ -648,7 +648,6 @@ export function useTimelineFollow(input: TimelineFollowInput) {
     showScrollToBottom,
     timelineLiveFollowEnabled,
     cancelPositionRestoreRef,
-    isTimelineAtLogicalEndStable,
     cancelTimelineLiveFollowForUserNavigationStable,
     onComposerPageScrollKeyDownStable,
     onComposerPageScrollKeyUpStable,

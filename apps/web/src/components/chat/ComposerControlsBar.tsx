@@ -1,5 +1,5 @@
 import type { ModelPickerPooling } from "./modelPickerPooling";
-import { cloneElement, type ReactNode, type RefObject } from "react";
+import type { ReactNode } from "react";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -8,9 +8,7 @@ import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
 import { ComposerControl } from "./ComposerControl";
-import { DeviceModelSlider, type DeviceModelSliderHandle } from "./device/DeviceModelSlider";
-import { DeviceReasoningDial, type DeviceReasoningDialHandle } from "./device/DeviceReasoningDial";
-import { DeviceStanceSwitch } from "./device/DeviceStanceSwitch";
+import { DeviceComposerControls, type DeviceComposerDeck } from "./device/DeviceComposerControls";
 import { ComposerStanceControl } from "./ComposerStanceControl";
 import {
   ComposerFooterModeControls,
@@ -28,7 +26,7 @@ import {
 } from "@t3tools/contracts";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
-import { getComposerFastSwitch, resolveComposerTraitsInput } from "./composerProviderState";
+import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
@@ -75,14 +73,9 @@ export function ComposerControlsBar(props: {
   composerControlsHidden: boolean;
   restingHiddenBlockCount: number;
   iconOnlyBlockCount: number;
-  showInlineRestingControls: boolean;
   /** Desktop-width composers render the machined device controls; phones keep the compact ones. */
-  deviceComposer: boolean;
-  /** The machine switch leading the device controls, when the project has two machines to run on. */
-  deviceEnvironmentSwitch?: ReactNode;
+  device: DeviceComposerDeck | null;
   persistentControl: ReactNode;
-  reasoningDialRef: RefObject<DeviceReasoningDialHandle | null>;
-  modelSliderRef: RefObject<DeviceModelSliderHandle | null>;
   showProviderUnavailable: boolean;
   providerSetupInstanceId: ProviderInstanceId | undefined;
   onOpenProviderSetup: ChatComposerProps["onOpenProviderSetup"];
@@ -129,10 +122,6 @@ export function ComposerControlsBar(props: {
     composerControlsHidden,
     restingHiddenBlockCount: measuredHiddenBlockCount,
     iconOnlyBlockCount,
-    deviceComposer,
-    deviceEnvironmentSwitch,
-    reasoningDialRef,
-    modelSliderRef,
     showProviderUnavailable,
     providerSetupInstanceId,
     onOpenProviderSetup,
@@ -225,15 +214,6 @@ export function ComposerControlsBar(props: {
       : []),
   ];
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
-  const providerTraitsPickerInput = traitsInput;
-  const fastActive =
-    getComposerFastSwitch({
-      provider: selectedProvider,
-      model: selectedModel,
-      models: selectedProviderModels,
-      modelOptions: composerModelOptions?.[selectedInstanceId],
-      includePlanAgent: false,
-    })?.active ?? false;
   const composerModelPicker = (
     <ComposerModelPicker
       environmentId={environmentId}
@@ -325,45 +305,13 @@ export function ComposerControlsBar(props: {
         {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
       </ComposerControl>
     </>
-  ) : deviceComposer ? (
-    <>
-      {deviceEnvironmentSwitch}
-      <DeviceStanceSwitch
-        stance={props.delegationStance}
-        disabled={props.delegationStanceDisabled}
-        onChange={props.onDelegationStanceChange}
-      />
-      {props.persistentControl}
-      <DeviceModelSlider
-        ref={modelSliderRef}
-        environmentId={environmentId}
-        activeInstanceId={selectedInstanceId}
-        model={selectedModelForPickerWithCustomFallback}
-        instanceEntries={providerInstanceEntries}
-        modelOptionsByInstance={modelOptionsByInstance}
-        lockedProvider={lockedProvider}
-        lockedContinuationGroupKey={lockedContinuationGroupKey}
-        disabled={providerCatalogPending || isSendBusy}
-        getModelDisabledReason={getModelDisabledReason}
-        onSelect={(instanceId, model) => {
-          onMultipleModelSelectionsChange(null);
-          onProviderModelSelect(instanceId, model, { focusComposer: false });
-        }}
-        renderOverflow={(trigger) => cloneElement(composerModelPicker, { trigger })}
-        pooling={{
-          models: pooling.models,
-          following: pooling.active?.pinned === null ? pooling.active.key : null,
-          onSelect: (model) => {
-            onMultipleModelSelectionsChange(null);
-            pooling.onSelect(model, null);
-          },
-        }}
-        fast={fastActive}
-      />
-      {providerTraitsPickerInput ? (
-        <DeviceReasoningDial ref={reasoningDialRef} {...providerTraitsPickerInput} />
-      ) : null}
-    </>
+  ) : props.device ? (
+    <DeviceComposerControls
+      deck={props.device}
+      bar={props}
+      modelPicker={composerModelPicker}
+      traits={traitsInput}
+    />
   ) : (
     <>
       {composerModelPicker}

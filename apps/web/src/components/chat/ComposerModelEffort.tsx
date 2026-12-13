@@ -11,11 +11,16 @@ import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronRightIcon, ChevronUpIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, use, useRef, useState } from "react";
 
-import {
-  useEnvironmentModelPreferences,
-  useUpdateEnvironmentModelPreferences,
-} from "~/hooks/useSettings";
 import { m, type MessageResolver } from "~/i18n/messages";
+import {
+  EffortDefaultActionRow,
+  effortDefaultTagClassName,
+  effortLevelDefaults,
+  onEffortDefaultKey,
+  useModelDefaults,
+  type EffortDefaultAction,
+  type ModelDefaults,
+} from "./device/effortDefaults";
 import { cn } from "~/lib/utils";
 import {
   Menu,
@@ -202,8 +207,7 @@ function ColumnRow(props: {
   isDefault?: boolean | undefined;
   disabled?: boolean;
   onPick: () => void;
-  /** Makes this level the model's default; on the user's own default, clears it instead. */
-  defaultAction?: { kind: "set" | "clear"; run: () => void } | undefined;
+  defaultAction?: EffortDefaultAction | undefined;
 }) {
   const gt = useGT();
   const { defaultAction } = props;
@@ -219,24 +223,14 @@ function ColumnRow(props: {
     tabIndex: props.tabStop ? 0 : -1,
     className: COLUMN_ROW,
     onClick: props.onPick,
-    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => {
-      if (event.key !== "d" || event.altKey || event.ctrlKey || event.metaKey || !defaultAction)
-        return;
-      event.preventDefault();
-      defaultAction.run();
-    },
+    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) =>
+      onEffortDefaultKey(event, defaultAction),
   } as const;
   const content = (
     <>
       <span className="min-w-0 flex-1 truncate">{props.label}</span>
       {props.isDefault ? (
-        // The hover button sits where the tag is, so the tag gives way to it.
-        <span
-          className={cn(
-            "text-muted-foreground/70 text-xs",
-            defaultAction && !props.disabled && "group-hover/level:invisible",
-          )}
-        >
+        <span className={effortDefaultTagClassName(defaultAction, props.disabled)}>
           {gt({ context: "marks the default option" })`Default`}
         </span>
       ) : null}
@@ -255,27 +249,13 @@ function ColumnRow(props: {
   ) : (
     <button {...rowProps}>{content}</button>
   );
-  if (!defaultAction || props.disabled) return row;
   return (
-    <div className="group/level relative">
-      {row}
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={
-          defaultAction.kind === "set"
-            ? gt`Make ${{ name: props.label }} the default`
-            : gt`Stop making ${{ name: props.label }} the default`
-        }
-        className={cn(
-          "absolute top-1/2 hidden -translate-y-1/2 cursor-pointer rounded-sm px-1 text-muted-foreground text-xs hover:text-foreground group-hover/level:block",
-          props.selected ? "right-7" : "right-2",
-        )}
-        onClick={defaultAction.run}
-      >
-        {defaultAction.kind === "set" ? gt`Make default` : gt`Default ×`}
-      </button>
-    </div>
+    <EffortDefaultActionRow
+      {...{ row, defaultAction }}
+      label={props.label}
+      selected={props.selected}
+      disabled={props.disabled}
+    />
   );
 }
 
@@ -307,30 +287,6 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
   event.stopPropagation();
   next.focus();
   next.scrollIntoView({ block: "nearest" });
-}
-
-/** The user's default for one option of the open model, and how to change it. */
-type ModelDefaults = {
-  value: (optionId: string) => string | boolean | undefined;
-  set: (optionId: string, value: string | null) => void;
-};
-
-function useModelDefaults(
-  environmentId: EnvironmentId | null,
-  traits: TraitsSelectionInput,
-): ModelDefaults | null {
-  const { providerModelPreferences } = useEnvironmentModelPreferences(environmentId);
-  const save = useUpdateEnvironmentModelPreferences(environmentId);
-  const { instanceId, model } = traits;
-  if (!environmentId || !instanceId || !model) return null;
-  const defaults = providerModelPreferences[instanceId]?.defaultOptions?.[model] ?? [];
-  return {
-    value: (optionId) => defaults.find((option) => option.id === optionId)?.value,
-    set: (optionId, value) =>
-      void save({
-        setModelDefaultOption: { provider: instanceId, model, id: optionId, value },
-      }),
-  };
 }
 
 function EffortLevels(props: { traits: TraitsSelectionInput; defaults: ModelDefaults | null }) {
@@ -419,8 +375,6 @@ function EffortRows(props: {
   const { locked, defaults } = props;
   const value = traits.selectValue(control.descriptor);
   const choices = selectableProviderOptionChoices(control.descriptor);
-  const userDefault = defaults?.value(descriptor.id);
-  const hasUserDefault = choices.some((option) => option.id === userDefault);
   // An "Ultrathink:" prefix selects a level the column does not offer.
   const shown = choices.some((option) => option.id === value);
   return (
@@ -437,22 +391,16 @@ function EffortRows(props: {
           selected={option.id === value}
           tabStop={shown ? option.id === value : index === 0}
           description={option.description}
-          isDefault={hasUserDefault ? option.id === userDefault : option.isDefault}
+          {...effortLevelDefaults({
+            defaults,
+            optionId: option.id,
+            descriptorId: descriptor.id,
+            choiceIds: choices.map((choice) => choice.id),
+            isProviderDefault: option.isDefault,
+            pick: () => traits.changeSelect(control.descriptor, option.id),
+          })}
           disabled={locked}
           onPick={() => traits.changeSelect(control.descriptor, option.id)}
-          defaultAction={
-            defaults
-              ? option.id === userDefault
-                ? { kind: "clear", run: () => defaults.set(descriptor.id, null) }
-                : {
-                    kind: "set",
-                    run: () => {
-                      defaults.set(descriptor.id, option.id);
-                      traits.changeSelect(control.descriptor, option.id);
-                    },
-                  }
-              : undefined
-          }
         />
       ))}
     </div>
@@ -618,18 +566,6 @@ function OptionSwitchRow(props: {
   );
 }
 
-function EffortLevelsWithDefaults(props: {
-  traits: TraitsSelectionInput;
-  environmentId: EnvironmentId | null;
-}) {
-  return (
-    <EffortLevels
-      traits={props.traits}
-      defaults={useModelDefaults(props.environmentId, props.traits)}
-    />
-  );
-}
-
 function NoEffortRow() {
   return (
     <div className="flex h-8 items-center px-2 text-muted-foreground text-sm">
@@ -647,6 +583,7 @@ export function ComposerEffortColumn(props: {
   const gt = useGT();
   const messages = useMessages();
   const picker = use(DockedPickerContext);
+  const defaults = useModelDefaults(props.environmentId, props.traits);
   const visibility = props.traits
     ? getTraitsSectionVisibility({ ...props.traits, resolve: messages })
     : null;
@@ -677,10 +614,7 @@ export function ComposerEffortColumn(props: {
         onKeyDownCapture={moveBetweenRows}
       >
         {props.traits ? (
-          <EffortLevelsWithDefaults
-            traits={props.traits}
-            environmentId={props.environmentId ?? null}
-          />
+          <EffortLevels traits={props.traits} defaults={defaults} />
         ) : (
           <NoEffortRow />
         )}
