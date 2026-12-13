@@ -29,6 +29,7 @@ import {
   snapShotSetupError,
   type SnapShotSetupError,
 } from "../../state/desktopSnapShot";
+import { toastManager } from "../ui/toast";
 import { primaryServerKeybindingsAtom } from "../../state/server";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import {
@@ -54,8 +55,6 @@ import { Button } from "../ui/button";
 import { Menu, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "../ui/menu";
 import { SelectButton } from "../ui/select";
 import { Switch } from "../ui/switch";
-import { toastManager } from "../ui/toast";
-import { SnapShotOverlayShortcutRow } from "./SnapShotOverlayShortcutRow";
 import { SnapShotSetupDialog } from "./SnapShotSetupDialog";
 import { useSnapShotShortcutRecorder } from "./useSnapShotShortcutRecorder";
 import {
@@ -485,7 +484,6 @@ export function SnapShotSettings() {
                   )
                 }
               />
-              {state?.overlay ? <SnapShotOverlayShortcutRow disabled={setupBusy} /> : null}
               <SettingsRow
                 {...setting("snap-shot-sound")}
                 description={gt`Choose the sound played when capture starts.`}

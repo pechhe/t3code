@@ -17,8 +17,6 @@ import { useDraftProjectChoice } from "./useDraftProjectChoice";
 import { useFlip } from "./useFlip";
 import { useProjectLetterShortcut } from "./useProjectLetterShortcut";
 
-export { ProjectChipRow } from "./ProjectChipRow";
-
 // Keys for the pieces of the question that move when the project changes. Each project
 // chip is keyed by its project key, in the row or in the sentence alike.
 const NO_PROJECT_KEY = "flip:no-project";

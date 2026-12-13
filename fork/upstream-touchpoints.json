@@ -29,7 +29,7 @@
     },
     {
       "path": "apps/web/src/components/ChatView.tsx",
-      "maxChangedLines": 815,
+      "maxChangedLines": 707,
       "reason": "Busiest upstream chat UI component; keep fork UI in sibling components and logic modules."
     },
     {
@@ -99,7 +99,7 @@
     },
     {
       "path": "apps/web/src/components/chat/ChatComposer.tsx",
-      "maxChangedLines": 624,
+      "maxChangedLines": 622,
       "reason": "Busiest upstream composer component; keep fork composer UI in sibling components and logic modules."
     },
     {
@@ -119,7 +119,7 @@
     },
     {
       "path": "apps/web/index.html",
-      "maxChangedLines": 65,
+      "maxChangedLines": 53,
       "reason": "Upstream web entry document; keep fork boot logic in fork-owned scripts it loads."
     },
     {

@@ -3,7 +3,6 @@ import {
   scopedThreadKey,
   scopeProjectRef,
 } from "@t3tools/client-runtime/environment";
-import { isSnapShotOverlaySurface } from "./lib/appSurface";
 import {
   type EnvironmentId,
   INCOGNITO_BROWSER_PROFILE_ID,
@@ -381,8 +380,7 @@ export const useBrowserHistoryStore = create<BrowserHistoryStoreState>()((set, g
     if (byProjectKey !== get().byProjectKey) set({ byProjectKey });
   };
   const updateHistory = (update: UpdateHistory) => {
-    // A snapshot overlay reads this history and never writes it.
-    if (typeof window === "undefined" || isSnapShotOverlaySurface) {
+    if (typeof window === "undefined") {
       publish(update(get()));
       return;
     }

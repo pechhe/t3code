@@ -65,20 +65,6 @@ export const SET_SNAP_SHOT_ANIMATION_DESTINATION_CHANNEL =
   "desktop:set-snap-shot-animation-destination";
 export const DISMISS_SNAP_SHOT_ANIMATION_CHANNEL = "desktop:dismiss-snap-shot-animation";
 export const ACKNOWLEDGE_SNAP_SHOT_CHANNEL = "desktop:acknowledge-snap-shot";
-export const HIDE_SNAP_SHOT_OVERLAY_CHANNEL = "desktop:hide-snap-shot-overlay";
-export const SET_SNAP_SHOT_OVERLAY_INTERACTIVE_CHANNEL =
-  "desktop:set-snap-shot-overlay-interactive";
-export const SET_MAIN_COMPOSER_FRAME_CHANNEL = "desktop:set-main-composer-frame";
-export const GET_SNAP_SHOT_OVERLAY_INSETS_CHANNEL = "desktop:get-snap-shot-overlay-insets";
-export const SNAP_SHOT_OVERLAY_TOGGLE_REQUEST_CHANNEL = "desktop:snap-shot-overlay-toggle-request";
-export const SNAP_SHOT_OVERLAY_HANDOFF_REQUEST_CHANNEL =
-  "desktop:snap-shot-overlay-handoff-request";
-export const HAND_OFF_SNAP_SHOT_DRAFT_CHANNEL = "desktop:hand-off-snap-shot-draft";
-export const SNAP_SHOT_DRAFT_HANDOFF_CHANNEL = "desktop:snap-shot-draft-handoff";
-export const SNAP_SHOT_OVERLAY_VISIBILITY_CHANNEL = "desktop:snap-shot-overlay-visibility";
-export const PREPARE_SNAP_SHOT_DRAFT_HANDOFF_CHANNEL = "desktop:prepare-snap-shot-draft-handoff";
-export const OPEN_THREAD_IN_MAIN_WINDOW_CHANNEL = "desktop:open-thread-in-main-window";
-export const OPEN_THREAD_CHANNEL = "desktop:open-thread";
 export const GET_CONNECTION_CATALOG_CHANNEL = "desktop:get-connection-catalog";
 export const SET_CONNECTION_CATALOG_CHANNEL = "desktop:set-connection-catalog";
 export const DISCOVER_SSH_HOSTS_CHANNEL = "desktop:discover-ssh-hosts";

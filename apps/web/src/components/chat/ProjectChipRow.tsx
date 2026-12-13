@@ -4,8 +4,7 @@ import { type KeyboardEvent, type ReactNode, useRef } from "react";
 import { cn } from "~/lib/utils";
 
 /**
- * A row of project choices, under the new-thread question or beside the SnapShot overlay's
- * project chip. Arrow keys move between chips, and
+ * Arrow keys move between the new-thread project's chips, and
  * typing a project's name while a chip has focus jumps to it.
  */
 export function ProjectChipRow(props: {

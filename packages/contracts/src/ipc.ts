@@ -17,12 +17,7 @@ import type {
 } from "./browserImport.ts";
 import { AuthAccessTokenResult, AuthSessionState } from "./auth.ts";
 import { AdvertisedEndpoint } from "./remoteAccess.ts";
-import {
-  ExecutionEnvironmentDescriptor,
-  ScopedProjectRef,
-  type ScopedThreadRef,
-} from "./environment.ts";
-import { ModelSelection } from "./modelSelection.ts";
+import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
 import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
@@ -218,47 +213,9 @@ export const DesktopSnapShotState = Schema.Struct({
     Schema.Struct({ screenRecording: Schema.Boolean, accessibility: Schema.Boolean }),
   ),
   shortcutVerified: Schema.optional(Schema.Boolean),
-  /** Captures open in the SnapShot overlay window rather than the main window. */
-  overlay: Schema.optional(Schema.Boolean),
   message: Schema.NullOr(Schema.String),
 });
 export type DesktopSnapShotState = typeof DesktopSnapShotState.Type;
-
-/** A frame in a window's viewport, in CSS pixels. */
-export const DesktopViewportFrame = Schema.Struct({
-  x: Schema.Number,
-  y: Schema.Number,
-  width: Schema.Number,
-  height: Schema.Number,
-});
-export type DesktopViewportFrame = typeof DesktopViewportFrame.Type;
-
-/** How far the SnapShot overlay window reaches below its composer and below the work area. */
-export const DesktopSnapShotOverlayInsets = Schema.Struct({
-  /** From the composer's resting edge down to the window's bottom, in CSS pixels. */
-  composer: Schema.Number,
-  /** From the bottom of the work area, above any Dock, down to the window's bottom. */
-  workArea: Schema.Number,
-});
-export type DesktopSnapShotOverlayInsets = typeof DesktopSnapShotOverlayInsets.Type;
-
-/** An unsent SnapShot overlay chat, handed to the main window to carry on there. */
-export const DesktopSnapShotDraftHandoff = Schema.Struct({
-  projectRef: ScopedProjectRef,
-  prompt: Schema.String,
-  images: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      name: Schema.String,
-      mimeType: Schema.String,
-      sizeBytes: Schema.Number,
-      dataUrl: Schema.String,
-      source: Schema.optional(SnapShotSource),
-    }),
-  ),
-  modelSelection: Schema.optional(ModelSelection),
-});
-export type DesktopSnapShotDraftHandoff = typeof DesktopSnapShotDraftHandoff.Type;
 
 export const DesktopSnapShotShortcutAvailability = Schema.Struct({
   available: Schema.Boolean,
@@ -1319,38 +1276,6 @@ export interface DesktopBridge {
   ) => Promise<void>;
   dismissSnapShotAnimation: (id: DesktopSnapShotId) => Promise<void>;
   acknowledgeSnapShot: (id: string) => Promise<void>;
-  /** Hides the SnapShot overlay window; its chat and draft stay as they are. */
-  hideSnapShotOverlay?: () => Promise<void>;
-  /**
-   * The overlay's show-or-hide shortcut, pressed while the overlay is on screen: it puts its
-   * conversation away behind its pill or brings it back, or slides an unsent chat away.
-   */
-  onSnapShotOverlayToggleRequest?: (listener: () => void) => () => void;
-  /** Lets the overlay take the pointer over its content; elsewhere clicks reach the app behind. */
-  setSnapShotOverlayInteractive?: (interactive: boolean) => Promise<void>;
-  /**
-   * The main window's composer column, whose bottom edge is where its composer rests, so the
-   * SnapShot overlay can put its composer in the same place.
-   */
-  setMainComposerFrame?: (frame: DesktopViewportFrame) => Promise<void>;
-  getSnapShotOverlayInsets?: () => Promise<DesktopSnapShotOverlayInsets>;
-  /** The main window took focus while the overlay is up: hand the overlay's chat to it. */
-  onSnapShotOverlayHandoffRequest?: (listener: () => void) => () => void;
-  /** Gives the overlay's unsent chat to the main window and hides the overlay. */
-  handOffSnapShotDraft?: (draft: DesktopSnapShotDraftHandoff) => Promise<void>;
-  /** The SnapShot overlay window was shown (`true`) or hidden (`false`). */
-  onSnapShotOverlayVisibility?: (listener: (visible: boolean) => void) => () => void;
-  /**
-   * Opens the overlay chat's project on the main window's new-chat page while T3 is in the
-   * background, so switching to T3 finds it already there. Ignored while T3 is the active app.
-   */
-  prepareSnapShotDraftHandoff?: (projectRef: ScopedProjectRef) => Promise<void>;
-  /** The main window receives the overlay's unsent chat. */
-  onSnapShotDraftHandoff?: (listener: (draft: DesktopSnapShotDraftHandoff) => void) => () => void;
-  /** Opens a thread in the main window, revealing it, and hides the SnapShot overlay. */
-  openThreadInMainWindow?: (thread: ScopedThreadRef) => Promise<void>;
-  /** The main window is asked to open a thread, for example from the SnapShot overlay. */
-  onOpenThread?: (listener: (thread: ScopedThreadRef) => void) => () => void;
   ensureSshEnvironment: (
     target: DesktopSshEnvironmentTarget,
     options?: DesktopSshEnvironmentEnsureOptions,

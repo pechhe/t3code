@@ -20,7 +20,6 @@ import {
   AWAY_SCHEDULE_SETTINGS_SEARCH_ITEMS,
   DELEGATION_SETTINGS_SEARCH_ITEMS,
   PI_VCC_HYBRID_SETTINGS_SEARCH_ITEMS,
-  SNAP_SHOT_OVERLAY_SETTINGS_SEARCH_ITEMS,
   VERSION_CONTROL_SETTINGS_SEARCH_ITEMS,
 } from "./forkSettingsSearchItems";
 import { commandLabel } from "./KeybindingsSettings.logic";
@@ -1197,7 +1196,6 @@ const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/snap-shot",
     targetId: "snap-shot-enabled",
   },
-  ...SNAP_SHOT_OVERLAY_SETTINGS_SEARCH_ITEMS,
   {
     id: "snap-shot-sound",
     title: msg("Capture sound"),

@@ -14,8 +14,6 @@ import { BackgroundThreadContext, HiddenThreadContext } from "./chat/backgroundT
 import { Button } from "./ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { SidebarInset } from "./ui/sidebar";
-import { SnapShotOverlayFrame } from "./snapShot/SnapShotOverlay";
-import { isSnapShotOverlaySurface } from "../lib/appSurface";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { createNewThreadHandler } from "../hooks/useHandleNewThread";
 import { openMissingThreadSpace } from "./sidebar/spaces/useSidebarSpaces";
@@ -90,8 +88,6 @@ export function ThreadRouteView({
 }) {
   const navigate = useNavigate();
   const router = useRouter();
-  // The SnapShot overlay has no home page; its start route opens a fresh chat.
-  const homePath = isSnapShotOverlaySurface ? "/snap-shot" : "/";
   // Matches still name the thread being left while a navigation away from it loads.
   const navigating = useRouterState({ select: (state) => state.isLoading });
   const draftId = target.kind === "draft" ? target.draftId : null;
@@ -197,20 +193,11 @@ export function ThreadRouteView({
           : (projectRef: ScopedProjectRef) =>
               createNewThreadHandler(router)(projectRef, { replace: true });
       if (!openMissingThreadSpace(target.threadRef, startSpaceDraft) && startSpaceDraft !== null) {
-        void navigate({ to: homePath, replace: true });
+        void navigate({ to: "/", replace: true });
       }
     }
-  }, [background, bootstrapComplete, homePath, navigate, navigating, renderState, router, target]);
+  }, [background, bootstrapComplete, navigate, navigating, renderState, router, target]);
 
-  const overlayProps = isSnapShotOverlaySurface
-    ? {
-        presentation: "overlay" as const,
-        // ⌘↵ starts the chat in the background: it opens in the main window, and the
-        // overlay keeps the fresh chat it moved to for the next capture.
-        onBackgroundThreadStarted: (threadRef: ScopedThreadRef) =>
-          void window.desktopBridge?.openThreadInMainWindow?.(threadRef),
-      }
-    : {};
   let view: React.ReactNode = null;
   let redirect: React.ReactNode = null;
   if (target.kind === "draft") {
@@ -231,7 +218,6 @@ export function ThreadRouteView({
           threadId={draftSession.threadId}
           routeKind="draft"
           forceExpandedMobileComposer
-          {...overlayProps}
         />
       );
     } else if (draftRedirect && hiddenKeys.has(threadKey(draftRedirect))) {
@@ -284,13 +270,8 @@ export function ThreadRouteView({
         environmentId={target.threadRef.environmentId}
         threadId={target.threadRef.threadId}
         routeKind="server"
-        {...overlayProps}
       />
     );
-  }
-
-  if (isSnapShotOverlaySurface) {
-    return <SnapShotOverlayFrame>{view}</SnapShotOverlayFrame>;
   }
 
   return (

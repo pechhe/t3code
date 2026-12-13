@@ -41,7 +41,7 @@
     "cross-env": "^10.1.0",
     "electron-builder": "26.18.0",
     "gt": "3.0.0-samsara.16",
-    "jsdom": "^31.0.1",
+    "jsdom": "^30.0.1",
     "tailwindcss": "^4.3.5",
     "vite-plus": "catalog:"
   },

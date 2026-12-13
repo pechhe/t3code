@@ -45,10 +45,6 @@ import {
   countQuestionRequestAttachments,
   openQuestionAttachmentDraft,
 } from "../../questionAttachments";
-import {
-  isEndedSnapShotConversation,
-  useSnapShotOverlaySession,
-} from "../snapShot/snapShotOverlaySession";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { readComposerImageBytes } from "../chat/composerAttachmentFiles";
 
@@ -237,27 +233,7 @@ async function deliverSnapShot(
   dispatchSnapShotComposerFocus();
 }
 
-/**
- * A capture joins the chat on screen. In the SnapShot overlay that holds until the user ends the
- * conversation; the next capture then starts a fresh chat without a project.
- */
-function reusableSnapShotTarget(
-  target: CaptureTarget | null,
-  overlay: boolean,
-): CaptureTarget | null {
-  if (!overlay || target === null || typeof target === "string") return target;
-  const { ended } = useSnapShotOverlaySession.getState();
-  return isEndedSnapShotConversation(ended, target) ? null : target;
-}
-
-export function SnapShotCoordinator({
-  overlay = false,
-  startOverlayDraft,
-}: {
-  readonly overlay?: boolean;
-  /** Starts the overlay's fresh chat; required with `overlay`. */
-  readonly startOverlayDraft?: () => Promise<DraftId | null>;
-} = {}) {
+export function SnapShotCoordinator() {
   const {
     activeDraftThread,
     activeThread,
@@ -328,28 +304,12 @@ export function SnapShotCoordinator({
     const routeTarget = readLastRouteTarget();
     const lastTarget = readSettledTarget(routeTarget);
     if (lastTarget) {
-      const existingTarget = reusableSnapShotTarget(
-        resolveExistingSnapShotTarget(lastTarget, routeThreadRef),
-        overlay,
-      );
+      const existingTarget = resolveExistingSnapShotTarget(lastTarget, routeThreadRef);
       if (existingTarget) {
         settleTarget(routeTarget, existingTarget);
         return existingTarget;
       }
       settleTarget(routeTarget, null);
-    }
-    if (overlay) {
-      // Starting the chat can lose a race with the overlay's own navigation; the chat it shows
-      // then still takes the capture.
-      const settled = readSettledTarget(routeTarget);
-      const draftId =
-        (await startOverlayDraft?.()) ??
-        reusableSnapShotTarget(
-          settled ? resolveExistingSnapShotTarget(settled, routeThreadRef) : null,
-          overlay,
-        );
-      settleTarget(routeTarget, draftId);
-      return draftId;
     }
     const projectRef = resolveThreadActionProjectRef({
       activeDraftThread,
@@ -399,8 +359,6 @@ export function SnapShotCoordinator({
     const operation = (async () => {
       do {
         rerunRequestedRef.current = false;
-        // The overlay window takes captures when it exists; the main window leaves them to it.
-        if (!overlay && (await bridge.getSnapShotState()).overlay === true) return;
         const pending = await bridge.listPendingSnapShots();
         for (const item of pending) {
           if (!getClientSettings().snapShotEnabled) return;
@@ -420,19 +378,11 @@ export function SnapShotCoordinator({
             reportOnce(
               item.id,
               "missing-project",
-              stackedThreadToast(
-                overlay
-                  ? {
-                      type: "error",
-                      title: m(msg("Snapshot taken, but no chat could start for it")),
-                      description: m(msg("Capture the window again.")),
-                    }
-                  : {
-                      type: "error",
-                      title: m(msg("Snapshot taken, but no project is available")),
-                      description: m(msg("Add a project, then capture the window again.")),
-                    },
-              ),
+              stackedThreadToast({
+                type: "error",
+                title: m(msg("Snapshot taken, but no project is available")),
+                description: m(msg("Add a project, then capture the window again.")),
+              }),
             );
             continue;
           }
@@ -494,13 +444,8 @@ export function SnapShotCoordinator({
       if (!getClientSettings().snapShotEnabled) return;
       switch (event.type) {
         case "requested": {
-          // A capture brings the overlay's composer back up from behind its pill to take it.
-          if (overlay) useSnapShotOverlaySession.getState().show();
           const current = readSettledTarget(readLastRouteTarget());
-          const target = reusableSnapShotTarget(
-            current ? resolveExistingSnapShotTarget(current, routeThreadRef) : null,
-            overlay,
-          );
+          const target = current ? resolveExistingSnapShotTarget(current, routeThreadRef) : null;
           // Creating a new draft would navigate the renderer before a self-capture finishes.
           if (target) {
             resolveSnapShotAttachmentTarget(questionPinsRef.current, event.id, target);

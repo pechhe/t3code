@@ -1,13 +1,6 @@
 /**
- * The JXA helper that reads the frontmost app's first on-screen, layer-0 window
- * and writes it as a PNG at its point size. Shared by the desktop SnapShot
- * service and the voice bridge so both read the same window.
- *
- * One helper run answers one request: it prints "ready", reads a single output
- * path from stdin, prints one JSON reply, and exits. Window titles need Screen
- * Recording. The CoreGraphics query registers osascript as a foreground app, so
- * it goes background-only first. JXA cannot release the image, so each helper
- * serves one capture.
+ * The voice bridge runs one capture per helper because JXA cannot release the image.
+ * Switch to background-only before CoreGraphics makes osascript the frontmost app.
  */
 export const MAC_WINDOW_CAPTURE_SCRIPT = `
 ObjC.import("AppKit");

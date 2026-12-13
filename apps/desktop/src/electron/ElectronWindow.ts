@@ -119,11 +119,6 @@ export class ElectronWindow extends Context.Service<
     readonly currentMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly focusedMainOrFirst: Effect.Effect<Option.Option<Electron.BrowserWindow>>;
     readonly setMain: (window: Electron.BrowserWindow) => Effect.Effect<void>;
-    /**
-     * Keeps a window that is never the app's main window, such as the connecting
-     * splash or the SnapShot overlay, out of the main and fallback lookups.
-     */
-    readonly markAuxiliary: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly clearMain: (window: Option.Option<Electron.BrowserWindow>) => Effect.Effect<void>;
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
@@ -215,11 +210,7 @@ export const make = Effect.gen(function* () {
           cause,
         }),
     }).pipe(Effect.orDie);
-    if (
-      Option.isSome(focused) &&
-      !auxiliaryWindows.has(focused.value) &&
-      !(yield* isWindowDestroyed(focused.value))
-    ) {
+    if (Option.isSome(focused) && !(yield* isWindowDestroyed(focused.value))) {
       return focused;
     }
     return yield* currentMainOrFirst;
@@ -265,9 +256,6 @@ export const make = Effect.gen(function* () {
     main: liveMain,
     currentMainOrFirst,
     focusedMainOrFirst,
-    markAuxiliary: Effect.fn("ElectronWindow.markAuxiliary")(function (window) {
-      return Effect.sync(() => auxiliaryWindows.add(window));
-    }),
     setMain: Effect.fn("ElectronWindow.setMain")(function (window) {
       return Ref.set(mainWindowRef, Option.some(window));
     }),

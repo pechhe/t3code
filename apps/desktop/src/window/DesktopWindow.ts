@@ -13,13 +13,8 @@ import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
 import {
-  type DesktopSnapShotDraftHandoff,
-  type DesktopSnapShotEvent,
-  type DesktopSnapShotOverlayInsets,
-  type DesktopViewportFrame,
-  type ScopedProjectRef,
-  type ScopedThreadRef,
   type DatabaseMigrationProgress,
+  type DesktopSnapShotEvent,
   DEFAULT_CLIENT_SETTINGS,
 } from "@t3tools/contracts";
 
@@ -36,13 +31,8 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
   MENU_ACTION_CHANNEL,
-  OPEN_THREAD_CHANNEL,
   QUIT_SHORTCUT_CHANNEL,
-  SNAP_SHOT_DRAFT_HANDOFF_CHANNEL,
   SNAP_SHOT_EVENT_CHANNEL,
-  SNAP_SHOT_OVERLAY_HANDOFF_REQUEST_CHANNEL,
-  SNAP_SHOT_OVERLAY_TOGGLE_REQUEST_CHANNEL,
-  SNAP_SHOT_OVERLAY_VISIBILITY_CHANNEL,
   TRACKPAD_SCROLL_BEGIN_CHANNEL,
   TRACKPAD_SCROLL_END_CHANNEL,
   WINDOW_FULLSCREEN_STATE_CHANNEL,
@@ -61,12 +51,6 @@ import * as DesktopRendererHistory from "../telemetry/DesktopRendererHistory.ts"
 import { makeAltMenuTap } from "./AltMenuTap.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
-import {
-  snapShotOverlayPlacement,
-  snapShotOverlayUrl,
-  snapShotOverlayWindowOptions,
-  viewportFrameOnScreen,
-} from "./SnapShotOverlayWindow.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
@@ -164,46 +148,6 @@ export class DesktopWindow extends Context.Service<
       action: string,
       options?: { readonly reveal?: boolean },
     ) => Effect.Effect<void, DesktopWindowError>;
-    /** Creates the hidden SnapShot overlay window, so a capture can show it without a load. */
-    readonly prepareSnapShotOverlay: Effect.Effect<void, DesktopWindowError>;
-    readonly closeSnapShotOverlay: Effect.Effect<void>;
-    /** Whether the overlay window exists, so its renderer, not main's, takes captures. */
-    readonly hasSnapShotOverlay: Effect.Effect<boolean>;
-    /**
-     * Places the overlay on the display under the pointer, unless it is already
-     * showing, creating it first if it is missing; returns where it will show.
-     */
-    readonly placeSnapShotOverlay: Effect.Effect<Option.Option<Electron.Rectangle>>;
-    /** Shows the overlay over the front app; false when there is no overlay window. */
-    readonly showSnapShotOverlay: Effect.Effect<boolean>;
-    readonly hideSnapShotOverlay: Effect.Effect<void>;
-    /**
-     * The overlay's show-or-hide shortcut: a visible overlay puts its conversation away behind
-     * its pill or brings it back; a hidden one comes back as it was, without a snapshot.
-     */
-    readonly toggleSnapShotOverlay: Effect.Effect<void>;
-    /** Takes the pointer while it is over the overlay's content; elsewhere clicks pass through. */
-    readonly setSnapShotOverlayInteractive: (interactive: boolean) => Effect.Effect<void>;
-    /** Where the main window's composer rests, which the overlay's composer lines up with. */
-    readonly setMainComposerFrame: (frame: DesktopViewportFrame) => Effect.Effect<void>;
-    /** How far the overlay window reaches below its composer and below the work area. */
-    readonly snapShotOverlayInsets: Effect.Effect<DesktopSnapShotOverlayInsets>;
-    /** Gives the overlay's unsent chat to the main window, revealing it, and hides the overlay. */
-    readonly handOffSnapShotDraft: (
-      draft: DesktopSnapShotDraftHandoff,
-    ) => Effect.Effect<void, DesktopWindowError>;
-    /**
-     * Opens a project's new-chat page in the main window without revealing it, while T3 is in
-     * the background, so switching to T3 finds the overlay's chat already there.
-     */
-    readonly prepareSnapShotDraftHandoff: (
-      projectRef: ScopedProjectRef,
-    ) => Effect.Effect<void, DesktopWindowError>;
-    /** The overlay window when these web contents are its renderer. */
-    readonly snapShotOverlayFor: (
-      webContentsId: number,
-    ) => Effect.Effect<Option.Option<Electron.BrowserWindow>>;
-    readonly openThreadInMain: (thread: ScopedThreadRef) => Effect.Effect<void, DesktopWindowError>;
     readonly dispatchSnapShotEvent: (
       event: DesktopSnapShotEvent,
     ) => Effect.Effect<void, DesktopWindowError>;
@@ -496,18 +440,6 @@ export const make = Effect.gen(function* () {
     }
   });
 
-  const snapShotOverlayRef = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
-  const liveSnapShotOverlay = Ref.get(snapShotOverlayRef).pipe(
-    Effect.map(Option.filter((window) => !window.isDestroyed())),
-  );
-  const mainComposerFrameRef = yield* Ref.make<Option.Option<DesktopViewportFrame>>(Option.none());
-  const snapShotOverlayInsetsRef = yield* Ref.make<DesktopSnapShotOverlayInsets>({
-    composer: 0,
-    workArea: 0,
-  });
-  // Asked for before the backend was ready; made as soon as it is.
-  const snapShotOverlayWantedRef = yield* Ref.make(false);
-
   // Electron's first-window fallback can select the unregistered connecting splash; exclude it so main creation retries.
   const withoutSplash = (window: Option.Option<Electron.BrowserWindow>) =>
     Ref.get(splashWindowRef).pipe(
@@ -518,29 +450,6 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // Switching to the main window while the overlay is up carries its chat over, so the
-  // main window shows the same composer in the same place.
-  const requestSnapShotOverlayHandoff = Effect.gen(function* () {
-    const overlay = yield* liveSnapShotOverlay;
-    if (Option.isNone(overlay) || !overlay.value.isVisible()) return;
-    overlay.value.webContents.send(SNAP_SHOT_OVERLAY_HANDOFF_REQUEST_CHANNEL);
-  });
-  // Switching into the app by ⌘-Tab or the Dock leaves the overlay as the key window, so the
-  // main window gets no focus event. The overlay is a non-activating panel: showing or typing
-  // in it never activates the app by itself.
-  const appActiveRef = yield* Ref.make(true);
-  yield* electronApp.on(
-    "did-become-active",
-    () =>
-      void runPromise(
-        Ref.set(appActiveRef, true).pipe(Effect.andThen(requestSnapShotOverlayHandoff)),
-      ),
-  );
-  yield* electronApp.on("did-resign-active", () => void runPromise(Ref.set(appActiveRef, false)));
-
-  // The splash and the SnapShot overlay are auxiliary windows, so these never
-  // latch onto them and ensureMain/activate/dispatchMenuAction still open (or
-  // retry) the real main.
   const currentMainWindow = electronWindow.currentMainOrFirst.pipe(Effect.flatMap(withoutSplash));
 
   const zoomWindow = Effect.fn("desktop.window.zoomWindow")(function* (
@@ -1275,7 +1184,6 @@ export const make = Effect.gen(function* () {
       window.webContents.openDevTools({ mode: "detach" });
     }
 
-    window.on("focus", () => void runPromise(requestSnapShotOverlayHandoff));
     window.on("closed", () => {
       closeThreadPopouts();
       if (!backendHasStarted) mainClosedDuringStartup = true;
@@ -1286,9 +1194,6 @@ export const make = Effect.gen(function* () {
         detachRemoteRequestHeaders();
       }
       void runPromise(electronWindow.clearMain(Option.some(window)));
-      // A hidden overlay would otherwise keep the app open after its last
-      // visible window closes on Windows and Linux.
-      if (environment.platform !== "darwin") void runPromise(closeSnapShotOverlay);
     });
 
     return Option.some(window);
@@ -1368,7 +1273,6 @@ export const make = Effect.gen(function* () {
       return;
     }
     yield* rendererHistory.register(splash.webContents, { surface: "splash" });
-    yield* electronWindow.markAuxiliary(splash);
     yield* Ref.set(splashWindowRef, Option.some(splash));
     let renderedUrl: string | undefined;
     const progressFiber = runFork(
@@ -1432,157 +1336,6 @@ export const make = Effect.gen(function* () {
     yield* dispatch;
   });
 
-  const prepareSnapShotOverlay = Effect.gen(function* () {
-    yield* Ref.set(snapShotOverlayWantedRef, true);
-    if (Option.isSome(yield* liveSnapShotOverlay) || (yield* waitingForBackend)) return;
-    const window = yield* electronWindow.create(
-      snapShotOverlayWindowOptions({
-        platform: environment.platform,
-        preloadPath: environment.preloadPath,
-        title: `${environment.displayName} SnapShot`,
-      }),
-    );
-    yield* electronWindow.markAuxiliary(window);
-    yield* rendererHistory.register(window.webContents, { surface: "snap-shot-overlay" });
-    window.setAlwaysOnTop(true, "floating");
-    // Clicks pass through the transparent window except over its content.
-    window.setIgnoreMouseEvents(true, { forward: true });
-    const applicationUrl = getDesktopUrl(environment.isDevelopment);
-    window.webContents.setWindowOpenHandler(({ url }) => {
-      if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
-        void runPromise(electronShell.openExternal(url));
-      }
-      return { action: "deny" };
-    });
-    window.webContents.on("will-navigate", (event, url) => {
-      if (isSameOriginRendererNavigation({ applicationUrl, navigationUrl: url })) return;
-      event.preventDefault();
-      if (Option.isSome(ElectronShell.parseSafeExternalUrl(url))) {
-        void runPromise(electronShell.openExternal(url));
-      }
-    });
-    window.webContents.on("render-process-gone", (_event, details) => {
-      void runPromise(
-        logWindowWarning("SnapShot overlay render process gone", { reason: details.reason }),
-      );
-      if (!window.isDestroyed()) window.close();
-    });
-    window.on("closed", () => {
-      void runPromise(
-        Ref.update(snapShotOverlayRef, (current) =>
-          Option.isSome(current) && current.value === window ? Option.none() : current,
-        ),
-      );
-    });
-    yield* Ref.set(snapShotOverlayRef, Option.some(window));
-    void window.loadURL(snapShotOverlayUrl(applicationUrl)).catch(() => undefined);
-    yield* logWindowInfo("SnapShot overlay prepared");
-  }).pipe(Effect.withSpan("desktop.window.prepareSnapShotOverlay"));
-
-  const closeSnapShotOverlay = Effect.gen(function* () {
-    yield* Ref.set(snapShotOverlayWantedRef, false);
-    const window = yield* Ref.getAndSet(snapShotOverlayRef, Option.none());
-    if (Option.isSome(window) && !window.value.isDestroyed()) window.value.destroy();
-  }).pipe(Effect.withSpan("desktop.window.closeSnapShotOverlay"));
-
-  const placeSnapShotOverlay = Effect.gen(function* () {
-    yield* prepareSnapShotOverlay.pipe(
-      Effect.catch((error) =>
-        logWindowWarning("failed to prepare the SnapShot overlay", { message: error.message }),
-      ),
-    );
-    const overlay = yield* liveSnapShotOverlay;
-    if (Option.isNone(overlay)) return Option.none<Electron.Rectangle>();
-    const window = overlay.value;
-    if (!window.isVisible()) {
-      const display = Electron.screen.getDisplayNearestPoint(
-        Electron.screen.getCursorScreenPoint(),
-      );
-      const main = yield* electronWindow.main;
-      const mainWindow = Option.filter(
-        main,
-        (candidate) =>
-          !candidate.isDestroyed() && candidate.isVisible() && !candidate.isMinimized(),
-      );
-      const zoomFactor = Option.isSome(mainWindow)
-        ? mainWindow.value.webContents.getZoomFactor()
-        : 1;
-      const frame = yield* Ref.get(mainComposerFrameRef);
-      // Line up with the main window's composer when it is on this display.
-      const composer =
-        Option.isSome(mainWindow) &&
-        Option.isSome(frame) &&
-        Electron.screen.getDisplayMatching(mainWindow.value.getBounds()).id === display.id
-          ? viewportFrameOnScreen(frame.value, mainWindow.value.getContentBounds(), zoomFactor)
-          : null;
-      const placement = snapShotOverlayPlacement({ display, composer, zoomFactor });
-      window.webContents.setZoomFactor(zoomFactor);
-      window.setBounds(placement.bounds);
-      yield* Ref.set(snapShotOverlayInsetsRef, placement.insets);
-    }
-    return Option.some(window.getBounds());
-  }).pipe(Effect.withSpan("desktop.window.placeSnapShotOverlay"));
-
-  const showSnapShotOverlay = Effect.gen(function* () {
-    const overlay = yield* liveSnapShotOverlay;
-    if (Option.isNone(overlay)) return false;
-    const window = overlay.value;
-    const wasVisible = window.isVisible();
-    if (environment.platform === "win32") {
-      yield* electronWindow.reveal(window).pipe(Effect.ignoreCause);
-    } else {
-      window.show();
-    }
-    window.webContents.focus();
-    // The overlay slides its composer in once it is on screen.
-    if (!wasVisible) window.webContents.send(SNAP_SHOT_OVERLAY_VISIBILITY_CHANNEL, true);
-    return true;
-  }).pipe(Effect.withSpan("desktop.window.showSnapShotOverlay"));
-
-  const hideSnapShotOverlay = Effect.gen(function* () {
-    const overlay = yield* liveSnapShotOverlay;
-    if (Option.isNone(overlay) || !overlay.value.isVisible()) return;
-    overlay.value.hide();
-    // Hidden, the overlay rests its composer below the screen edge, ready to slide in again.
-    overlay.value.webContents.send(SNAP_SHOT_OVERLAY_VISIBILITY_CHANNEL, false);
-  }).pipe(Effect.withSpan("desktop.window.hideSnapShotOverlay"));
-
-  const toggleSnapShotOverlay = Effect.gen(function* () {
-    const overlay = yield* liveSnapShotOverlay;
-    if (Option.isSome(overlay) && overlay.value.isVisible()) {
-      // The overlay decides: it shows or hides its conversation, or slides an unsent chat away.
-      overlay.value.webContents.send(SNAP_SHOT_OVERLAY_TOGGLE_REQUEST_CHANNEL);
-      return;
-    }
-    if (Option.isNone(yield* placeSnapShotOverlay)) return;
-    yield* showSnapShotOverlay;
-  }).pipe(Effect.withSpan("desktop.window.toggleSnapShotOverlay"));
-
-  const handOffSnapShotDraft = Effect.fn("desktop.window.handOffSnapShotDraft")(function* (
-    draft: DesktopSnapShotDraftHandoff,
-  ) {
-    yield* dispatchRendererEvent(SNAP_SHOT_DRAFT_HANDOFF_CHANNEL, draft);
-    yield* hideSnapShotOverlay;
-  });
-
-  const prepareSnapShotDraftHandoff = Effect.fn("desktop.window.prepareSnapShotDraftHandoff")(
-    function* (projectRef: ScopedProjectRef) {
-      // While T3 is the active app the main window is in view: leave it where it is.
-      if (yield* Ref.get(appActiveRef)) return;
-      const draft: DesktopSnapShotDraftHandoff = { projectRef, prompt: "", images: [] };
-      yield* dispatchRendererEvent(SNAP_SHOT_DRAFT_HANDOFF_CHANNEL, draft, { reveal: false });
-    },
-  );
-
-  const setSnapShotOverlayInteractive = Effect.fn("desktop.window.setSnapShotOverlayInteractive")(
-    function* (interactive: boolean) {
-      const overlay = yield* liveSnapShotOverlay;
-      if (Option.isSome(overlay)) {
-        overlay.value.setIgnoreMouseEvents(!interactive, { forward: true });
-      }
-    },
-  );
-
   return DesktopWindow.of({
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
@@ -1621,13 +1374,6 @@ export const make = Effect.gen(function* () {
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
       if (!mainClosedDuringStartup) yield* createMainIfBackendReady;
-      if (yield* Ref.get(snapShotOverlayWantedRef)) {
-        yield* prepareSnapShotOverlay.pipe(
-          Effect.catch((error) =>
-            logWindowWarning("failed to prepare the SnapShot overlay", { message: error.message }),
-          ),
-        );
-      }
     }),
     handleBackendNotReady: Ref.set(backendReadyRef, false).pipe(
       Effect.withSpan("desktop.window.handleBackendNotReady"),
@@ -1639,45 +1385,11 @@ export const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ action });
       yield* dispatchRendererEvent(MENU_ACTION_CHANNEL, action, options);
     }),
-    prepareSnapShotOverlay,
-    closeSnapShotOverlay,
-    hasSnapShotOverlay: liveSnapShotOverlay.pipe(Effect.map(Option.isSome)),
-    placeSnapShotOverlay,
-    showSnapShotOverlay,
-    hideSnapShotOverlay,
-    toggleSnapShotOverlay,
-    setSnapShotOverlayInteractive,
-    setMainComposerFrame: Effect.fn("DesktopWindow.setMainComposerFrame")((frame) =>
-      Ref.set(mainComposerFrameRef, Option.some(frame)),
-    ),
-    snapShotOverlayInsets: Ref.get(snapShotOverlayInsetsRef),
-    handOffSnapShotDraft,
-    prepareSnapShotDraftHandoff,
-    snapShotOverlayFor: Effect.fn("DesktopWindow.snapShotOverlayFor")((webContentsId) =>
-      liveSnapShotOverlay.pipe(
-        Effect.map(Option.filter((window) => window.webContents.id === webContentsId)),
-      ),
-    ),
-    openThreadInMain: Effect.fn("desktop.window.openThreadInMain")(function* (thread) {
-      yield* dispatchRendererEvent(OPEN_THREAD_CHANNEL, thread);
-      yield* hideSnapShotOverlay;
-    }),
     dispatchSnapShotEvent: Effect.fn("desktop.window.dispatchSnapShotEvent")(function* (event) {
       yield* Effect.annotateCurrentSpan({
         event: event.type,
         captureId: "id" in event ? (event.id ?? null) : null,
       });
-      // With an overlay, captures go to it and the main window stays where it is.
-      const overlay = yield* liveSnapShotOverlay;
-      if (Option.isSome(overlay)) {
-        const contents = overlay.value.webContents;
-        const send = () => {
-          if (!contents.isDestroyed()) contents.send(SNAP_SHOT_EVENT_CHANNEL, event);
-        };
-        if (contents.isLoadingMainFrame()) contents.once("did-finish-load", send);
-        else send();
-        return;
-      }
       yield* dispatchRendererEvent(SNAP_SHOT_EVENT_CHANNEL, event, {
         reveal: event.type === "started",
       });

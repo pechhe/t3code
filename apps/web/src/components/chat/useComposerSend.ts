@@ -313,8 +313,6 @@ interface ComposerSendInput {
   /** Refuses `/side` with this reason and keeps the draft. */
   readonly sideChatDisabledReason: string | null;
   readonly handleNewThreadInActiveProject: () => void;
-  /** Hosts that own the chat (the SnapShot overlay) handle a background start themselves. */
-  readonly onBackgroundThreadStarted?: ((threadRef: ScopedThreadRef) => void) | undefined;
   readonly persistThreadSettingsForNextTurn: (input: {
     threadId: ThreadId;
     createdAt: string;
@@ -407,7 +405,6 @@ export function useComposerSend(input: ComposerSendInput) {
     onSideChat,
     sideChatDisabledReason,
     handleNewThreadInActiveProject,
-    onBackgroundThreadStarted,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   } = input;
@@ -1759,9 +1756,7 @@ export function useComposerSend(input: ComposerSendInput) {
           }
         }
         if (backgroundThreadRef) {
-          if (backgroundDraftOpened && onBackgroundThreadStarted) {
-            onBackgroundThreadStarted(backgroundThreadRef);
-          } else if (backgroundDraftOpened) {
+          if (backgroundDraftOpened) {
             toastManager.add(
               stackedThreadToast({
                 type: "success",

@@ -10,11 +10,6 @@ import {
   DesktopCaptureConfigRequest,
   DesktopCaptureConfigPreview,
   DesktopCaptureConfigApplied,
-  ScopedProjectRef,
-  ScopedThreadRef,
-  DesktopSnapShotDraftHandoff,
-  DesktopSnapShotOverlayInsets,
-  DesktopViewportFrame,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,7 +21,6 @@ import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
 import { m } from "../../i18n/messages.ts";
-import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 
@@ -39,15 +33,17 @@ class SnapShotIpcUnauthorizedSenderError extends Schema.TaggedError<SnapShotIpcU
   }
 }
 
-/** The main window or the SnapShot overlay window; returns the sender's window. */
 const ensureTrustedSnapShotSender = Effect.fn("desktop.ipc.snapShot.ensureTrustedSender")(
   function* (event: DesktopIpc.DesktopIpcInvokeEvent | undefined) {
-    if (event === undefined) return yield* new SnapShotIpcUnauthorizedSenderError();
     const main = yield* (yield* ElectronWindow.ElectronWindow).main;
-    if (Option.isSome(main) && main.value.webContents.id === event.sender.id) return main.value;
-    const overlay = yield* (yield* DesktopWindow.DesktopWindow).snapShotOverlayFor(event.sender.id);
-    if (Option.isSome(overlay)) return overlay.value;
-    return yield* new SnapShotIpcUnauthorizedSenderError();
+    if (
+      event === undefined ||
+      Option.isNone(main) ||
+      main.value.webContents.id !== event.sender.id
+    ) {
+      return yield* new SnapShotIpcUnauthorizedSenderError();
+    }
+    return main.value;
   },
 );
 
@@ -231,79 +227,6 @@ export const dismissSnapShotAnimation = DesktopIpc.makeIpcMethod({
   handler: Effect.fn("desktop.ipc.snapShot.dismissAnimation")(function* (id, event) {
     yield* ensureTrustedSnapShotSender(event);
     yield* (yield* DesktopSnapShot.DesktopSnapShot).dismissAnimation(id);
-  }),
-});
-
-export const hideSnapShotOverlay = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.HIDE_SNAP_SHOT_OVERLAY_CHANNEL,
-  payload: Schema.Void,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.hideOverlay")(function* (_, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    yield* (yield* DesktopWindow.DesktopWindow).hideSnapShotOverlay;
-  }),
-});
-
-export const setSnapShotOverlayInteractive = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.SET_SNAP_SHOT_OVERLAY_INTERACTIVE_CHANNEL,
-  payload: Schema.Boolean,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.setOverlayInteractive")(function* (interactive, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    yield* (yield* DesktopWindow.DesktopWindow).setSnapShotOverlayInteractive(interactive);
-  }),
-});
-
-export const setMainComposerFrame = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.SET_MAIN_COMPOSER_FRAME_CHANNEL,
-  payload: DesktopViewportFrame,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.setMainComposerFrame")(function* (frame, event) {
-    const sender = yield* ensureTrustedSnapShotSender(event);
-    const main = yield* (yield* ElectronWindow.ElectronWindow).main;
-    // Only the main window's composer anchors the overlay.
-    if (Option.isNone(main) || main.value !== sender) return;
-    yield* (yield* DesktopWindow.DesktopWindow).setMainComposerFrame(frame);
-  }),
-});
-
-export const getSnapShotOverlayInsets = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.GET_SNAP_SHOT_OVERLAY_INSETS_CHANNEL,
-  payload: Schema.Void,
-  result: DesktopSnapShotOverlayInsets,
-  handler: Effect.fn("desktop.ipc.snapShot.getOverlayInsets")(function* (_, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    return yield* (yield* DesktopWindow.DesktopWindow).snapShotOverlayInsets;
-  }),
-});
-
-export const handOffSnapShotDraft = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.HAND_OFF_SNAP_SHOT_DRAFT_CHANNEL,
-  payload: DesktopSnapShotDraftHandoff,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.handOffDraft")(function* (draft, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    yield* (yield* DesktopWindow.DesktopWindow).handOffSnapShotDraft(draft);
-  }),
-});
-
-export const prepareSnapShotDraftHandoff = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.PREPARE_SNAP_SHOT_DRAFT_HANDOFF_CHANNEL,
-  payload: ScopedProjectRef,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.prepareDraftHandoff")(function* (projectRef, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    yield* (yield* DesktopWindow.DesktopWindow).prepareSnapShotDraftHandoff(projectRef);
-  }),
-});
-
-export const openThreadInMainWindow = DesktopIpc.makeIpcMethod({
-  channel: IpcChannels.OPEN_THREAD_IN_MAIN_WINDOW_CHANNEL,
-  payload: ScopedThreadRef,
-  result: Schema.Void,
-  handler: Effect.fn("desktop.ipc.snapShot.openThreadInMainWindow")(function* (thread, event) {
-    yield* ensureTrustedSnapShotSender(event);
-    yield* (yield* DesktopWindow.DesktopWindow).openThreadInMain(thread).pipe(Effect.orDie);
   }),
 });
 

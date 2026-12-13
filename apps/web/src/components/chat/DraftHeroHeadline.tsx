@@ -1,1 +1,1 @@
-export { DraftHeroHeadline, ProjectChipRow } from "./ForkDraftHeroHeadline";
+export { DraftHeroHeadline } from "./ForkDraftHeroHeadline";

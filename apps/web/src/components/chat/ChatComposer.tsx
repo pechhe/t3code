@@ -481,8 +481,6 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
-  /** False in the SnapShot overlay, which sits on top of the screen being recorded. */
-  screenRecordingEnabled: boolean;
   /** Side-panel threads use the default composer rather than the machined deck. */
   embedded: boolean;
   composerDraftTarget: ScopedThreadRef | DraftId;
@@ -1629,7 +1627,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (supportsQuestionAttachments &&
         activePendingProgress.activeQuestion?.allowCustomAnswer !== false));
   const screenRecording = useComposerScreenRecording({
-    enabled: props.screenRecordingEnabled && showComposerAttachAction,
+    enabled: showComposerAttachAction,
     target: composerDraftTarget,
     threadTitle: activeThread?.title,
     fileStagingLimit,

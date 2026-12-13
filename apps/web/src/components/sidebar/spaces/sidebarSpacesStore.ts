@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-import { appLocalStorage } from "../../../lib/storage";
+import { resolveStorage } from "../../../lib/storage";
 import {
   disableSpaceConfig,
   enableSpaceConfig,
@@ -220,7 +220,9 @@ export const useSidebarSpacesStore = create<SidebarSpacesState & SidebarSpacesAc
     }),
     {
       name: "t3code:sidebar-spaces:v1",
-      storage: createJSONStorage(() => appLocalStorage()),
+      storage: createJSONStorage(() =>
+        resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
+      ),
       version: 1,
       partialize: ({ configs, selectedSpace, memory, visitedAt }) => ({
         configs,

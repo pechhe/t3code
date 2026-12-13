@@ -6,12 +6,7 @@ import * as Layer from "effect/Layer";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as ElectronDialog from "../../electron/ElectronDialog.ts";
 import * as DesktopSnapShot from "../../snapShot/DesktopSnapShot.ts";
-import * as DesktopWindow from "../../window/DesktopWindow.ts";
 import { previewSnapShotConfig, applySnapShotConfig } from "./snapShot.ts";
-
-const layerWithoutOverlay = Layer.succeed(DesktopWindow.DesktopWindow, {
-  snapShotOverlayFor: () => Effect.succeedNone,
-} as unknown as DesktopWindow.DesktopWindow["Service"]);
 
 describe("window capture IPC", () => {
   const configPreview = {
@@ -43,12 +38,9 @@ describe("window capture IPC", () => {
     }).pipe(
       Effect.provide(
         Layer.mergeAll(
-          Layer.merge(
-            Layer.succeed(ElectronWindow.ElectronWindow, {
-              main: Effect.succeedSome({ webContents: { id: 7 } }),
-            } as ElectronWindow.ElectronWindow["Service"]),
-            layerWithoutOverlay,
-          ),
+          Layer.succeed(ElectronWindow.ElectronWindow, {
+            main: Effect.succeedSome({ webContents: { id: 7 } }),
+          } as ElectronWindow.ElectronWindow["Service"]),
           Layer.succeed(DesktopSnapShot.DesktopSnapShot, {
             previewConfig: () =>
               Effect.sync(() => {

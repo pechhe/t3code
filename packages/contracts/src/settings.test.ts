@@ -9,7 +9,6 @@ import {
 } from "./providerInstance.ts";
 import {
   AntigravitySettings,
-  ClientSettingsPatch,
   ClientSettingsSchema,
   ClaudeSettings,
   CodexSettings,
@@ -26,7 +25,6 @@ import {
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
 const decodeProviderInstanceEnvironment = Schema.decodeSync(ProviderInstanceEnvironment);
@@ -230,22 +228,6 @@ describe("resolveIdleCompaction", () => {
       expect(encoded.compactIdleThreads).toBe(mode === "beforeCacheExpires");
       expect(encoded.idleCompaction).toBe(mode);
     }
-  });
-});
-
-describe("ClientSettings window capture", () => {
-  it("keeps a Space shortcut's key", () => {
-    const optionSpace = {
-      key: " ",
-      metaKey: false,
-      ctrlKey: false,
-      shiftKey: false,
-      altKey: true,
-      modKey: false,
-    };
-    expect(decodeClientSettingsPatch({ snapShotShortcut: optionSpace })).toEqual({
-      snapShotShortcut: optionSpace,
-    });
   });
 });
 

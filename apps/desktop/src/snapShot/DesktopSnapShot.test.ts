@@ -188,20 +188,7 @@ vi.mock("./RegionSnapShot.ts", async (original) => ({
 vi.mock("./WindowsCaptureFeedback.ts", () => ({
   showWindowsCaptureOverlay: (window: Electron.BaseWindow) => window.showInactive(),
 }));
-// The macOS helper reads the front window and its pixels together; the stub keeps
-// those as the two mocks the other platforms use.
-vi.mock("./MacSnapShot.ts", () => ({
-  makeMacSnapShotPool: () => ({ warm: vi.fn(), cool: vi.fn(), close: vi.fn(), capture: vi.fn() }),
-  captureMacWindowSnapshot: async (
-    _pool: unknown,
-    imagePath: string,
-    maxSize: (active: unknown) => unknown,
-  ) => {
-    const active = await activeWindowMock("darwin");
-    if (!active) return undefined;
-    return { active, ...(await macCaptureMock(active, imagePath, maxSize(active))) };
-  },
-}));
+vi.mock("./MacSnapShot.ts", () => ({ captureMacWindowSnapshot: macCaptureMock }));
 vi.mock("./LinuxSnapShot.ts", () => ({
   captureLinuxWindow: linuxCaptureMock,
   getLinuxCaptureSupport: async () => ({
@@ -493,7 +480,6 @@ const layerTest = (
     Option.Option<ClientSettings>,
     DesktopClientSettings.DesktopClientSettingsReadError
   > = Effect.succeed(initialSettings),
-  desktopWindowOverrides: Partial<DesktopWindow.DesktopWindow["Service"]> = {},
 ) =>
   MacPermissions.layer.pipe(
     Layer.provideMerge(
@@ -520,11 +506,9 @@ const layerTest = (
           DesktopWindow.DesktopWindow,
           DesktopWindow.DesktopWindow.of({
             activate: Effect.void,
-            ...withoutSnapShotOverlay,
             prepareCaptureReveal: Effect.sync(prepareCaptureRevealMock),
             dispatchMenuAction: () => Effect.void,
             dispatchSnapShotEvent: () => Effect.void,
-            ...desktopWindowOverrides,
           } as unknown as DesktopWindow.DesktopWindow["Service"]),
         ),
         FileSystem.layerNoop(fileSystemOverrides),
@@ -690,7 +674,6 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
       DesktopWindow.DesktopWindow,
       DesktopWindow.DesktopWindow.of({
         activate: handoff,
-        ...withoutSnapShotOverlay,
         prepareCaptureReveal: Effect.sync(() => {
           state.preparations++;
           state.preparedWithoutOverlay &&= flashWindows.every((window) => window.destroyed);
@@ -761,14 +744,6 @@ function concurrentCaptureFixture(platform: NodeJS.Platform, animations: boolean
   };
 }
 
-const withoutSnapShotOverlay = {
-  prepareSnapShotOverlay: Effect.void,
-  closeSnapShotOverlay: Effect.void,
-  hasSnapShotOverlay: Effect.succeed(false),
-  placeSnapShotOverlay: Effect.succeedNone,
-  showSnapShotOverlay: Effect.succeed(false),
-};
-
 it.effect.each(["darwin"] as const)(
   "drops shortcut bursts during flight and accepts a fresh capture after landing on %s",
   (platform) => {
@@ -830,164 +805,6 @@ it.effect.each(["darwin"] as const)(
     );
   },
 );
-
-it.effect("shows the SnapShot overlay after the capture instead of raising the main window", () => {
-  registerShortcutMock.mockReset().mockReturnValue(true);
-  mediaAccessStatusMock.mockReturnValue("granted");
-  const bounds = { x: 10, y: 20, width: 800, height: 600 };
-  const overlayBounds = { x: 100, y: 80, width: 680, height: 480 };
-  const order: string[] = [];
-  activeWindowMock.mockReset().mockResolvedValue({
-    id: 7,
-    title: "Safari",
-    owner: { name: "Safari", processId: 99 },
-    bounds,
-    platform: "macos",
-  });
-  macCaptureMock.mockReset().mockImplementation(async () => {
-    order.push("capture");
-    return { source: { name: "Safari" }, png: Buffer.from([1, 2, 3]) };
-  });
-
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const service = yield* DesktopSnapShot.make;
-      yield* service.configure(
-        enabledSettings({
-          snapShotFlash: false,
-          snapShotAnimations: false,
-          snapShotShortcut: {
-            key: "2",
-            ctrlKey: true,
-            shiftKey: true,
-            altKey: false,
-            metaKey: false,
-            modKey: false,
-          },
-        }),
-      );
-      yield* Effect.promise(registerShortcutMock.mock.calls.at(-1)![1] as () => Promise<void>);
-
-      assert.deepEqual(order, ["prepare", "place", "capture", "show"]);
-      assert.equal((yield* service.state).overlay, true);
-    }),
-  ).pipe(
-    Effect.provide(
-      layerTest(
-        "darwin",
-        {
-          makeDirectory: () => Effect.void,
-          rename: () => Effect.void,
-          writeFile: () => Effect.void,
-          writeFileString: () => Effect.void,
-        },
-        Option.none(),
-        undefined,
-        {
-          activate: Effect.sync(() => {
-            order.push("activate");
-          }),
-          prepareSnapShotOverlay: Effect.sync(() => {
-            order.push("prepare");
-          }),
-          hasSnapShotOverlay: Effect.succeed(true),
-          placeSnapShotOverlay: Effect.sync(() => {
-            order.push("place");
-            return Option.some(overlayBounds);
-          }),
-          showSnapShotOverlay: Effect.sync(() => {
-            order.push("show");
-            return true;
-          }),
-        },
-      ),
-    ),
-  );
-});
-
-it.effect("flashes the captured window and shows the SnapShot overlay without a flight", () => {
-  registerShortcutMock.mockReset().mockReturnValue(true);
-  mediaAccessStatusMock.mockReturnValue("granted");
-  animationSettingsMock.mockReturnValue({
-    prefersReducedMotion: false,
-    shouldRenderRichAnimation: true,
-  });
-  flashWindows.length = 0;
-  const bounds = { x: 10, y: 20, width: 800, height: 600 };
-  const overlayBounds = { x: 100, y: 80, width: 680, height: 480 };
-  const order: string[] = [];
-  const events: string[] = [];
-  activeWindowMock.mockReset().mockResolvedValue({
-    id: 7,
-    title: "Safari",
-    owner: { name: "Safari", processId: 99 },
-    bounds,
-    platform: "macos",
-  });
-  macCaptureMock.mockReset().mockImplementation(async () => {
-    order.push("capture");
-    return { source: { name: "Safari" }, png: Buffer.from([1, 2, 3]) };
-  });
-
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const service = yield* DesktopSnapShot.make;
-      yield* service.configure(
-        enabledSettings({
-          snapShotFlash: true,
-          snapShotShortcut: {
-            key: "2",
-            ctrlKey: true,
-            shiftKey: true,
-            altKey: false,
-            metaKey: false,
-            modKey: false,
-          },
-        }),
-      );
-      yield* Effect.promise(registerShortcutMock.mock.calls.at(-1)![1] as () => Promise<void>);
-
-      assert.deepEqual(order, ["prepare", "place", "capture", "show"]);
-      const flashes = flashWindows.filter((window) => window.showCount > 0);
-      assert.lengthOf(flashes, 1);
-      assert.strictEqual(flashes[0]?.kind, "base");
-      assert.deepEqual(flashes[0]?.bounds, bounds);
-      assert.notInclude(events, "started");
-    }),
-  ).pipe(
-    Effect.provide(
-      layerTest(
-        "darwin",
-        {
-          makeDirectory: () => Effect.void,
-          rename: () => Effect.void,
-          writeFile: () => Effect.void,
-          writeFileString: () => Effect.void,
-        },
-        Option.none(),
-        undefined,
-        {
-          prepareSnapShotOverlay: Effect.sync(() => {
-            order.push("prepare");
-          }),
-          hasSnapShotOverlay: Effect.succeed(true),
-          placeSnapShotOverlay: Effect.sync(() => {
-            order.push("place");
-            return Option.some(overlayBounds);
-          }),
-          showSnapShotOverlay: Effect.sync(() => {
-            order.push("show");
-            return true;
-          }),
-          dispatchSnapShotEvent: (event) =>
-            Effect.sync(() => {
-              events.push(event.type);
-            }),
-        },
-      ),
-    ),
-  );
-});
 
 it.effect.each([
   { platform: "win32", animations: true },
@@ -1400,30 +1217,6 @@ it.each([["com.google.Chrome", "Google Chrome – Profile"]])(
   },
 );
 
-it.effect("does not request permissions or show capture feedback during desktop startup", () => {
-  flashWindows.length = 0;
-  accessibilityTrustedMock.mockReset().mockReturnValue(false);
-  mediaAccessStatusMock.mockReset().mockReturnValue("not-determined");
-  getSourcesMock.mockReset().mockResolvedValue([]);
-  openExternalMock.mockClear();
-  const settings = {
-    ...DEFAULT_CLIENT_SETTINGS,
-    snapShotEnabled: true,
-    snapShotFlash: true,
-  };
-
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const service = yield* DesktopSnapShot.make;
-      yield* service.initialize;
-      assert.isTrue(flashWindows.every((window) => window.showCount === 0));
-      assert.deepEqual(accessibilityTrustedMock.mock.calls, [[false]]);
-      assert.lengthOf(getSourcesMock.mock.calls, 0);
-      assert.lengthOf(openExternalMock.mock.calls, 0);
-    }),
-  ).pipe(Effect.provide(layerTest("darwin", {}, Option.some(settings))));
-});
-
 it.effect("flags revoked macOS permissions on read and re-registers once they return", () => {
   accessibilityTrustedMock.mockReset().mockReturnValue(true);
   mediaAccessStatusMock.mockReset().mockReturnValue("granted");
@@ -1464,38 +1257,6 @@ it.effect("flags revoked macOS permissions on read and re-registers once they re
   ).pipe(Effect.provide(layerTest("darwin")));
 });
 
-it.effect("registers a configured key chord instead of the Shift listener", () => {
-  registerShortcutMock.mockReset().mockReturnValue(true);
-  shortcutProcesses.length = 0;
-  const settings = {
-    ...DEFAULT_CLIENT_SETTINGS,
-    snapShotEnabled: true,
-    snapShotShortcut: {
-      key: "k",
-      metaKey: false,
-      ctrlKey: true,
-      shiftKey: false,
-      altKey: true,
-      modKey: false,
-    },
-  };
-
-  return Effect.scoped(
-    Effect.gen(function* () {
-      const service = yield* DesktopSnapShot.make;
-      yield* service.configure(settings);
-
-      assert.isTrue((yield* service.state).shortcutRegistered);
-      // Beside the overlay's show-or-hide shortcut.
-      assert.deepEqual(
-        registerShortcutMock.mock.calls.map(([accelerator]) => accelerator),
-        ["Alt+Shift+Space", "Control+Alt+K"],
-      );
-      assert.lengthOf(shortcutProcesses, 0);
-    }),
-  ).pipe(Effect.provide(layerTest("win32")));
-});
-
 it.effect("an unrelated client-setting change keeps the registered shortcut", () => {
   registerShortcutMock.mockReset().mockReturnValue(true);
   unregisterShortcutMock.mockReset();
@@ -1516,12 +1277,12 @@ it.effect("an unrelated client-setting change keeps the registered shortcut", ()
       yield* service.configure(settings);
       assert.deepEqual(
         registerShortcutMock.mock.calls.map(([accelerator]) => accelerator),
-        ["Alt+Shift+Space", "Control+Alt+K"],
+        ["Control+Alt+K"],
       );
 
       yield* service.configure({ ...settings, wordWrap: !settings.wordWrap });
       assert.lengthOf(unregisterShortcutMock.mock.calls, 0);
-      assert.lengthOf(registerShortcutMock.mock.calls, 2);
+      assert.lengthOf(registerShortcutMock.mock.calls, 1);
       assert.isTrue((yield* service.state).shortcutRegistered);
 
       yield* service.configure({
@@ -1531,95 +1292,11 @@ it.effect("an unrelated client-setting change keeps the registered shortcut", ()
       assert.deepEqual(unregisterShortcutMock.mock.calls, [["Control+Alt+K"]]);
       assert.deepEqual(
         registerShortcutMock.mock.calls.map(([accelerator]) => accelerator),
-        ["Alt+Shift+Space", "Control+Alt+K", "Control+Alt+J"],
+        ["Control+Alt+K", "Control+Alt+J"],
       );
     }),
   ).pipe(Effect.provide(layerTest("win32")));
 });
-
-it.effect(
-  "the overlay's show-or-hide shortcut gives way to the capture shortcut on its keys",
-  () => {
-    registerShortcutMock.mockReset().mockReturnValue(true);
-    unregisterShortcutMock.mockReset();
-    const settings = enabledSettings({
-      snapShotShortcut: DEFAULT_CLIENT_SETTINGS.snapShotOverlayShortcut,
-    });
-    const controlAltH = {
-      key: "h",
-      metaKey: false,
-      ctrlKey: true,
-      shiftKey: false,
-      altKey: true,
-      modKey: false,
-    };
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const service = yield* DesktopSnapShot.make;
-        yield* service.configure(settings);
-        assert.deepEqual(
-          registerShortcutMock.mock.calls.map(([accelerator]) => accelerator),
-          ["Alt+Shift+Space"],
-        );
-
-        yield* service.configure({ ...settings, snapShotOverlayShortcut: controlAltH });
-        assert.deepEqual(
-          registerShortcutMock.mock.calls.map(([accelerator]) => accelerator),
-          ["Alt+Shift+Space", "Control+Alt+H"],
-        );
-
-        unregisterShortcutMock.mockClear();
-        yield* service.configure({
-          ...settings,
-          snapShotOverlayShortcut: controlAltH,
-          snapShotEnabled: false,
-        });
-        assert.deepInclude(unregisterShortcutMock.mock.calls, ["Control+Alt+H"]);
-      }),
-    ).pipe(Effect.provide(layerTest("win32")));
-  },
-);
-
-it.effect(
-  "the overlay's shortcut takes its keys back once the capture shortcut moves off them",
-  () => {
-    // Like the system, refuse keys that are already registered.
-    const held = new Set<string>();
-    registerShortcutMock.mockReset().mockImplementation((accelerator: string) => {
-      if (held.has(accelerator)) return false;
-      held.add(accelerator);
-      return true;
-    });
-    unregisterShortcutMock.mockReset().mockImplementation((accelerator: string) => {
-      held.delete(accelerator);
-    });
-    const settings = enabledSettings({
-      snapShotShortcut: DEFAULT_CLIENT_SETTINGS.snapShotOverlayShortcut,
-    });
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const service = yield* DesktopSnapShot.make;
-        yield* service.configure(settings);
-        assert.deepEqual([...held], ["Alt+Shift+Space"]);
-
-        yield* service.configure({
-          ...settings,
-          snapShotShortcut: {
-            key: "k",
-            metaKey: false,
-            ctrlKey: true,
-            shiftKey: false,
-            altKey: true,
-            modKey: false,
-          },
-        });
-        assert.sameMembers([...held], ["Control+Alt+K", "Alt+Shift+Space"]);
-      }),
-    ).pipe(Effect.provide(layerTest("win32")));
-  },
-);
 
 it.effect("capture fails closed while snapshots are disabled", () => {
   activeWindowMock.mockClear();

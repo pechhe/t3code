@@ -131,9 +131,7 @@ function makeFakeBrowserWindow() {
       windowListeners.set(eventName, listener);
     }),
     restore: vi.fn(),
-    setAlwaysOnTop: vi.fn(),
     setBackgroundColor: vi.fn(),
-    setIgnoreMouseEvents: vi.fn(),
     setAutoHideCursor: vi.fn(),
     setFullScreen: vi.fn(),
     setOpacity: vi.fn(),
@@ -179,7 +177,6 @@ const layerDesktopClientSettings = Layer.mock(DesktopClientSettings.DesktopClien
 
 const layerElectronApp = Layer.mock(ElectronApp.ElectronApp)({
   quit: Effect.void,
-  on: () => Effect.void,
   preferredSystemLanguages: Effect.succeed(["en-US"]),
 });
 
@@ -315,7 +312,6 @@ function layerTest(input: {
         ? Ref.get(input.mainWindow)
         : Effect.succeedSome(input.focusedWindow),
     setMain: (window) => Ref.set(input.mainWindow, Option.some(window)),
-    markAuxiliary: () => Effect.void,
     clearMain: () => Ref.set(input.mainWindow, Option.none()),
     prepareReveal: () => Effect.succeed(false),
     reveal: (window) => Effect.sync(() => input.onReveal?.(window)),
@@ -413,28 +409,6 @@ describe("DesktopWindow", () => {
     );
   });
 
-  it.effect("prepares a SnapShot overlay asked for before the backend was ready once it is", () =>
-    Effect.gen(function* () {
-      const fakeWindow = makeFakeBrowserWindow();
-      const createdWindowOptions: Electron.BrowserWindowConstructorOptions[] = [];
-      const layer = layerTest({
-        window: fakeWindow.window,
-        createCount: yield* Ref.make(0),
-        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
-        createdWindowOptions,
-      });
-
-      yield* Effect.gen(function* () {
-        const desktopWindow = yield* DesktopWindow.DesktopWindow;
-        yield* desktopWindow.prepareSnapShotOverlay;
-        assert.isFalse(yield* desktopWindow.hasSnapShotOverlay);
-
-        yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
-        assert.isTrue(yield* desktopWindow.hasSnapShotOverlay);
-        assert.isTrue(createdWindowOptions.some((options) => options.title?.endsWith(" SnapShot")));
-      }).pipe(Effect.provide(layer));
-    }),
-  );
   it("rejects renderer navigations whose origin only serializes as null", () => {
     for (const applicationUrl of ["t3code://app/", "t3code-dev://app/"]) {
       assert.isTrue(

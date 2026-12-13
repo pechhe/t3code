@@ -211,59 +211,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   dismissSnapShotAnimation: (id) =>
     ipcRenderer.invoke(IpcChannels.DISMISS_SNAP_SHOT_ANIMATION_CHANNEL, id),
   acknowledgeSnapShot: (id) => ipcRenderer.invoke(IpcChannels.ACKNOWLEDGE_SNAP_SHOT_CHANNEL, id),
-  hideSnapShotOverlay: () => ipcRenderer.invoke(IpcChannels.HIDE_SNAP_SHOT_OVERLAY_CHANNEL),
-  setSnapShotOverlayInteractive: (interactive) =>
-    ipcRenderer.invoke(IpcChannels.SET_SNAP_SHOT_OVERLAY_INTERACTIVE_CHANNEL, interactive),
-  setMainComposerFrame: (frame) =>
-    ipcRenderer.invoke(IpcChannels.SET_MAIN_COMPOSER_FRAME_CHANNEL, frame),
-  getSnapShotOverlayInsets: () =>
-    ipcRenderer.invoke(IpcChannels.GET_SNAP_SHOT_OVERLAY_INSETS_CHANNEL),
-  onSnapShotOverlayToggleRequest: (listener) => {
-    const wrappedListener = () => listener();
-    ipcRenderer.on(IpcChannels.SNAP_SHOT_OVERLAY_TOGGLE_REQUEST_CHANNEL, wrappedListener);
-    return () => {
-      ipcRenderer.removeListener(
-        IpcChannels.SNAP_SHOT_OVERLAY_TOGGLE_REQUEST_CHANNEL,
-        wrappedListener,
-      );
-    };
-  },
-  handOffSnapShotDraft: (draft) =>
-    ipcRenderer.invoke(IpcChannels.HAND_OFF_SNAP_SHOT_DRAFT_CHANNEL, draft),
-  onSnapShotOverlayHandoffRequest: (listener) => {
-    const wrappedListener = () => listener();
-    ipcRenderer.on(IpcChannels.SNAP_SHOT_OVERLAY_HANDOFF_REQUEST_CHANNEL, wrappedListener);
-    return () => {
-      ipcRenderer.removeListener(
-        IpcChannels.SNAP_SHOT_OVERLAY_HANDOFF_REQUEST_CHANNEL,
-        wrappedListener,
-      );
-    };
-  },
-  onSnapShotOverlayVisibility: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, visible: unknown) => {
-      if (typeof visible === "boolean") listener(visible);
-    };
-    ipcRenderer.on(IpcChannels.SNAP_SHOT_OVERLAY_VISIBILITY_CHANNEL, wrappedListener);
-    return () => {
-      ipcRenderer.removeListener(IpcChannels.SNAP_SHOT_OVERLAY_VISIBILITY_CHANNEL, wrappedListener);
-    };
-  },
-  prepareSnapShotDraftHandoff: (projectRef) =>
-    ipcRenderer.invoke(IpcChannels.PREPARE_SNAP_SHOT_DRAFT_HANDOFF_CHANNEL, projectRef),
-  onSnapShotDraftHandoff: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, draft: unknown) => {
-      // The desktop app validated the draft when the overlay handed it over.
-      if (typeof draft !== "object" || draft === null || !("projectRef" in draft)) return;
-      listener(draft as Parameters<typeof listener>[0]);
-    };
-    ipcRenderer.on(IpcChannels.SNAP_SHOT_DRAFT_HANDOFF_CHANNEL, wrappedListener);
-    return () => {
-      ipcRenderer.removeListener(IpcChannels.SNAP_SHOT_DRAFT_HANDOFF_CHANNEL, wrappedListener);
-    };
-  },
-  openThreadInMainWindow: (thread) =>
-    ipcRenderer.invoke(IpcChannels.OPEN_THREAD_IN_MAIN_WINDOW_CHANNEL, thread),
   getConnectionCatalog: () => ipcRenderer.invoke(IpcChannels.GET_CONNECTION_CATALOG_CHANNEL),
   setConnectionCatalog: (catalog, sshTunnelClaim) =>
     ipcRenderer.invoke(
@@ -431,25 +378,6 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.on(IpcChannels.SNAP_SHOT_EVENT_CHANNEL, wrappedListener);
     return () => {
       ipcRenderer.removeListener(IpcChannels.SNAP_SHOT_EVENT_CHANNEL, wrappedListener);
-    };
-  },
-  onOpenThread: (listener) => {
-    const wrappedListener = (_event: Electron.IpcRendererEvent, thread: unknown) => {
-      if (
-        typeof thread !== "object" ||
-        thread === null ||
-        !("environmentId" in thread) ||
-        !("threadId" in thread) ||
-        typeof thread.environmentId !== "string" ||
-        typeof thread.threadId !== "string"
-      ) {
-        return;
-      }
-      listener(thread as Parameters<typeof listener>[0]);
-    };
-    ipcRenderer.on(IpcChannels.OPEN_THREAD_CHANNEL, wrappedListener);
-    return () => {
-      ipcRenderer.removeListener(IpcChannels.OPEN_THREAD_CHANNEL, wrappedListener);
     };
   },
   onQuitShortcut: (listener) => {

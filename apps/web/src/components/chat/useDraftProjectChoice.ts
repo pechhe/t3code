@@ -36,8 +36,7 @@ import { useSeparateSpaceKeys } from "../sidebar/spaces/useProjectSpaceConfig";
 
 /**
  * The projects a new chat can start in, in the order they were last used, and the ways to
- * move the draft between them: into a project, or back to no project. Shared by the new-chat
- * question and the SnapShot overlay's project chip.
+ * move the draft between them: into a project, or back to no project.
  */
 export function useDraftProjectChoice({
   draftId,

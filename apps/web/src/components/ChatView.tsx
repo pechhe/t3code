@@ -52,19 +52,7 @@ import {
   DeviceEnvironmentSwitchHost,
   useDeviceEnvironmentSwitchProps,
 } from "./chat/device/DeviceEnvironmentSwitchHost";
-import {
-  SNAP_SHOT_DOCK_CLASS_NAME,
-  SnapShotOverlayAbove,
-  SnapShotOverlayDockPill,
-} from "./snapShot/SnapShotOverlayChat";
-import {
-  type ChatViewPresentation,
-  useSnapShotOverlayComposerFocus,
-  useSnapShotOverlayDock,
-} from "./snapShot/snapShotOverlayDock";
 import { DRAFT_HERO_TRANSITION_DURATION_MS } from "./chat/draftHeroTransition";
-import { useBottomDraftHeroStore } from "~/lib/draftHeroAtBottom";
-import { useReportMainComposerFrame } from "./snapShot/useReportMainComposerFrame";
 import { UsageCorner } from "./usage/UsageCorner";
 import {
   isThreadEnvironmentLocked,
@@ -547,8 +535,6 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
-      presentation?: ChatViewPresentation;
-      onBackgroundThreadStarted?: (threadRef: ScopedThreadRef) => void;
       /** A side chat in its parent's right panel; the parent keeps the keyboard and workspace UI. */
       embedded?: SideChatParentPanel;
       routeKind: "server";
@@ -560,8 +546,6 @@ type ChatViewProps =
       onDiffPanelOpen?: () => void;
       reserveTitleBarControlInset?: boolean;
       forceExpandedMobileComposer?: boolean;
-      presentation?: ChatViewPresentation;
-      onBackgroundThreadStarted?: (threadRef: ScopedThreadRef) => void;
       embedded?: never;
       routeKind: "draft";
       draftId: DraftId;
@@ -647,12 +631,9 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
     reserveTitleBarControlInset = true,
     forceExpandedMobileComposer = false,
-    presentation = "app",
-    onBackgroundThreadStarted,
     embedded: parentPanel,
   } = props;
   const embedded = parentPanel !== undefined;
-  const overlayPresentation = presentation === "overlay";
   const panelHostShell = useQuietThreadShell(parentPanel?.hostRef ?? null);
   const canOperateThread = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
@@ -1402,7 +1383,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const canReuseTerminal = activeThreadKnownSessionsRaw !== null;
   const previewPanelOpen = activeRightPanelKind === "preview" && browserAvailable;
-  const rightPanelOpen = !overlayPresentation && rightPanelState.isOpen;
+  const rightPanelOpen = rightPanelState.isOpen;
   const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
     usePanelAnimationSettings();
   const rightPanelPresenceValue = {
@@ -1576,7 +1557,7 @@ export default function ChatView(props: ChatViewProps) {
     (store) => store.getComposerDraft(composerDraftTarget)?.stanceChoice ?? null,
   );
   useWarmDraftThread({
-    enabled: routeKind === "draft" && presentation === "app" && !embedded,
+    enabled: routeKind === "draft" && !embedded,
     environmentId,
     draftId,
     threadId,
@@ -2010,12 +1991,6 @@ export default function ChatView(props: ChatViewProps) {
     entry.kind === "message" ? [entry.message] : [],
   );
   // A turn counts as working from the send until its run settles, as the timeline sees it.
-  const overlayDock = useSnapShotOverlayDock(
-    timelineMessages,
-    isWorking || (activeLatestRun !== null && !latestRunSettled),
-    overlayPresentation,
-  );
-  const overlayTitle = activeThread?.title ?? overlayDock.prompt?.text ?? "";
   const displayedTimelineKey = activeThreadKey ?? routeThreadKey;
   const displayedThreadRef = parseScopedThreadKey(displayedTimelineKey);
   const {
@@ -2052,23 +2027,18 @@ export default function ChatView(props: ChatViewProps) {
     : null;
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
-  const draftHeroAtBottom = useBottomDraftHeroStore(
-    (state) => activeThreadKey !== null && state.threadKeys.has(activeThreadKey),
-  );
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
-  const isDraftHeroState =
-    !overlayPresentation &&
-    resolveDraftHeroState({
-      isLocalDraftThread: isLocalDraftThread || isWarmDraftThread,
-      hasTimelineEntries: draftTimelineEntries.length > 0,
-      isWorking,
-      draftHeroDockRequested,
-      backgroundSubmissionPending,
-      hasWorktreeSetupCard: shownWorktreeSetup !== null,
-      isWarmDraftThread,
-      isSendBusy,
-    });
+  const isDraftHeroState = resolveDraftHeroState({
+    isLocalDraftThread: isLocalDraftThread || isWarmDraftThread,
+    hasTimelineEntries: draftTimelineEntries.length > 0,
+    isWorking,
+    draftHeroDockRequested,
+    backgroundSubmissionPending,
+    hasWorktreeSetupCard: shownWorktreeSetup !== null,
+    isWarmDraftThread,
+    isSendBusy,
+  });
   // The glide is part of the send motion: the first message lifts out as the composer docks.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
@@ -2334,11 +2304,6 @@ export default function ChatView(props: ChatViewProps) {
 
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
     useComposerFocus(composerRef);
-  const overlayComposerStackRef = useSnapShotOverlayComposerFocus(
-    overlayPresentation,
-    overlayDock,
-    focusComposerStable,
-  );
   const canInterruptRunningThread =
     canOperateThread && deriveCanInterruptRunningThread(activeThread !== undefined, activeRuntime);
   const onInterrupt = async () => {
@@ -2680,7 +2645,6 @@ export default function ChatView(props: ChatViewProps) {
     return result;
   };
 
-  useReportMainComposerFrame(composerOverlayElement, isElectron && !overlayPresentation);
   const {
     showScrollToBottom,
     timelineLiveFollowEnabled,
@@ -3716,7 +3680,6 @@ export default function ChatView(props: ChatViewProps) {
     onSideChat: sideChat.available ? sendSideChatStable : undefined,
     sideChatDisabledReason,
     handleNewThreadInActiveProject,
-    onBackgroundThreadStarted,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
   });
@@ -4230,11 +4193,7 @@ export default function ChatView(props: ChatViewProps) {
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
-      className={cn(
-        "relative flex min-h-0 min-w-0 flex-1 overflow-hidden",
-        // The overlay window is transparent around its composer.
-        overlayPresentation ? "bg-transparent" : "bg-background",
-      )}
+      className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
@@ -4255,7 +4214,7 @@ export default function ChatView(props: ChatViewProps) {
         inert={rightPanelMaximized}
         onMouseUp={preventMiddleClickPasteOutsideEditable}
       >
-        {overlayPresentation || embedded ? null : (
+        {embedded ? null : (
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
@@ -4370,10 +4329,7 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
-              className={cn(
-                "relative flex min-h-0 flex-1 flex-col",
-                overlayPresentation ? "invisible" : "bg-background",
-              )}
+              className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               {isServerThread && activeThreadShell?.champion?.kind === "escalation" ? (
                 <ChampionEscalationCard
@@ -4530,46 +4486,18 @@ export default function ChatView(props: ChatViewProps) {
               data-draft-hero={isDraftHeroState || undefined}
               className={
                 isDraftHeroState
-                  ? cn(
-                      "pointer-events-none absolute inset-0 z-20 flex flex-col *:shrink-0",
-                      draftHeroAtBottom
-                        ? "justify-end"
-                        : "before:basis-[max(0px,calc(50%-5rem))] [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]",
-                    )
+                  ? "pointer-events-none absolute inset-0 z-20 flex flex-col *:shrink-0 before:basis-[max(0px,calc(50%-5rem))] [@media(max-height:34rem)]:before:basis-[max(0px,calc(100%-12rem))]"
                   : "pointer-events-none absolute inset-x-0 bottom-0 z-20 pt-1.5 sm:pt-2"
               }
             >
-              {overlayPresentation ||
-              (threadPanelPresentation === "inline" && !threadPanelOpen) ? null : (
+              {threadPanelPresentation === "inline" && !threadPanelOpen ? null : (
                 <UsageCorner overlay={composerOverlayElement} />
               )}
-              <div
-                ref={draftHeroTransitionGroupRef}
-                // The overlay window is the composer's width plus room for its shadow.
-                className={cn("chat-composer-lane w-full", overlayPresentation && "px-6")}
-              >
+              <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
-                  ref={overlayComposerStackRef}
                   data-chat-composer-stack="true"
-                  data-snap-shot-docked={(overlayPresentation && overlayDock.docked) || undefined}
-                  inert={overlayPresentation && overlayDock.docked}
-                  className={cn(
-                    "group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)",
-                    overlayPresentation && SNAP_SHOT_DOCK_CLASS_NAME,
-                  )}
+                  className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
-                  {overlayPresentation ? (
-                    <SnapShotOverlayAbove
-                      dock={overlayDock}
-                      draftId={draftId}
-                      projectRef={activeProjectRef}
-                      projectTitle={activeProject?.title ?? null}
-                      threadRef={isServerThread ? activeThreadRef : null}
-                      composerTarget={composerDraftTarget}
-                      title={overlayTitle}
-                      cwd={gitCwd ?? undefined}
-                    />
-                  ) : null}
                   {isDraftHeroState ? (
                     <div className="absolute inset-x-0 bottom-full">
                       <div
@@ -4636,7 +4564,6 @@ export default function ChatView(props: ChatViewProps) {
                             {!composerMounted ? null : (
                               <ChatComposer
                                 embedded={embedded}
-                                screenRecordingEnabled={!overlayPresentation}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}
@@ -4873,19 +4800,12 @@ export default function ChatView(props: ChatViewProps) {
                   </div>
                 </div>
               </div>
-              {overlayPresentation ? (
-                <SnapShotOverlayDockPill
-                  dock={overlayDock}
-                  title={overlayTitle}
-                  composerStack={overlayComposerStackRef}
-                />
-              ) : null}
             </div>
 
             {canOperatePreview && activeThreadRef && activeEnvironmentServerBrowser && !embedded ? (
               <PreviewSessionSync threadRef={activeThreadRef} />
             ) : null}
-            {!overlayPresentation && activeThreadRef && shownPreviewMiniPlayer && !embedded ? (
+            {activeThreadRef && shownPreviewMiniPlayer && !embedded ? (
               <ThreadPreviewMiniPlayerHost
                 key={`${activeThreadKey}:${previewMiniPlayerSourceKey(shownPreviewMiniPlayer.source)}`}
                 threadRef={activeThreadRef}
@@ -4902,7 +4822,7 @@ export default function ChatView(props: ChatViewProps) {
                   onConfirm={handleSwitchCheckoutToThreadStable}
                 />
 
-                {overlayPresentation ? null : <ThreadDetailsPanel {...threadDetailsPanelProps} />}
+                <ThreadDetailsPanel {...threadDetailsPanelProps} />
 
                 <PullRequestThreadDialogHost
                   threadKey={activeThreadKey}
@@ -4916,7 +4836,7 @@ export default function ChatView(props: ChatViewProps) {
           </ThreadFindCanvas>
         </div>
 
-        {overlayPresentation || embedded ? null : (
+        {embedded ? null : (
           <ChatTerminalDrawers
             activeThreadKey={activeThreadKey}
             activeTerminalOpen={Boolean(terminalUiState.terminalOpen)}

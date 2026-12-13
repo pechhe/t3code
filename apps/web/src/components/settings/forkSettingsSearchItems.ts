@@ -135,16 +135,6 @@ export const APPEARANCE_FEEL_SETTINGS_SEARCH_ITEMS = [
   },
 ] as const satisfies ReadonlyArray<SettingsSearchItem>;
 
-export const SNAP_SHOT_OVERLAY_SETTINGS_SEARCH_ITEMS = [
-  {
-    id: "snap-shot-overlay-shortcut",
-    title: msg("Show or hide shortcut"),
-    to: "/settings/snap-shot",
-    targetId: "snap-shot-enabled",
-    searchTerms: ["snapshot overlay conversation hide show"],
-  },
-] as const satisfies ReadonlyArray<SettingsSearchItem>;
-
 export const AGENT_BROWSER_BACKEND_SETTINGS_SEARCH_ITEMS = [
   {
     id: "agent-browser-backends",

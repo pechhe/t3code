@@ -3,7 +3,6 @@ import { PullRequestMergeMethod } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { create } from "zustand";
 import { normalizeProjectPathForComparison } from "@t3tools/client-runtime/state/projects";
-import { isSnapShotOverlaySurface } from "./lib/appSurface";
 import type { ThemeAppearance, ThemeChoice } from "./themePalette";
 
 export const PERSISTED_STATE_KEY = "t3code:ui-state:v1";
@@ -213,7 +212,7 @@ function readPersistedState(): UiState {
 }
 
 export function persistState(state: UiState): void {
-  if (typeof window === "undefined" || isSnapShotOverlaySurface) {
+  if (typeof window === "undefined") {
     return;
   }
   try {

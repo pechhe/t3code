@@ -42,16 +42,10 @@ import * as Electron from "electron";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopClientSettings from "../settings/DesktopClientSettings.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
-import { supportsSnapShotOverlay } from "../window/SnapShotOverlayWindow.ts";
 import { startGlobalShiftShortcutProcess } from "./GlobalShiftShortcutProcess.ts";
 import { startMacModifierPairShortcutProcess } from "./MacModifierPairShortcutProcess.ts";
 import { activeWindow, type ActiveWindow } from "./ActiveWindow.ts";
-import {
-  captureMacWindowSnapshot,
-  makeMacSnapShotPool,
-  type MacSnapShotPool,
-  type MacSnapShotSource,
-} from "./MacSnapShot.ts";
+import { captureMacWindowSnapshot, type MacSnapShotSource } from "./MacSnapShot.ts";
 import type { LinuxCaptureFeedback, LinuxWindowMetadata } from "./LinuxSnapShot.ts";
 import { niriSocketPath } from "./NiriSnapShot.ts";
 import { CaptureShortcutConfig, niriCaptureConfigPath } from "./CaptureShortcutConfig.ts";
@@ -108,12 +102,10 @@ const MAX_CAPTURE_HEIGHT = 1_600;
 const SHORTCUT_COOLDOWN_NS = 200_000_000n;
 const WAYLAND_MODIFIER_PAIR_UNAVAILABLE_MESSAGE =
   "Modifier-pair shortcuts aren't available in this Wayland session. Choose another shortcut or use Take snapshot from the command palette.";
-const FLASH_ANIMATION_DURATION_MS = 360;
+const FLASH_ANIMATION_DURATION_MS = 180;
 const FLASH_STATIC_DURATION_MS = 60;
 const FLASH_FRAME_INTERVAL_MS = 16;
-const FLASH_ANIMATED_PEAK_OPACITY = 0.7;
-// Without motion the flash is a brief tint rather than a bright blink.
-const FLASH_STATIC_OPACITY = 0.08;
+const FLASH_PEAK_OPACITY = 0.08;
 const MAC_SCREEN_CAPTURE_SETTINGS_URL = MAC_PERMISSION_SETTINGS_URLS["screen-recording"];
 const MAC_SCREEN_CAPTURE_PERMISSION_MESSAGE =
   "Allow Screen Recording in System Settings, then restart T3 Code.";
@@ -468,11 +460,9 @@ async function captureSource({
   kdeCapturePaths,
   hyprlandCapturePaths,
   accessibilityProcessPool,
-  macSnapShotPool,
   regionSnapShotPool,
   prepareReveal,
   onLinuxFeedback,
-  overlay,
 }: {
   mode: DesktopSnapShotState["mode"];
   captureId: string;
@@ -485,12 +475,9 @@ async function captureSource({
   kdeCapturePaths: KdeCapturePaths;
   hyprlandCapturePaths: HyprlandCapturePaths;
   accessibilityProcessPool: AccessibilityProcessPool;
-  macSnapShotPool: MacSnapShotPool;
   regionSnapShotPool: RegionSnapShotPool;
   prepareReveal: () => Promise<void>;
   onLinuxFeedback: (feedback: LinuxCaptureFeedback) => void;
-  /** Whether the capture opens in the SnapShot overlay. */
-  overlay: boolean;
 }) {
   let active: ActiveWindow | undefined;
   let linuxWindow: LinuxWindowMetadata | undefined;
@@ -502,9 +489,8 @@ async function captureSource({
   const destinationWindowBounds = destinationWindow?.getBounds();
   {
     const revealPreparation =
-      platform === "win32" && !overlay ? prepareReveal().catch(() => undefined) : Promise.resolve();
-    const captureStartedAt = performance.now();
-    if (mode === "direct" && platform !== "darwin") {
+      platform === "win32" ? prepareReveal().catch(() => undefined) : Promise.resolve();
+    if (mode === "direct") {
       active = await activeWindow(platform);
     }
 
@@ -512,15 +498,14 @@ async function captureSource({
     let png: Buffer;
     let imageTempReady = false;
     if (platform === "darwin") {
-      const capture = await captureMacWindowSnapshot(
-        macSnapShotPool,
-        imageTempPath,
-        snapShotThumbnailSize,
-      );
-      if (!capture) {
+      if (!active) {
         throw new DesktopSnapShotError({ operation: "window-unavailable", captureId });
       }
-      ({ active, source, png } = capture);
+      ({ source, png } = await captureMacWindowSnapshot(
+        active,
+        imageTempPath,
+        snapShotThumbnailSize(active),
+      ));
       imageTempReady = true;
     } else if (mode === "direct") {
       if (!active) {
@@ -566,10 +551,6 @@ async function captureSource({
         png = selected.thumbnail.toPNG();
       }
     }
-    const captureMs = performance.now() - captureStartedAt;
-    // The overlay's composer shows the capture itself, so the flash is its only cue, played as
-    // soon as the pixels are read.
-    if (overlay) void playCaptureFlash(flash, settings, snapShotFlashBounds(active, platform));
     const accessibleIdentity = active
       ? active
       : linuxWindow?.processId
@@ -597,7 +578,6 @@ async function captureSource({
     }
     const contextPromise = accessibilityRead?.result ?? Promise.resolve(undefined);
     await revealPreparation;
-    const feedbackStartedAt = performance.now();
     if (linuxFeedback && destinationWindow && !destinationWindow.isDestroyed()) {
       if (destinationWindow.isMinimized()) destinationWindow.restore();
       if (!destinationWindow.isVisible()) destinationWindow.show();
@@ -606,20 +586,18 @@ async function captureSource({
       });
     }
     const animationStarted =
-      !overlay &&
-      (linuxFeedback?.animationStarted ??
-        (await showCaptureFeedback(
-          transition,
-          flash,
-          captureId,
-          `data:image/png;base64,${png.toString("base64")}`,
-          settings,
-          active,
-          platform,
-          destinationWindowBounds,
-        )));
+      linuxFeedback?.animationStarted ??
+      (await showCaptureFeedback(
+        transition,
+        flash,
+        captureId,
+        `data:image/png;base64,${png.toString("base64")}`,
+        settings,
+        active,
+        platform,
+        destinationWindowBounds,
+      ));
     return {
-      timings: { captureMs, feedbackMs: performance.now() - feedbackStartedAt },
       source,
       active,
       linuxWindow,
@@ -632,10 +610,7 @@ async function captureSource({
   }
 }
 
-function createSnapShotFlashWindow(
-  bounds: Electron.Rectangle,
-  opacity: number,
-): Electron.BaseWindow {
+function createSnapShotFlashWindow(bounds: Electron.Rectangle): Electron.BaseWindow {
   const window = new Electron.BaseWindow({
     ...bounds,
     alwaysOnTop: true,
@@ -646,7 +621,7 @@ function createSnapShotFlashWindow(
     show: false,
     skipTaskbar: true,
     backgroundColor: "#ffffff",
-    opacity,
+    opacity: FLASH_PEAK_OPACITY,
     transparent: false,
   });
   window.setIgnoreMouseEvents(true);
@@ -666,11 +641,11 @@ class SnapShotFlash {
   }
 
   showAnimated(bounds: Electron.Rectangle): Promise<void> {
-    return this.show(bounds, FLASH_ANIMATED_PEAK_OPACITY, true, FLASH_ANIMATION_DURATION_MS);
+    return this.show(bounds, true, FLASH_ANIMATION_DURATION_MS);
   }
 
   showStatic(bounds: Electron.Rectangle): Promise<void> {
-    return this.show(bounds, FLASH_STATIC_OPACITY, false, FLASH_STATIC_DURATION_MS);
+    return this.show(bounds, false, FLASH_STATIC_DURATION_MS);
   }
 
   dispose(): void {
@@ -684,20 +659,22 @@ class SnapShotFlash {
 
   private async show(
     bounds: Electron.Rectangle,
-    peakOpacity: number,
     animated: boolean,
     durationMs: number,
   ): Promise<void> {
     this.dispose();
-    const window = createSnapShotFlashWindow(bounds, peakOpacity);
+    const window = createSnapShotFlashWindow(bounds);
     this.flashWindow = window;
     if (window.isDestroyed()) return;
     this.showWindow(window);
     if (animated) {
-      let opacity = peakOpacity;
+      let opacity = FLASH_PEAK_OPACITY;
       this.animationTimer = setInterval(() => {
         if (window.isDestroyed()) return this.dispose();
-        opacity = Math.max(0, opacity - (peakOpacity * FLASH_FRAME_INTERVAL_MS) / durationMs);
+        opacity = Math.max(
+          0,
+          opacity - (FLASH_PEAK_OPACITY * FLASH_FRAME_INTERVAL_MS) / durationMs,
+        );
         window.setOpacity(opacity);
       }, FLASH_FRAME_INTERVAL_MS);
     }
@@ -730,7 +707,10 @@ async function showCaptureFeedback(
   // Wayland does not let this client position overlays on another app's window.
   if (platform === "linux") return false;
   const bounds = snapShotFlashBounds(active, platform);
-  if (snapShotAnimationsEnabled(settings)) {
+  const animationsEnabled =
+    settings.snapShotAnimations &&
+    shouldAnimateSnapShot(Electron.systemPreferences.getAnimationSettings());
+  if (animationsEnabled) {
     try {
       await transition.begin(
         captureId,
@@ -744,27 +724,10 @@ async function showCaptureFeedback(
       transition.dispose();
     }
   }
-  await playCaptureFlash(flash, settings, bounds);
+  if (!settings.snapShotFlash) return false;
+  const playback = animationsEnabled ? flash.showAnimated(bounds) : flash.showStatic(bounds);
+  await playback.catch(() => undefined);
   return false;
-}
-
-function playCaptureFlash(
-  flash: SnapShotFlash,
-  settings: ClientSettings,
-  bounds: Electron.Rectangle,
-): Promise<void> {
-  if (!settings.snapShotFlash) return Promise.resolve();
-  const playback = snapShotAnimationsEnabled(settings)
-    ? flash.showAnimated(bounds)
-    : flash.showStatic(bounds);
-  return playback.catch(() => undefined);
-}
-
-function snapShotAnimationsEnabled(settings: ClientSettings): boolean {
-  return (
-    settings.snapShotAnimations &&
-    shouldAnimateSnapShot(Electron.systemPreferences.getAnimationSettings())
-  );
 }
 
 function observedPairMessage(
@@ -803,8 +766,6 @@ export const make = Effect.gen(function* () {
   const permissions = yield* MacPermissions.MacPermissions;
   const clientSettings = yield* DesktopClientSettings.DesktopClientSettings;
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
-  const overlayEnabled = (settings: ClientSettings) =>
-    settings.snapShotEnabled && supportsSnapShotOverlay(environment.platform);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
@@ -866,7 +827,6 @@ export const make = Effect.gen(function* () {
     "SnapShotAccessibilityWorker.cjs",
   );
   const accessibilityProcessPool = makeSnapShotAccessibilityProcessPool(accessibilityWorkerPath);
-  const macSnapShotPool = makeMacSnapShotPool();
   const regionSnapShotPool = makeRegionSnapShotPool(
     path.join(__dirname, "snapShot", "RegionSnapShotWorker.cjs"),
   );
@@ -971,9 +931,6 @@ export const make = Effect.gen(function* () {
       flash.dispose();
       transition.dispose();
       yield* fileSystem.makeDirectory(captureDirectory, { recursive: true });
-      const overlayBounds = overlayEnabled(settings)
-        ? yield* desktopWindow.placeSnapShotOverlay
-        : Option.none<Electron.Rectangle>();
       yield* emit({ type: "requested", id: id as DesktopSnapShotId });
       const snapshot = yield* Effect.tryPromise({
         try: () =>
@@ -989,19 +946,13 @@ export const make = Effect.gen(function* () {
             kdeCapturePaths,
             hyprlandCapturePaths,
             accessibilityProcessPool,
-            macSnapShotPool,
             regionSnapShotPool,
             prepareReveal: () => runPromise(desktopWindow.prepareCaptureReveal),
             onLinuxFeedback: (feedback) => {
               linuxFeedback = { id, feedback };
             },
-            overlay: Option.isSome(overlayBounds),
           }),
         catch: (cause) => captureFailure(cause, id),
-      });
-      yield* Effect.annotateCurrentSpan({
-        "snapShot.captureMs": Math.round(snapshot.timings.captureMs),
-        "snapShot.feedbackMs": Math.round(snapshot.timings.feedbackMs),
       });
       const capturedAt = yield* DateTime.now.pipe(Effect.map(DateTime.formatIso));
       if (snapshot.linuxActivationFailure) {
@@ -1010,10 +961,9 @@ export const make = Effect.gen(function* () {
           snapshot.linuxActivationFailure.cause,
         );
       }
-      // The overlay shows once the pixels are read, so it is never in the capture.
       if (snapshot.animationStarted) {
         yield* emit({ type: "started", id: id as DesktopSnapShotId });
-      } else if (!(Option.isSome(overlayBounds) && (yield* desktopWindow.showSnapShotOverlay))) {
+      } else {
         yield* desktopWindow.activate.pipe(Effect.ignoreCause);
       }
       return { id, capturedAt, ...snapshot };
@@ -1115,33 +1065,6 @@ export const make = Effect.gen(function* () {
   }).pipe(Effect.withSpan("desktop.snapShot.shortcutActivated"));
   const onShortcut = () => runPromise(captureFromShortcut).catch(() => undefined);
 
-  // The overlay's show-or-hide shortcut sits beside the capture shortcut, and gives way to a
-  // capture shortcut on the same keys.
-  let registeredOverlayAccelerator: string | undefined;
-  const onOverlayShortcut = () => {
-    if (shortcutSuppressed) return;
-    void runPromise(desktopWindow.toggleSnapShotOverlay).catch(() => undefined);
-  };
-  const releaseOverlayShortcut = () => {
-    if (registeredOverlayAccelerator)
-      Electron.globalShortcut.unregister(registeredOverlayAccelerator);
-    registeredOverlayAccelerator = undefined;
-  };
-  const applyOverlayShortcut = (settings: ClientSettings) => {
-    const accelerator = overlayEnabled(settings)
-      ? toElectronAccelerator(settings.snapShotOverlayShortcut)
-      : undefined;
-    const captureAccelerator = isModifierPairShortcut(settings.snapShotShortcut)
-      ? undefined
-      : toElectronAccelerator(settings.snapShotShortcut);
-    const wanted = accelerator === captureAccelerator ? undefined : accelerator;
-    if (wanted === registeredOverlayAccelerator) return;
-    releaseOverlayShortcut();
-    if (wanted && Electron.globalShortcut.register(wanted, onOverlayShortcut)) {
-      registeredOverlayAccelerator = wanted;
-    }
-  };
-
   const checkShortcut = Effect.fn("desktop.snapShot.checkShortcut")(function* (
     shortcut: SnapShotShortcut,
   ) {
@@ -1213,7 +1136,7 @@ export const make = Effect.gen(function* () {
     return available;
   });
 
-  const applyCaptureSettings = Effect.fn("desktop.snapShot.applySettings")(function* (
+  const applySettings = Effect.fn("desktop.snapShot.applySettings")(function* (
     settings: ClientSettings,
     requestedPermissionMessage: string | null,
     forceShortcut = false,
@@ -1231,11 +1154,6 @@ export const make = Effect.gen(function* () {
       accessibilityProcessPool.warm();
     } else {
       accessibilityProcessPool.cool();
-    }
-    if (settings.snapShotEnabled && environment.platform === "darwin") {
-      macSnapShotPool.warm();
-    } else {
-      macSnapShotPool.cool();
     }
     if (settings.snapShotEnabled && environment.platform === "win32") {
       regionSnapShotPool.warm();
@@ -1449,35 +1367,13 @@ export const make = Effect.gen(function* () {
     });
   });
 
-  // The overlay's shortcut steps aside before the capture shortcut takes its keys, and takes
-  // them back once the capture shortcut has let go of them.
-  const applySettings = (
-    settings: ClientSettings,
-    requestedPermissionMessage: string | null,
-    forceShortcut = false,
-  ) =>
-    Effect.sync(() => applyOverlayShortcut(settings)).pipe(
-      Effect.andThen(applyCaptureSettings(settings, requestedPermissionMessage, forceShortcut)),
-      Effect.ensuring(Effect.sync(() => applyOverlayShortcut(settings))),
-    );
-
   const setShortcutSuppressed = (suppressed: boolean) =>
     Effect.sync(() => {
       shortcutSuppressed = suppressed;
     });
 
-  const applyOverlay = (settings: ClientSettings) =>
-    overlayEnabled(settings)
-      ? desktopWindow.prepareSnapShotOverlay.pipe(
-          Effect.catch((error) =>
-            Effect.logWarning("Could not prepare the SnapShot overlay", error.message),
-          ),
-        )
-      : desktopWindow.closeSnapShotOverlay;
-
   const configure = Effect.fn("desktop.snapShot.configure")(function* (settings: ClientSettings) {
     yield* configurationMutex.withPermits(1)(applySettings(settings, null));
-    yield* applyOverlay(settings);
   });
 
   const requestPermissions = Effect.fn("desktop.snapShot.requestPermissions")(function* (
@@ -1514,12 +1410,31 @@ export const make = Effect.gen(function* () {
                 (cause) => new DesktopSnapShotSetupError({ action, reason: "setup-failed", cause }),
               ),
             );
-          const capture = yield* Effect.tryPromise({
+          const active = yield* Effect.tryPromise({
+            try: () => activeWindow("darwin"),
+            catch: (cause) =>
+              new DesktopSnapShotSetupError({
+                action,
+                reason: "setup-failed",
+                step: "find-window",
+                ...macCommandFailure(cause),
+                appName: environment.displayName,
+                cause,
+              }),
+          });
+          if (!active)
+            return yield* new DesktopSnapShotSetupError({
+              action,
+              reason: "setup-failed",
+              step: "find-window",
+              status: "missing",
+            });
+          yield* Effect.tryPromise({
             try: () =>
               captureMacWindowSnapshot(
-                macSnapShotPool,
+                active,
                 path.join(directory, "test.png"),
-                snapShotThumbnailSize,
+                snapShotThumbnailSize(active),
               ),
             catch: (cause) =>
               new DesktopSnapShotSetupError({
@@ -1531,13 +1446,6 @@ export const make = Effect.gen(function* () {
                 cause,
               }),
           });
-          if (!capture)
-            return yield* new DesktopSnapShotSetupError({
-              action,
-              reason: "setup-failed",
-              step: "find-window",
-              status: "missing",
-            });
         }),
       );
       return;
@@ -1639,12 +1547,10 @@ export const make = Effect.gen(function* () {
   yield* Effect.addFinalizer(() =>
     Effect.sync(() => {
       releaseShortcut();
-      releaseOverlayShortcut();
       flash.dispose();
       transition.dispose();
       closeLinuxFeedback();
       accessibilityProcessPool.close();
-      macSnapShotPool.close();
       regionSnapShotPool.close();
     }),
   );
@@ -1699,17 +1605,19 @@ export const make = Effect.gen(function* () {
   });
 
   return DesktopSnapShot.of({
-    // Ready before the first capture: the overlay boots the whole app, which is slow to wait for.
-    initialize: configurationMutex
-      .withPermits(1)(
-        startupReady.close.pipe(
-          Effect.andThen(clientSettings.get),
-          Effect.map((stored) => Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS)),
-          Effect.tap((settings) => applySettings(settings, null)),
-          Effect.ensuring(startupReady.open),
+    initialize: configurationMutex.withPermits(1)(
+      startupReady.close.pipe(
+        Effect.andThen(clientSettings.get),
+        Effect.flatMap((stored) =>
+          applySettings(
+            Option.getOrElse(stored, () => DEFAULT_CLIENT_SETTINGS),
+            null,
+          ),
         ),
-      )
-      .pipe(Effect.flatMap(applyOverlay), Effect.ignore),
+        Effect.ignore,
+        Effect.ensuring(startupReady.open),
+      ),
+    ),
     configure,
     requestPermissions,
     setup,
@@ -1816,7 +1724,6 @@ export const make = Effect.gen(function* () {
                 }
               : {}),
             shortcutVerified,
-            overlay: yield* desktopWindow.hasSnapShotOverlay,
           };
         }),
       ),

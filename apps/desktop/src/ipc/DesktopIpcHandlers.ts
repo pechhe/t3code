@@ -79,13 +79,6 @@ import {
 } from "./methods/window.ts";
 import {
   acknowledgeSnapShot,
-  hideSnapShotOverlay,
-  openThreadInMainWindow,
-  setSnapShotOverlayInteractive,
-  setMainComposerFrame,
-  getSnapShotOverlayInsets,
-  handOffSnapShotDraft,
-  prepareSnapShotDraftHandoff,
   checkSnapShotShortcut,
   dismissSnapShotAnimation,
   getSnapShotState,
@@ -156,13 +149,6 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setSnapShotAnimationDestination);
   yield* ipc.handle(dismissSnapShotAnimation);
   yield* ipc.handle(acknowledgeSnapShot);
-  yield* ipc.handle(hideSnapShotOverlay);
-  yield* ipc.handle(setSnapShotOverlayInteractive);
-  yield* ipc.handle(setMainComposerFrame);
-  yield* ipc.handle(getSnapShotOverlayInsets);
-  yield* ipc.handle(handOffSnapShotDraft);
-  yield* ipc.handle(prepareSnapShotDraftHandoff);
-  yield* ipc.handle(openThreadInMainWindow);
   yield* ipc.handle(setConnectionCatalog);
 
   yield* ipc.handle(discoverSshHosts);

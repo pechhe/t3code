@@ -34,10 +34,8 @@ import { ConnectOnboardingDialog } from "../components/cloud/ConnectOnboardingDi
 import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstallDialog";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
-import { SnapShotOverlayRoot } from "../components/snapShot/SnapShotOverlay";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
-import { DesktopOpenThreadCoordinator } from "../components/desktop/DesktopOpenThreadCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { isShellLessPage } from "../components/sidebar/mainAppLocation";
@@ -70,7 +68,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { primaryServerConfigAtom, primaryServerWelcomeAtom } from "../state/server";
 import { readProject } from "../state/entities";
 
-import { isSnapShotOverlaySurface } from "../lib/appSurface";
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
@@ -120,7 +117,6 @@ export const Route = createRootRoute({
     }
     if (
       authGateState.status === "authenticated" &&
-      !isSnapShotOverlaySurface &&
       getDesktopSnapShotBridge() &&
       shouldResumeSnapShotSetupOnStartup() &&
       location.pathname !== "/settings/snap-shot"
@@ -203,18 +199,6 @@ function RootRouteBranch() {
     return <Outlet />;
   }
 
-  // The SnapShot overlay window shows only its prompt: no sidebar, palette or app-wide
-  // coordinators, which the main window already runs.
-  if (isSnapShotOverlaySurface && primaryEnvironmentAuthenticated) {
-    return (
-      <>
-        <EventRouter skipInitialBootstrapNavigation />
-        <ConfirmDialogHost />
-        <SnapShotOverlayRoot />
-      </>
-    );
-  }
-
   // Settings can reopen /welcome mid-session, so it mounts everything the app does except the
   // first-run gate and the event router, whose first navigation would leave the page.
   const appHosts = (
@@ -236,7 +220,6 @@ function RootRouteBranch() {
       <ScreenRecordingBar />
       <ThreadGroupDialogHost />
       <GuestShareDialogHost />
-      <DesktopOpenThreadCoordinator />
       <ThreadHandoffDialogHost />
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
