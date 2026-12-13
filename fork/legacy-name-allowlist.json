@@ -70,11 +70,6 @@
     "reason": "A shipped migration or its test, which still names what it created at the time and is never rewritten."
   },
   {
-    "path": "tests/durations.json",
-    "category": "append-only-history",
-    "reason": "Test timings key the shipped 077_ProjectHqRepositorySync migration test by its exact historical filename."
-  },
-  {
     "path": "apps/server/src/persistence/Migrations/077_ProjectHqRepositorySync.test.ts",
     "category": "append-only-history",
     "reason": "A shipped migration or its test, which still names what it created at the time and is never rewritten."

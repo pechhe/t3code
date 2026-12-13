@@ -1,9 +1,8 @@
 import {
-  OrchestrationV2ThreadArcRun,
+  appThreadRunFields,
+  shellRunFields,
   OrchestrationV2ThreadArcRunCommand,
   OrchestrationV2ThreadArcRunWakeCommand,
-  OrchestrationV2ThreadAutonomousRun,
-  OrchestrationV2ThreadDecisionEntry,
 } from "./autonomousRun.ts";
 import { SecretStorage } from "./secretManagement.ts";
 import { AgentTaskBinding } from "./agentPolicy.ts";
@@ -967,14 +966,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   worktreePath: Schema.NullOr(TrimmedNonEmptyString),
   linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   pullRequests: Schema.optional(Schema.Array(ThreadPullRequestLink)),
-  arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
-  autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
-  persistent: Schema.optional(Schema.Literal(true)),
-  /** Only turns admitted in this activation can trigger automatic recovery. */
-  persistentActivation: Schema.optional(CommandId),
-  /** Legacy preference, inert. */
-  awayOptOut: Schema.optional(Schema.Literal(true)),
-  decisionLog: Schema.optional(Schema.Array(OrchestrationV2ThreadDecisionEntry)),
+  ...appThreadRunFields,
   endedThreadWatches: Schema.optional(Schema.Array(OrchestrationV2EndedThreadWatch)),
   parkedWaits: Schema.optional(Schema.Array(OrchestrationV2ParkedWait)),
   ownerWait: Schema.optional(OrchestrationV2OwnerWait),
@@ -3253,10 +3245,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   ownerWait: Schema.optional(OrchestrationV2OwnerWait),
   parkedWaitGaveUp: Schema.optional(OrchestrationV2ParkedWaitGaveUp),
   parkedWaitWoke: Schema.optional(OrchestrationV2ParkedWaitWoke),
-  arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
-  autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
-  persistent: Schema.optional(Schema.Literal(true)),
-  awayOptOut: Schema.optional(Schema.Literal(true)),
+  ...shellRunFields,
   workspaceAttachments: Schema.optional(Schema.Array(OrchestrationV2WorkspaceAttachment)),
   branchPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
   /** Issues linked to this thread; optional so pre-linking servers still decode. */

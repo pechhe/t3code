@@ -128,6 +128,26 @@ export const OrchestrationV2ThreadDecisionEntry = Schema.Struct({
 });
 export type OrchestrationV2ThreadDecisionEntry = typeof OrchestrationV2ThreadDecisionEntry.Type;
 
+const runFields = {
+  arcRun: Schema.optional(OrchestrationV2ThreadArcRun),
+  autonomousRun: Schema.optional(OrchestrationV2ThreadAutonomousRun),
+  persistent: Schema.optional(Schema.Literal(true)),
+};
+
+export const shellRunFields = {
+  ...runFields,
+  awayOptOut: Schema.optional(Schema.Literal(true)),
+};
+
+export const appThreadRunFields = {
+  ...runFields,
+  /** Only turns admitted in this activation can trigger automatic recovery. */
+  persistentActivation: Schema.optional(CommandId),
+  /** Legacy preference, inert. */
+  awayOptOut: Schema.optional(Schema.Literal(true)),
+  decisionLog: Schema.optional(Schema.Array(OrchestrationV2ThreadDecisionEntry)),
+};
+
 /** Starts, checkpoints, logs decisions on, pauses or ends the thread's autonomous/Arc run. */
 export const OrchestrationV2ThreadArcRunCommand = Schema.Struct({
   type: Schema.Literal("thread.arc-run"),

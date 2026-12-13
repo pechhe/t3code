@@ -14,6 +14,9 @@ const decodeStoredShell = Schema.decodeSync(Schema.fromJsonString(OrchestrationV
 const decodeStoredProjection = Schema.decodeSync(
   Schema.fromJsonString(OrchestrationV2ThreadProjectionJson),
 );
+const encodeCommand = Schema.encodeSync(OrchestrationV2Command);
+const encodeAppThreadJson = Schema.encodeSync(OrchestrationV2AppThreadJson);
+const encodeThreadShellJson = Schema.encodeSync(OrchestrationV2ThreadShellJson);
 const decodeCommand = Schema.decodeUnknownSync(OrchestrationV2Command);
 
 describe("isProviderOverloadedFailureCode", () => {
@@ -23,6 +26,18 @@ describe("isProviderOverloadedFailureCode", () => {
     for (const code of ["api_error_429", "usageLimitExceeded", "rate_limit", "", null, undefined])
       expect(isProviderOverloadedFailureCode(code)).toBe(false);
   });
+});
+
+it.each([{}, { requestedByAgent: true }])("round trips a watch with %j", (origin) => {
+  const wire = {
+    type: "thread.thread-watch",
+    commandId: "watch",
+    threadId: "caller",
+    watchedThreadId: "target",
+    watching: true,
+    ...origin,
+  };
+  expect(encodeCommand(decodeCommand(wire))).toStrictEqual(wire);
 });
 
 describe("OrchestrationV2AppThreadJson", () => {
@@ -94,9 +109,13 @@ describe("OrchestrationV2AppThreadJson", () => {
       workFocus,
     };
 
+    const persistent = { persistent: true, persistentActivation: "command-on" };
+    const enabled = decodeStoredThread(JSON.stringify({ ...baseThread, ...persistent }));
+    expect(encodeAppThreadJson(enabled)).toMatchObject(persistent);
     const shell = decodeStoredShell(
       JSON.stringify({
         ...baseThread,
+        ...persistent,
         latestRunId: null,
         activeRunId: null,
         status: "idle",
@@ -110,6 +129,9 @@ describe("OrchestrationV2AppThreadJson", () => {
         settledAt: null,
       }),
     );
+    const encoded = encodeThreadShellJson(shell);
+    expect(encoded.persistent).toBe(true);
+    expect(encoded).not.toHaveProperty("persistentActivation");
     expect(shell.id).toBe("thread-focused");
     expect(shell).not.toHaveProperty("workFocus");
 

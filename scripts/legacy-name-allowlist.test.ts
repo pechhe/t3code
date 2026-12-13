@@ -39,6 +39,23 @@ it.each(["GraphQL", "graphql", "GRAPHQL", "searchQuery", "weaveOrigin"])(
   },
 );
 
+const durationsPath = "tests/durations.json";
+const historicalTest = "apps/server/src/persistence/Migrations/077_ProjectHqRepositorySync.test.ts";
+
+function hasLegacyDurationName(durations: Record<string, number>) {
+  const remaining = { ...durations };
+  delete remaining[historicalTest];
+  return new RegExp(LEGACY_NAME).test(JSON.stringify(remaining));
+}
+
+it("exempts only the historical migration key, not another duration entry", () => {
+  const historical = { [historicalTest]: 5.3 };
+  expect(hasLegacyDurationName(historical)).toBe(false);
+  expect(hasLegacyDurationName({ ...historical, "apps/server/src/NewHqSync.test.ts": 1 })).toBe(
+    true,
+  );
+});
+
 it("keeps every legacy product-name grep match inside the reviewed allowlist", () => {
   const gitFiles = NodeChildProcess.spawnSync("git", ["ls-files", "-z"], {
     cwd: root,
@@ -83,7 +100,14 @@ it("keeps every legacy product-name grep match inside the reviewed allowlist", (
     expect([0, 1], result.stderr).toContain(result.status);
     matches.push(...result.stdout.split("\0").filter(Boolean));
   }
-  expect(matches.filter((path) => !allowed(path))).toEqual([]);
+  expect(
+    matches.filter((path) => {
+      if (path !== durationsPath) return !allowed(path);
+      return hasLegacyDurationName(
+        JSON.parse(NodeFS.readFileSync(NodePath.join(root, path), "utf8")),
+      );
+    }),
+  ).toEqual([]);
   // An entry the name has left must go, or the list stops saying what is still retained.
   expect(
     allowlist

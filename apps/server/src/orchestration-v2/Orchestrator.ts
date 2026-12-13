@@ -18635,38 +18635,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           makeProjectionError: (input: { readonly threadId: ThreadId; readonly cause: unknown }) =>
             new OrchestratorProjectionError(input),
           getProjectionWithPendingEvents,
-          emitThreadMetadata: (
-            evts: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-            cmd: OrchestrationV2ServerCommand,
-            event: {
-              readonly threadId: ThreadId;
-              readonly providerInstanceId: ProviderInstanceId;
-              readonly occurredAt: DateTime.Utc;
-              readonly payload: OrchestrationV2AppThread;
-            },
-          ) => emit(evts, cmd)({ type: "thread.metadata-updated", ...event }),
-          holdQueuedRuns: (
-            evts: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-            cmd: OrchestrationV2ServerCommand,
-            runs: ReadonlyArray<OrchestrationV2Run>,
-            occurredAt: DateTime.Utc,
-          ) =>
-            Effect.forEach(
-              runs,
-              (run) =>
-                emit(
-                  evts,
-                  cmd,
-                )({
-                  type: "run.updated",
-                  threadId: run.threadId,
-                  runId: run.id,
-                  providerInstanceId: run.providerInstanceId,
-                  occurredAt,
-                  payload: { ...run, queueHeld: true },
-                }),
-              { discard: true },
-            ),
+          emit,
           cancelQueuedRun: dispatchQueuedRunCancel,
           dispatchMessage,
           childAwaitsRestartContinuation,

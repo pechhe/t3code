@@ -1189,6 +1189,7 @@ function threadDetail(
   firstPage: boolean,
 ): OrchestratorMcpThreadDetail {
   const pendingQuestionRequestIds = liveQuestionRequestIds(projection);
+  const { arcRun, persistent, autonomousRun, decisionLog } = projection.thread;
   return {
     threadId: projection.thread.id,
     projectId: projection.thread.projectId,
@@ -1240,14 +1241,10 @@ function threadDetail(
     pinned: shell.pinnedAt != null,
     ...(scope.threadGroups === true && shell.group ? { group: shell.group } : {}),
     ...threadBackgroundWork(shell),
-    ...(projection.thread.arcRun === undefined ? {} : { arcRun: projection.thread.arcRun }),
-    ...(projection.thread.persistent === true ? { persistent: true as const } : {}),
-    ...(projection.thread.autonomousRun === undefined
-      ? {}
-      : { autonomousRun: projection.thread.autonomousRun }),
-    ...(projection.thread.decisionLog === undefined
-      ? {}
-      : { decisionLog: projection.thread.decisionLog }),
+    ...(arcRun === undefined ? {} : { arcRun }),
+    ...(persistent === true ? { persistent } : {}),
+    ...(autonomousRun === undefined ? {} : { autonomousRun }),
+    ...(decisionLog === undefined ? {} : { decisionLog }),
     createdAt: DateTime.formatIso(projection.thread.createdAt),
     updatedAt: DateTime.formatIso(projection.thread.updatedAt),
   };

@@ -71,22 +71,23 @@ export interface AutonomousRunDispatchDeps<
     { readonly thread: OrchestrationV2AppThread; readonly runs: ReadonlyArray<OrchestrationV2Run> },
     TDispatchError | TProjectionError | ProjectionStoreV2Error
   >;
-  readonly emitThreadMetadata: (
+  readonly emit: (
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     command: OrchestrationV2ServerCommand,
+  ) => (
     event: {
       readonly threadId: ThreadId;
       readonly providerInstanceId: ProviderInstanceId;
       readonly occurredAt: DateTime.Utc;
-      readonly payload: OrchestrationV2AppThread;
-    },
+    } & (
+      | { readonly type: "thread.metadata-updated"; readonly payload: OrchestrationV2AppThread }
+      | {
+          readonly type: "run.updated";
+          readonly runId: RunId;
+          readonly payload: OrchestrationV2Run;
+        }
+    ),
   ) => Effect.Effect<unknown, TDispatchError>;
-  readonly holdQueuedRuns: (
-    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
-    command: OrchestrationV2ServerCommand,
-    runs: ReadonlyArray<OrchestrationV2Run>,
-    now: DateTime.Utc,
-  ) => Effect.Effect<void, TDispatchError>;
   readonly cancelQueuedRun: (
     command: {
       readonly type: "queued-run.cancel";
@@ -182,7 +183,11 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
         : { source: trimDecisionField(command.decision.source) }),
       recordedAt: nowIso,
     };
-    yield* deps.emitThreadMetadata(events, command, {
+    yield* deps.emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
       threadId: thread.id,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
@@ -210,7 +215,11 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
         runs,
         UNATTENDED_CONTINUATION_MESSAGE_PREFIX,
       );
-    yield* deps.emitThreadMetadata(events, command, {
+    yield* deps.emit(
+      events,
+      command,
+    )({
+      type: "thread.metadata-updated",
       threadId: thread.id,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
@@ -519,7 +528,11 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
     const preRunEntries = prevDecisionLog.filter((entry) => entry.endedRun !== true);
     nextDecisionLog = preRunEntries.length > 0 ? preRunEntries : undefined;
   }
-  yield* deps.emitThreadMetadata(events, command, {
+  yield* deps.emit(
+    events,
+    command,
+  )({
+    type: "thread.metadata-updated",
     threadId: thread.id,
     providerInstanceId: thread.providerInstanceId,
     occurredAt: now,
@@ -651,17 +664,25 @@ export const dispatchAutonomousRunWake = Effect.fn("orchestrationV2.dispatch.arc
         : settled;
     if (deadline) {
       delete updatedRun.drainingParkedWake;
-      yield* deps.holdQueuedRuns(
-        events,
-        command,
-        state.runs.filter(
-          (queued) =>
-            queued.status === "queued" &&
-            queued.queueHeld !== true &&
-            !queuedRunMayPassDeadline(run, queued),
-        ),
-        now,
-      );
+      for (const queued of state.runs) {
+        if (
+          queued.status !== "queued" ||
+          queued.queueHeld === true ||
+          queuedRunMayPassDeadline(run, queued)
+        )
+          continue;
+        yield* deps.emit(
+          events,
+          command,
+        )({
+          type: "run.updated",
+          threadId: queued.threadId,
+          runId: queued.id,
+          providerInstanceId: queued.providerInstanceId,
+          occurredAt: now,
+          payload: { ...queued, queueHeld: true },
+        });
+      }
     }
     if (updatedRun.state !== run.state || run.resumed === true) {
       const payload: OrchestrationV2AppThread = isArcRunObject(run)
@@ -671,7 +692,11 @@ export const dispatchAutonomousRunWake = Effect.fn("orchestrationV2.dispatch.arc
             autonomousRun: updatedRun as OrchestrationV2ThreadAutonomousRun,
             updatedAt: now,
           };
-      yield* deps.emitThreadMetadata(events, command, {
+      yield* deps.emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
         threadId: thread.id,
         providerInstanceId: thread.providerInstanceId,
         occurredAt: now,
