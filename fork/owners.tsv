@@ -2162,7 +2162,7 @@ apps/web/src/components/sidebar/SidebarListMarkers.tsx	thread-watches
 apps/web/src/components/sidebar/SidebarProviderUpdatePill.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/sidebar/SidebarThreadHeader.tsx	sidebar-thread-row-indicators
 apps/web/src/components/sidebar/SidebarThreadRow.tsx	champions,delegated-work-visibility,managed-delegation,model-maker-icons,sidebar-thread-row-indicators,thread-watches,web-client-customisation
-apps/web/src/components/sidebar/SidebarThreadRowChrome.tsx	sidebar-thread-row-indicators,thread-watches,web-client-customisation
+apps/web/src/components/sidebar/SidebarThreadRowChrome.tsx	champions,delegated-work-visibility,sidebar-thread-row-indicators,thread-watches,web-client-customisation
 apps/web/src/components/sidebar/SidebarThreadRowStatus.logic.test.ts	champions,managed-delegation,sidebar-thread-row-indicators,thread-watches
 apps/web/src/components/sidebar/SidebarThreadRowStatus.logic.ts	champions,delegated-work-visibility,managed-delegation,sidebar-thread-row-indicators,thread-watches
 apps/web/src/components/sidebar/SidebarThreadUndoNotice.tsx	sidebar-thread-row-indicators
@@ -3100,4 +3100,4 @@ slipjay.json	slipjay-delivery-config
 tests/durations.json	landing-test-parallelism
 tests/quarantine.json	landing-test-parallelism,web-client-customisation
 third-party-licenses.config.json	validation-tooling
-vite.config.ts	dependency-stack,fork-updater,slipjay-delivery-config,validation-tooling,web-browser-test-removal
+vite.config.ts	fork-updater,slipjay-delivery-config,validation-tooling,web-browser-test-removal

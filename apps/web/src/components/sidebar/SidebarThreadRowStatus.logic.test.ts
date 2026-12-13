@@ -216,3 +216,21 @@ describe("resolveSidebarThreadRowStatus", () => {
     expect(workingResult.topStatus).toMatchObject({ label: "Working", icon: "working" });
   });
 });
+
+describe("resolveSidebarThreadRowStatus woke", () => {
+  it("colours Woke as the row's Dismiss Woke button does", () => {
+    const status = resolveSidebarThreadRowStatus({
+      thread: { hasPendingApprovals: false, hasPendingUserInput: false } as never,
+      status: "ready",
+      isUnread: false,
+      isWoke: true,
+      isActive: false,
+      isSelected: false,
+      variantAction: "settle",
+      subagentActivity: null,
+      resolve: m,
+    }).topStatus;
+    // SidebarThreadRow writes this class statically on the Dismiss Woke button.
+    expect(status).toMatchObject({ icon: "woke", className: "text-warning-foreground" });
+  });
+});

@@ -48,6 +48,8 @@ Check: `threadTranscriptMarkdown.test.ts`, `ExportTranscriptDialog.logic.test.ts
 
 - Branch, worktree and central truncation (`MiddleTruncate`) come from upstream's row layout tokens unchanged. Peach's only row rule: the `environment` token shows only when the thread runs off the primary environment or projects span environments (`sidebarRowMachine.logic.ts`, called once in `SidebarThreadRow`, so `Sidebar` and the row-layout preview pass only their existing environment props); the hover card always names the machine.
 
+- Peach row presentation lives in `SidebarThreadRowChrome.tsx`: the subtitle line (parked wait, else Champion trigger and finding) and the extra line or card height it takes, the Champion accent and shield, the parked wake label, the wait clock and subagent time, and the card hover actions. `SidebarThreadRow` decides what a row shows and only places these. Its tooltip-trigger classes stay literal in the row, because `shadcn/require-static-classes` resolves only same-file constants.
+
 Check: `sidebarRowMachine.logic.test.ts`.
 
 ## Spaces

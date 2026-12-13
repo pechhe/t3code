@@ -1,7 +1,17 @@
 import { insertThreadsIntoComposer } from "../chat/threadContextDrag";
 import { ProjectChip } from "../ProjectChip";
 import { resolveSidebarThreadRowStatus } from "./SidebarThreadRowStatus.logic";
-import { draftSurfaceClassName, SidebarThreadRowHoverActions } from "./SidebarThreadRowChrome";
+import {
+  sidebarCardGrows,
+  SidebarRowChampionAccent,
+  SidebarRowChampionShield,
+  SidebarRowSubagentElapsed,
+  sidebarRowSubtitleLine,
+  SidebarRowWaitClock,
+  SidebarRowWakeLabel,
+  sidebarSlimRowLines,
+  SidebarThreadRowHoverActions,
+} from "./SidebarThreadRowChrome";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -48,7 +58,6 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
   AlertTriangleIcon,
-  AnchorIcon,
   AlarmClockOffIcon,
   ArrowRightLeftIcon,
   BotIcon,
@@ -63,7 +72,6 @@ import {
   MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
-  ShieldCheckIcon,
   ShieldQuestionIcon,
   SquarePenIcon,
   TerminalIcon,
@@ -138,7 +146,6 @@ import {
 } from "../ThreadStatusIndicators";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import { useSubagentActivity, useThreadShell } from "../../state/entities";
-import { AgentElapsed } from "../chat/AgentElapsed";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
 import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
@@ -555,7 +562,7 @@ type SortableThreadRowBag = Pick<
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
 >;
 
-export { draftSurfaceClassName };
+export const draftSurfaceClassName = "bg-warning/4 hover:bg-warning/8";
 export const draftPenClassName = "size-3 shrink-0 text-warning-foreground";
 
 /** A card's height in rem, from the lines it shows; summed in px at the 16px default. */
@@ -1506,7 +1513,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             onClick={handleAcknowledgeWokeClick}
             className={cn(
               "inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              topStatus.className,
+              "text-warning-foreground",
             )}
           >
             <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
@@ -1527,10 +1534,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             timeline speak status changes instead. */}
         {topStatus.label}
         {waitClockLabel != null ? (
-          <span aria-hidden className="inline-flex items-center gap-1 font-normal tabular-nums">
-            <ClockIcon className="size-3" />
-            {waitClockLabel}
-          </span>
+          <SidebarRowWaitClock label={waitClockLabel} />
         ) : status === "preparing" || status === "working" ? (
           <span aria-hidden>
             <WorkingDuration
@@ -1538,27 +1542,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               startedAt={resolveWorkingStartedAt(thread)}
             />
           </span>
+        ) : status === "waiting" && subagentActivity !== null ? (
+          <SidebarRowSubagentElapsed
+            environmentId={thread.environmentId}
+            startedAt={subagentActivity.startedAt}
+          />
         ) : status === "waiting" ? (
-          subagentActivity === null ? (
-            <span aria-hidden>
-              <WorkingDuration
-                environmentId={thread.environmentId}
-                startedAt={thread.latestRun?.completedAt ?? null}
-              />
-            </span>
-          ) : subagentActivity.startedAt === null ? null : (
-            <span aria-hidden>
-              <AgentElapsed
-                compact
-                environmentId={thread.environmentId}
-                agent={{
-                  status: "running",
-                  startedAt: subagentActivity.startedAt,
-                  completedAt: null,
-                }}
-              />
-            </span>
-          )
+          <span aria-hidden>
+            <WorkingDuration
+              environmentId={thread.environmentId}
+              startedAt={thread.latestRun?.completedAt ?? null}
+            />
+          </span>
         ) : null}
       </span>
     )
@@ -1764,63 +1759,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   })}rem`;
   const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
 
-  const escalation = thread.champion?.kind === "escalation" ? thread.champion : null;
-  const championAccentBar = escalation ? (
-    <span
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-y-0 left-0 z-20 w-[2.5px]",
-        escalation.resolved
-          ? "bg-success/65"
-          : escalation.severity === "incident"
-            ? "bg-destructive"
-            : "bg-warning",
-      )}
-    />
-  ) : null;
-  const championShieldBadge = escalation ? (
-    <span
-      role="img"
-      aria-label={escalation.name ? gt`Champion: ${{ name: escalation.name }}` : gt`Champion`}
-      className={cn(
-        "inline-flex size-[18px] shrink-0 items-center justify-center rounded",
-        escalation.resolved
-          ? "bg-success/12 text-success-foreground"
-          : escalation.severity === "incident"
-            ? "bg-destructive/12 text-destructive-foreground"
-            : "bg-warning/14 text-warning-foreground",
-      )}
-    >
-      <ShieldCheckIcon aria-hidden className="size-3" />
-    </span>
-  ) : null;
-  // The title names the Champion, so the sub-line says why: the trigger, then the finding.
-  const championSubtitle = escalation
-    ? escalation.name && escalation.findingId
-      ? escalation.trigger
-        ? `${escalation.trigger}: ${thread.title}`
-        : thread.title
-      : (escalation.trigger ?? null)
-    : null;
-  const effectiveSubtitle = parkedSubtitle ?? championSubtitle;
-  const subtitleLine =
-    effectiveSubtitle === null ? null : (
-      <div className="mt-0.5 min-w-0 truncate text-xs text-secondary-label">
-        {effectiveSubtitle}
-      </div>
-    );
+  const subtitleLine = sidebarRowSubtitleLine({
+    parkedSubtitle,
+    champion: thread.champion,
+    title: thread.title,
+  });
   if (variant !== "card") {
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
     const inFolder = variant === "folder" || multiline;
-    // A subtitle makes a slim row two lines tall, like the multiline folder row.
-    const twoLine = multiline || subtitleLine !== null;
+    const { twoLine, secondLine } = sidebarSlimRowLines({ multiline, metaLine, subtitleLine });
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
     const skipOffscreenClassName = cn(
       "[content-visibility:auto]",
-      (metaLine !== null || subtitleLine !== null) && twoLine
+      secondLine !== null
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
@@ -1904,7 +1858,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             />
           }
         >
-          {championAccentBar}
+          <SidebarRowChampionAccent champion={thread.champion} />
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={twoLine ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder ? null : (
@@ -1925,7 +1879,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               </span>
             )}
             {outline && shows("projectIcon") ? projectFavicon : null}
-            {championShieldBadge}
+            <SidebarRowChampionShield champion={thread.champion} />
             {draftIndicator}
             {title}
             {outline ? (
@@ -1975,20 +1929,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <PendingSyncLabel />
                     </span>
                   ) : variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 text-xs tabular-nums",
-                        !isParked ? "text-info-foreground" : "text-muted-foreground",
-                      )}
-                    >
-                      {/* The clock tells a wake time from an age at a glance; the anchor, a parked wait. */}
-                      {!isParked ? (
-                        <AlarmClockIcon aria-hidden className="size-3" />
-                      ) : (
-                        <AnchorIcon aria-hidden className="size-3" />
-                      )}
-                      {props.snoozeWakeLabelText}
-                    </span>
+                    <SidebarRowWakeLabel parked={isParked} text={props.snoozeWakeLabelText} />
                   ) : (inFolder ? isWokeStatus : isWoke) ? (
                     <SharedTooltipTrigger
                       holdPositionOnExit
@@ -2125,7 +2066,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {subtitleLine ?? (multiline ? metaLine : null)}
+          {secondLine}
         </ThreadHoverCardTrigger>
       </li>
     );
@@ -2176,13 +2117,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            titleGrows || subtitleLine !== null
+            sidebarCardGrows(titleGrows, subtitleLine)
               ? "min-h-(--sidebar-card-height)"
               : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
-          {championAccentBar}
+          <SidebarRowChampionAccent champion={thread.champion} />
           <div
             className={cn(
               "flex min-w-0 gap-1.5",
@@ -2204,7 +2145,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
-              {championShieldBadge}
+              <SidebarRowChampionShield champion={thread.champion} />
             </div>
             {sortable?.isDragging ? (
               dragDestination
