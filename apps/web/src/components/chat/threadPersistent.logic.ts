@@ -20,7 +20,7 @@ export function threadOwnsItsWork(
   );
 }
 
-/** What a thread's ∞ Persistent mode is doing now, as the header shows it. */
+/** What a thread's ∞ Persistent mode is doing now, as the composer shows it. */
 export type PersistentStatus = "off" | "working" | "held" | "resting";
 
 /**

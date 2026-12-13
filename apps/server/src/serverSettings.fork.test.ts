@@ -37,6 +37,38 @@ const layerServerSettings = (policy?: ManagedPolicyDocument) =>
     ),
   );
 
+it.effect("disables stored Away and ignores legacy schedule and switch writes", () =>
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    const fs = yield* FileSystem.FileSystem;
+    const service = yield* ServerSettingsModule.ServerSettingsService;
+    yield* fs.writeFileString(
+      config.settingsPath,
+      JSON.stringify({
+        away: true,
+        awaySchedule: { enabled: true, startTime: "21:00" },
+        awayState: { lastScheduledOnDate: "2026-01-01" },
+      }),
+    );
+    const loaded = yield* service.getSettings;
+    assert.isFalse(loaded.away);
+    assert.isFalse(loaded.awaySchedule.enabled);
+    assert.equal(loaded.awayState.lastScheduledOnDate, "2026-01-01");
+    assert.isFalse((yield* service.setAway(true)).away);
+    const updated = yield* service.updateSettings({ awaySchedule: { enabled: true } });
+    assert.isFalse(updated.awaySchedule.enabled);
+    const saved = yield* decodeServerSettingsJson(yield* fs.readFileString(config.settingsPath));
+    assert.isFalse(saved.away);
+    assert.isFalse(saved.awaySchedule.enabled);
+  }).pipe(
+    Effect.provide(
+      layerServerSettings().pipe(
+        Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      ),
+    ),
+  ),
+);
+
 it.effect("persists delegation runtime settings and preserves existing defaults", () =>
   Effect.gen(function* () {
     const service = yield* ServerSettingsModule.ServerSettingsService;

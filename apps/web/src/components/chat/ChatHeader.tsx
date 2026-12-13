@@ -43,7 +43,6 @@ import { useNextThemeKeyShown } from "../NextThemeKey";
 import { ForgeWorkItemSegment } from "../forgeItem/ForgeWorkItemSegment";
 import { ArcRunChip } from "../arcRun/ArcRunChip";
 import { BoundedRunChip } from "../arcRun/BoundedRunChip";
-import { ThreadPersistentButton } from "./ThreadPersistentButton";
 import { useThreadShell } from "../../state/entities";
 import { useForgeConnected, useThreadForgeWorkItem } from "../../state/forgeWorkItems";
 import {
@@ -511,13 +510,6 @@ export const ChatHeader = memo(function ChatHeader({
         <BoundedRunChip
           threadRef={activeThreadRef}
           run={autonomousRun}
-          canOperate={canOperateThread}
-        />
-      ) : null}
-      {isServerThread ? (
-        <ThreadPersistentButton
-          key={`${activeThreadEnvironmentId}:${activeThreadId}`}
-          threadRef={activeThreadRef}
           canOperate={canOperateThread}
         />
       ) : null}

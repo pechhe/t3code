@@ -32,6 +32,11 @@ describe("shouldUseDeviceComposer", () => {
       true,
     );
   });
+  it("reserves room for Persistent beside the machine switch", () => {
+    const row = { ...wide, hasEnvironmentSwitch: true, hasPersistentSwitch: true };
+    expect(shouldUseDeviceComposer({ ...row, composerWidth: 704 })).toBe(false);
+    expect(shouldUseDeviceComposer({ ...row, composerWidth: 752 })).toBe(true);
+  });
   it("needs extra width when the machine switch shares the row", () => {
     const min = DEVICE_COMPOSER_MIN_WIDTH_PX + DEVICE_COMPOSER_ENVIRONMENT_SWITCH_EXTRA_PX;
     expect(

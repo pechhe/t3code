@@ -303,7 +303,6 @@ import { ComposerPromptLengthValidation } from "./ComposerPromptLengthValidation
 import { pendingDraftWork } from "./pendingDraftWork";
 import { importComposerThreadAttachment } from "./composerThreadImport";
 import { observeResize } from "~/lib/observeResize";
-import { shouldUseDeviceComposer } from "./device/deviceComposerMode.logic";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
@@ -339,7 +338,6 @@ import {
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { Kbd } from "../ui/kbd";
 import { useSoftwareKeyboardOpen } from "../../hooks/useSoftwareKeyboardOpen";
-import { useClientSettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { usePanelAnimationSettings } from "../../panelAnimations";
 import { readHostEnvironmentId } from "../../state/primaryEnvironment";
@@ -379,6 +377,7 @@ import {
   useSubmitAfterPreparingImages,
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
+import { useComposerSwitches } from "./ThreadPersistentButton";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -1416,14 +1415,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const isMobileViewport = useMediaQuery("max-sm");
   const [composerWidth, setComposerWidth] = useState<number | null>(null);
-  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
-  const deviceComposer = shouldUseDeviceComposer({
-    vanillaUi,
+  const { deviceComposer, persistentControl } = useComposerSwitches(
+    props,
     isMobileViewport,
-    embedded: props.embedded,
     composerWidth,
-    hasEnvironmentSwitch: Boolean(props.deviceEnvironmentSwitch),
-  });
+  );
   const setCompactAt = useOrchestrationCommand(threadEnvironment.setCompactAt, {
     label: "thread compact-at point",
   });
@@ -3332,6 +3328,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         showInlineRestingControls={showInlineRestingControls}
         deviceComposer={deviceComposer}
         deviceEnvironmentSwitch={props.deviceEnvironmentSwitch}
+        persistentControl={persistentControl}
         reasoningDialRef={reasoningDialRef}
         modelSliderRef={modelSliderRef}
         showProviderUnavailable={showProviderUnavailable}

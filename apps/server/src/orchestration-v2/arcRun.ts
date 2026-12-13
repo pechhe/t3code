@@ -217,6 +217,19 @@ export function runDeadlinePassed(run: AnyThreadRun, now: DateTime.Utc): boolean
   return Date.parse(autonomousRunDeadlineAt(run)) <= DateTime.toEpochMillis(now);
 }
 
+export function expiredRunOf(thread: Parameters<typeof activeRunOf>[0], now: DateTime.Utc) {
+  const run = activeRunOf(thread);
+  return run !== undefined && runDeadlinePassed(run, now) ? run : undefined;
+}
+
+/** Automatic dispatch and its retries share the deadline decision for this queue drain. */
+export function queuedRunEligibility(thread: Parameters<typeof activeRunOf>[0], now: DateTime.Utc) {
+  const expired = expiredRunOf(thread, now);
+  return expired === undefined
+    ? undefined
+    : (run: OrchestrationV2Run) => queuedRunMayPassDeadline(expired, run);
+}
+
 export const RUN_WAIT_DEADLINE_REFUSAL =
   "This run's deadline has passed. It cannot ask for a new wait other than an owner wait.";
 
@@ -224,8 +237,7 @@ export function runWaitDeadlineRefusal(
   thread: Parameters<typeof activeRunOf>[0],
   now: DateTime.Utc,
 ): string | undefined {
-  const run = activeRunOf(thread);
-  return run !== undefined && runDeadlinePassed(run, now) ? RUN_WAIT_DEADLINE_REFUSAL : undefined;
+  return expiredRunOf(thread, now) ? RUN_WAIT_DEADLINE_REFUSAL : undefined;
 }
 
 const deadlineDisplay = new Intl.DateTimeFormat("en-GB", {

@@ -80,6 +80,7 @@ export function ComposerControlsBar(props: {
   deviceComposer: boolean;
   /** The machine switch leading the device controls, when the project has two machines to run on. */
   deviceEnvironmentSwitch?: ReactNode;
+  persistentControl: ReactNode;
   reasoningDialRef: RefObject<DeviceReasoningDialHandle | null>;
   modelSliderRef: RefObject<DeviceModelSliderHandle | null>;
   showProviderUnavailable: boolean;
@@ -307,20 +308,23 @@ export function ComposerControlsBar(props: {
     />
   );
   return showProviderUnavailable ? (
-    <ComposerControl
-      type="button"
-      disabled={!providerSetupInstanceId}
-      onClick={() => {
-        if (providerSetupInstanceId) {
-          onOpenProviderSetup(providerSetupInstanceId);
-        }
-      }}
-      data-chat-provider-unavailable="true"
-      className="shrink-0"
-    >
-      <CircleAlertIcon className="size-4" />
-      {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
-    </ComposerControl>
+    <>
+      {props.persistentControl}
+      <ComposerControl
+        type="button"
+        disabled={!providerSetupInstanceId}
+        onClick={() => {
+          if (providerSetupInstanceId) {
+            onOpenProviderSetup(providerSetupInstanceId);
+          }
+        }}
+        data-chat-provider-unavailable="true"
+        className="shrink-0"
+      >
+        <CircleAlertIcon className="size-4" />
+        {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
+      </ComposerControl>
+    </>
   ) : deviceComposer ? (
     <>
       {deviceEnvironmentSwitch}
@@ -329,6 +333,7 @@ export function ComposerControlsBar(props: {
         disabled={props.delegationStanceDisabled}
         onChange={props.onDelegationStanceChange}
       />
+      {props.persistentControl}
       <DeviceModelSlider
         ref={modelSliderRef}
         environmentId={environmentId}
@@ -362,6 +367,7 @@ export function ComposerControlsBar(props: {
   ) : (
     <>
       {composerModelPicker}
+      {props.persistentControl}
 
       <>
         {restingBlockDefs.map((def, index) => {

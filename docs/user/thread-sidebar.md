@@ -41,13 +41,18 @@ If a turn fails because its workspace folder is missing, T3 pauses sending and s
 
 ### Persistent threads
 
-Press **∞ Persistent** in a thread's header (web and desktop) to leave that one thread responsible
-for its work across messages, restarts and model switches. Your other threads behave as usual, and
+Turn on **∞ Persistent** in a top-level thread's composer (web and desktop) to keep that thread
+working across messages, restarts and model switches. Your other threads behave as usual, and
 delegated tasks stay with the thread that started them. It stays on until you press it again, and
 a change applies from the thread's next turn, not to one already running. It changes neither the
 thread's delegation stance (Auto, Implement or Orchestrate) nor its permissions.
 
-Hover or focus the toggle to see what the thread is doing:
+On the console, the **∞** lever sits between the delegation switch and the model slider. Down
+with a dim **∞** means off. Up with a green **∞** means on. When held, the lever stays up and
+**∞** turns amber. In the standard and compact composers, look for the **∞** button beside the
+model picker. It's unfilled when off, filled when on and amber when held.
+
+Hover over the switch or focus it with the keyboard to see what the thread is doing:
 
 - **Working**: a turn is running.
 - **Resting**: the work is done, or the thread waits for a task, a child thread or a watched

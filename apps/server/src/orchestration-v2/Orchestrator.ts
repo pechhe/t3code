@@ -215,12 +215,11 @@ import {
   isDelegatedRecoverableFailure,
 } from "./DelegatedTaskRecovery.ts";
 import {
-  activeRunOf,
+  expiredRunOf,
   evaluateRunOnMessageDispatch,
   evaluateRunOnStop,
   isExclusiveRunStartCommand,
-  queuedRunMayPassDeadline,
-  runDeadlinePassed,
+  queuedRunEligibility,
   withoutThreadRun,
 } from "./arcRun.ts";
 import { dispatchAutonomousRun, dispatchAutonomousRunWake } from "./autonomousRunDispatch.ts";
@@ -2899,13 +2898,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       if (yield* cancelStaleQuestionWakes(projection)) {
         projection = yield* readCommandProjection(threadId, recentRuns);
       }
-      const autonomousRun = activeRunOf(projection.thread);
-      const eligible =
-        options?.userStarted !== true &&
-        autonomousRun !== undefined &&
-        runDeadlinePassed(autonomousRun, yield* DateTime.now)
-          ? (run: OrchestrationV2Run) => queuedRunMayPassDeadline(autonomousRun, run)
-          : undefined;
+      const eligible = options?.userStarted
+        ? undefined
+        : queuedRunEligibility(projection.thread, yield* DateTime.now);
       let storedQueuedRun =
         options?.queuedRunId === undefined
           ? nextQueuedRun(projection, eligible)
@@ -3953,8 +3948,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     )
       return;
     const now = yield* DateTime.now;
-    const run = activeRunOf(projection.thread);
-    if (run !== undefined && runDeadlinePassed(run, now)) return;
+    if (expiredRunOf(projection.thread, now)) return;
     const { messages } = projection;
     const unattended = new Set(
       messages

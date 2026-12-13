@@ -4,34 +4,79 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { useGT } from "gt-react";
-import { InfinityIcon } from "lucide-react";
+import { InfinityIcon, LoaderCircleIcon } from "lucide-react";
 import { useState } from "react";
 
 import { playKeyClick } from "~/lib/interfaceSounds";
 import { cn } from "~/lib/utils";
-import { useThreadShell } from "~/state/entities";
+import type { ThreadShell } from "~/types";
 import { threadEnvironment } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { DeviceLeverTrack } from "./device/DeviceLever";
 import { persistentStatus, threadOwnsItsWork } from "./threadPersistent.logic";
+import { useClientSettings } from "../../hooks/useSettings";
+import type { ChatComposerProps } from "./ChatComposer";
+import { shouldUseDeviceComposer } from "./device/deviceComposerMode.logic";
+
+export function useComposerSwitches(
+  props: Pick<
+    ChatComposerProps,
+    | "routeKind"
+    | "activeThreadShell"
+    | "routeThreadRef"
+    | "canOperateThread"
+    | "embedded"
+    | "deviceEnvironmentSwitch"
+  >,
+  isMobileViewport: boolean,
+  composerWidth: number | null,
+) {
+  const { routeKind, routeThreadRef, canOperateThread } = props;
+  const vanillaUi = useClientSettings((settings) => settings.vanillaUi);
+  const persistentShell =
+    routeKind === "server" && props.activeThreadShell && threadOwnsItsWork(props.activeThreadShell)
+      ? props.activeThreadShell
+      : null;
+  const deviceComposer = shouldUseDeviceComposer({
+    hasPersistentSwitch: persistentShell !== null,
+    vanillaUi,
+    isMobileViewport,
+    embedded: props.embedded,
+    composerWidth,
+    hasEnvironmentSwitch: Boolean(props.deviceEnvironmentSwitch),
+  });
+  const persistentControl = persistentShell ? (
+    <ThreadPersistentButton
+      key={`${routeThreadRef.environmentId}:${routeThreadRef.threadId}`}
+      threadRef={routeThreadRef}
+      shell={persistentShell}
+      canOperate={canOperateThread}
+      device={deviceComposer}
+    />
+  ) : null;
+  return { deviceComposer, persistentControl };
+}
 
 /**
- * The header's ∞ Persistent toggle, applied from the thread's next turn. It shows only the shell's
+ * The composer's ∞ Persistent toggle, applied from the thread's next turn. It shows only the shell's
  * state: a press stays busy until the shell shows it or the connection drops, so presses can't race
  * and another device's change shows as it arrives. Key it by thread so no press carries over.
  */
-export function ThreadPersistentButton(props: { threadRef: ScopedThreadRef; canOperate: boolean }) {
+function ThreadPersistentButton(props: {
+  threadRef: ScopedThreadRef;
+  shell: ThreadShell;
+  canOperate: boolean;
+  device: boolean;
+}) {
   const gt = useGT();
-  const shell = useThreadShell(props.threadRef);
+  const { shell } = props;
   const setPersistent = useOrchestrationCommand(threadEnvironment.setPersistent, {
     reportFailure: false,
   });
   const [sending, setSending] = useState(false);
-
-  // Children, side chats and moved threads answer to someone else, so the server refuses them.
-  if (shell == null || !threadOwnsItsWork(shell)) return null;
 
   const on = shell.persistent === true;
   const status = persistentStatus(shell);
@@ -79,44 +124,75 @@ export function ThreadPersistentButton(props: { threadRef: ScopedThreadRef; canO
     ? gt`Persistent stays on for this thread. Resting uses no model tokens.`
     : gt`Keep working across turns. May use more tokens.`;
 
+  const timing = shell.arcRun
+    ? gt`Changes apply next turn. The Arc controls continuation.`
+    : shell.autonomousRun
+      ? gt`Changes apply next turn. The run controls continuation.`
+      : gt`Changes apply next turn.`;
+  const control = {
+    "aria-label": gt`Persistent`,
+    "aria-description": `${stateLabel}. ${timing}`,
+    "aria-busy": sending || undefined,
+    "aria-disabled": !props.canOperate || undefined,
+    "data-composer-persistent": status,
+    onClick: () => void toggle(),
+  };
+  const icon = sending ? (
+    <LoaderCircleIcon aria-hidden="true" className="motion-safe:animate-spin" />
+  ) : (
+    <InfinityIcon aria-hidden="true" />
+  );
+
   return (
     <SharedTooltipTrigger
-      side="bottom"
       render={
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          aria-label={gt`Persistent`}
-          aria-pressed={on}
-          aria-busy={sending || undefined}
-          disabled={!props.canOperate}
-          onClick={() => void toggle()}
-          className={cn(
-            "shrink-0 [-webkit-app-region:no-drag]",
-            on &&
-              status !== "held" &&
-              // oxlint-disable-next-line shadcn/no-restyle -- The approved pressed treatment, as the Unattended button had.
-              "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary",
-            status === "held" &&
-              // oxlint-disable-next-line shadcn/no-restyle, shadcn/no-raw-colors -- The held treatment the paused run button had.
-              "border-amber-500/40 bg-amber-500/10 text-amber-600 hover:bg-amber-500/15 dark:text-amber-400",
-          )}
-        />
+        props.device ? (
+          <button
+            {...control}
+            type="button"
+            role="switch"
+            aria-checked={on}
+            onPointerDown={(event) => event.preventDefault()}
+            className={cn("device-switch device-persistent", !on && "device-switch--lower")}
+          />
+        ) : (
+          <Button
+            {...control}
+            type="button"
+            size="icon-xs"
+            variant={on ? "default" : "ghost-muted"}
+            aria-pressed={on}
+            className={cn(
+              status === "held" &&
+                // oxlint-disable-next-line shadcn/no-restyle, shadcn/no-raw-colors -- Match the held amber lamp on the console.
+                "border-amber-500 bg-amber-400 text-black hover:bg-amber-300",
+            )}
+          />
+        )
       }
       label={
         <span className="flex max-w-64 flex-col gap-0.5">
-          <span>
-            <span className="font-medium">{stateLabel}</span>
-            {" · "}
-            {hint}
+          <span className="font-medium">
+            {gt`Persistent`} · {sending ? gt`Saving…` : stateLabel}
           </span>
-          <span className="text-muted-foreground">{detail}</span>
+          <span>
+            {hint} {detail}
+          </span>
+          <span className="text-muted-foreground">{timing}</span>
         </span>
       }
     >
-      <InfinityIcon aria-hidden="true" />
-      {gt`Persistent`}
+      {props.device ? (
+        <>
+          {icon}
+          <DeviceLeverTrack
+            trackClassName="device-switch__track"
+            thumbClassName="device-switch__thumb"
+          />
+        </>
+      ) : (
+        icon
+      )}
     </SharedTooltipTrigger>
   );
 }

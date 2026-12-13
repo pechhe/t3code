@@ -1327,6 +1327,28 @@
   top: 27px;
 }
 
+/* Keep the slot level with the stance lever, with a single lamp above it. */
+.device-switch.device-persistent {
+  width: 34px;
+  margin-right: 12px;
+  gap: 2px;
+  padding-bottom: 19px;
+  color: var(--crt-ink-muted);
+}
+.device-persistent > svg {
+  width: 17px;
+  height: 17px;
+}
+.device-persistent[aria-checked="true"] {
+  color: var(--stance-auto);
+}
+.device-persistent[data-composer-persistent="held"] {
+  color: var(--stance-impl);
+}
+.device-persistent[aria-checked="true"] > svg {
+  filter: drop-shadow(0 0 3px color-mix(in oklch, currentColor 45%, transparent));
+}
+
 /* ---------------- Stance lever ---------------- */
 /* A three-position sibling of the machine switch, marked by icons alone: Orchestrate over
    the slot, Implement under it, Auto beside the knob's middle stop. */

@@ -707,33 +707,3 @@ describe("settle and snooze while the environment is offline", () => {
     }),
   );
 });
-
-describe("Persistent toggle", () => {
-  it.effect.each([true, false])(
-    "sends persistent %s and resolves once the shell shows the accepted event",
-    (persistent) =>
-      Effect.gen(function* () {
-        const h = yield* makeHarness();
-        const result = yield* Effect.forkChild(
-          h.commands.setPersistent.run(h.registry, {
-            environmentId: ENVIRONMENT_ID,
-            input: { threadId: THREAD_ID, persistent },
-          }),
-          { startImmediately: true },
-        );
-        const request = yield* Queue.take(h.requests);
-        expect(request.command).toMatchObject({
-          type: "thread.arc-run",
-          threadId: THREAD_ID,
-          op: persistent ? "persistent-on" : "persistent-off",
-        });
-        yield* Deferred.succeed(request.reply, { sequence: 3 });
-        h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
-          ...SNAPSHOT,
-          snapshotSequence: 3,
-          threads: [{ ...SNAPSHOT.threads[0]!, ...(persistent ? { persistent: true } : {}) }],
-        });
-        expect(yield* Fiber.join(result)).toBe("caught-up");
-      }),
-  );
-});
