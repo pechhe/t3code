@@ -16,6 +16,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as BrowserSession from "./BrowserSession.ts";
 import type * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -163,7 +164,7 @@ export const isReadOnlyClient = (client: McpClientCaller) =>
   client.access === "read-only" || client.access === "peer-threads";
 
 /** Thread callers default to their own thread; client callers need thread for tools that act as the caller. */
-export interface McpInvocationScope {
+export interface McpInvocationScope extends BrowserSession.BrowserGrants {
   readonly environmentId: EnvironmentId;
   readonly capabilities: ReadonlySet<McpCapability>;
   readonly issuedAt: number;
@@ -176,23 +177,6 @@ export interface McpInvocationScope {
   readonly managedBrowser?: true;
   readonly managedProjectId?: import("@t3tools/contracts").ProjectId;
   readonly taskBrowser?: import("@t3tools/contracts").AgentTaskBrowser;
-  /**
-   * Minted for a thread that may run bounded browser tasks (`ManagedBrowserAccess.ts`). It lists
-   * the `browser_task` tool; each call still rechecks the live thread, task and project.
-   */
-  readonly boundedBrowser?: true;
-  /**
-   * Set only on the derived scope bounded tools or a browser run act with, so their tabs have
-   * their own owner. A run's lane also names the run, so each run owns its tabs and context.
-   */
-  readonly browserLane?: "bounded" | "run";
-  readonly browserRunId?: string;
-  /**
-   * Minted beside a bounded-browser thread credential for `t3 browser run` in the agent's shell
-   * (`BrowserRuns.ts`). It reaches only the browser-run endpoint, which refuses every other
-   * credential of a thread.
-   */
-  readonly browserRunCredential?: true;
   /** The session tool endpoint this credential may use; absent on external client credentials. */
   readonly endpointKey?: string;
   /** The thread's listing profile; absent on external client credentials, which keep the full list. */
@@ -261,23 +245,10 @@ export const pendingUploadOwner = (scope: McpInvocationScope): string =>
 export const listsBoundedBrowser = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return scope?.boundedBrowser === true && scope.thread !== undefined && scope.client === undefined;
+  return BrowserSession.listsBounded(scope);
 };
 
-/**
- * The owner of a session's integrated tabs. Codex/OpenCode share sessions across threads, so
- * the thread id isolates them; the bounded lane keeps bounded tabs apart from the same
- * session's own preview tools.
- */
-export const browserOwnerKey = (
-  scope: Pick<
-    McpThreadInvocationScope,
-    "environmentId" | "thread" | "browserLane" | "browserRunId"
-  >,
-): string =>
-  `${scope.environmentId}\u0000${scope.thread.providerSessionId}\u0000${scope.thread.threadId}${
-    scope.browserLane === undefined ? "" : `\u0000${scope.browserLane}`
-  }${scope.browserLane === "run" ? `\u0000${scope.browserRunId ?? ""}` : ""}`;
+export const browserOwnerKey = BrowserSession.browserOwnerKey;
 
 /**
  * `McpSchema.EnabledWhen` for the device tools. A managed browser task lists them only with the
@@ -308,10 +279,7 @@ export const hiddenFromOutsideClients = (): boolean => {
 export const listsBrowserTools = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
-  return (
-    hiddenFromOutsideClients() &&
-    (scope === undefined || scope.endpointKey !== "reader" || scope.boundedBrowser === true)
-  );
+  return hiddenFromOutsideClients() && BrowserSession.listsBrowser(scope);
 };
 
 /** A thread-bound tool's listing: each of these hides it from outside clients. */

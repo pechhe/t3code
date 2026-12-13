@@ -28,6 +28,7 @@ import * as DecisionRouter from "../decisionRouting/DecisionRouter.ts";
 import type { McpThreadInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as Broker from "../mcp/PreviewAutomationBroker.ts";
+import { bindBrowserLogin } from "../mcp/BrowserLoginBinding.ts";
 import { inlineCopyPath, saveBrowserScreenshot } from "../preview/browserArtifacts.ts";
 import * as JourneyBrowserPolicy from "../preview/JourneyBrowserPolicy.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
@@ -621,16 +622,7 @@ export const layer = Layer.effect(
       ...(Option.isSome(journeys) ? { journeys: journeys.value } : {}),
       readLogin: logins.read,
       holdLogin: (scope, tabId, login) =>
-        browser
-          .holdTaskLogin({
-            threadId: scope.thread.threadId,
-            tabId,
-            agentSessionId: Broker.hostAssignmentKey(scope),
-            key: login.key,
-            value: login.value,
-            origins: login.origins,
-          })
-          .pipe(Effect.mapError((error) => denied(error.message))),
+        Effect.asVoid(bindBrowserLogin(browser, scope, tabId, login)),
       assertOwnedTab: (scope, tabId) =>
         broker
           .invoke<PreviewAutomationStatus>({

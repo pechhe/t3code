@@ -9,12 +9,19 @@ import {
   ServerBrowserOperationError,
   pngSize,
   secretShown,
-  secretVisible,
+  SECRET_VISIBLE_TAG,
   shrinkPng,
   targetLocator,
   targetPoint,
   withoutDataPayload,
 } from "./ServerBrowserPage.ts";
+
+const secretVisible = () =>
+  new ServerBrowserOperationError({
+    tag: SECRET_VISIBLE_TAG,
+    message:
+      "A saved login's value may show on the page, so the screenshot was refused (secret-visible).",
+  });
 
 const SECRET_AUTOCOMPLETE = ["current-password", "new-password", "one-time-code"];
 

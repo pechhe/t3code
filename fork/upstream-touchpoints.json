@@ -44,7 +44,7 @@
     },
     {
       "path": "apps/server/src/preview/ServerBrowser.ts",
-      "maxChangedLines": 784,
+      "maxChangedLines": 735,
       "reason": "Upstream server-side browser host; keep fork browser features in sibling preview modules."
     },
     {
@@ -69,7 +69,7 @@
     },
     {
       "path": "apps/server/src/preview/ServerBrowserPage.ts",
-      "maxChangedLines": 402,
+      "maxChangedLines": 234,
       "reason": "Upstream preview page driver; keep fork browser actions in sibling preview modules."
     },
     {

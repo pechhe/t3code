@@ -485,13 +485,13 @@ Retire when: a decision-driven browser path ships and carries its own acceptance
 
 ### bounded-browser-tasks
 
-Constrain browser tasks to declared steps, allowed origins and an isolated integrated tab. Preserve validation, evidence, redaction, cancellation and fault recovery. [Checks](../docs/internals/browser-sessions.md#bounded-browser-operations)
+Constrain browser tasks to declared steps, allowed origins and an isolated integrated tab. Preserve validation, evidence, redaction and cancellation. Hold the lease through quiescence before reuse. [Checks](../docs/internals/browser-sessions.md#bounded-browser-operations)
 
 Retire when: upstream ships an equivalent bounded task capability, or managed agents stop using it.
 
 ### browser-script-runs
 
-Run headless scripts in server-owned, isolated sessions across providers. Bound time and output, keep sign-in scoped and clean up. [Checks](../docs/internals/browser-sessions.md#script-runs)
+Run headless scripts in server-owned, isolated sessions across providers. Bound time and output, bind sign-in to the integrated owner and close only the run’s tabs. [Checks](../docs/internals/browser-sessions.md#script-runs)
 
 Retire when: upstream ships a scripted browser lane every provider can reach, or Henry drops scripted agent browsing.
 

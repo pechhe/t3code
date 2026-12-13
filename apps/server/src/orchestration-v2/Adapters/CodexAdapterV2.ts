@@ -163,7 +163,11 @@ import {
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as SlipJayGuard from "../../project/SlipJayGuard.ts";
 import { managedBrowserSessionTools } from "../../mcp/toolkits/browser/toolNames.ts";
-import { CODEX_HARNESS_EXTRAS_OFF, codexTurnInstructionListing } from "./CodexToolListing.ts";
+import {
+  CODEX_HARNESS_EXTRAS_OFF,
+  codexTurnInstructionListing,
+  codexAgentCommandEnvironmentConfig,
+} from "./CodexToolListing.ts";
 import { withManagedMcpServersDisabled, withStableUsageIdentity } from "./CodexManagedSession.ts";
 import { codexSandboxTempConfig, makeCodexSandboxTempDirs } from "./CodexManagedTempDirs.ts";
 import * as AgentMcpServers from "@t3tools/provider-core/server/AgentMcpServers";
@@ -2060,20 +2064,6 @@ function readCodexProtocolPath(value: unknown, ...path: ReadonlyArray<string>): 
 /** Codex sets this on every command it starts, to that command's item id. */
 const CODEX_COMMAND_ITEM_ENV = "CODEX_TOOL_CALL_ID";
 const CODEX_THREAD_ENV_CONFIG_KEY = `shell_environment_policy.set.${PortScanner.AGENT_THREAD_ENV}`;
-
-/**
- * The agent's own commands' browser-run endpoint and credential, set beside the thread id so
- * `t3 browser run` acts as this thread. Never the session's own MCP bearer.
- */
-const codexAgentCommandEnvironmentConfig = (
-  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
-): Readonly<Record<string, string>> =>
-  Object.fromEntries(
-    Object.entries(McpProviderSession.agentCommandEnvironment(mcpSession)).map(([name, value]) => [
-      `shell_environment_policy.set.${name}`,
-      value,
-    ]),
-  );
 
 /**
  * One app-server serves every Codex thread on an instance, so each frame is routed to the

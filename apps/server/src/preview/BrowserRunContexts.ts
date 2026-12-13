@@ -1,4 +1,7 @@
-import type { BrowserContext } from "playwright-core";
+// @effect-diagnostics globalDate:off - Playwright callbacks run outside the Effect runtime.
+import type { BrowserContext, Page } from "playwright-core";
+import type { PreviewAutomationRequest, PreviewAutomationConsoleEntry } from "@t3tools/contracts";
+import { ServerBrowserOperationError } from "./ServerBrowserPage.ts";
 
 /**
  * A browser run's tabs share one managed context, so a sign-in carries across its pages and
@@ -6,6 +9,40 @@ import type { BrowserContext } from "playwright-core";
  * run's owner key; the entry goes when the context closes with the run's last tab.
  */
 export class BrowserRunContexts {
+  managed(
+    run: boolean | undefined,
+    owner: string | undefined,
+    create: () => Promise<BrowserContext>,
+  ) {
+    return run && owner !== undefined ? this.contextFor(owner, create) : create();
+  }
+  captureErrors(page: Page, record: (entry: PreviewAutomationConsoleEntry) => void) {
+    if (this.holds(page.context()))
+      page.on("pageerror", (error) => {
+        record({
+          level: "pageerror",
+          text: `${error.name}: ${error.message}`.slice(0, 2_000),
+          timestamp: new Date().toISOString(),
+        });
+      });
+  }
+  allowsScriptOperation(request: PreviewAutomationRequest, owner: string) {
+    // A browser run's script may run page code and upload, but no page code once a saved
+    // login is held on the tab: redaction cannot follow a value the page code transformed.
+    const runLaneOperation =
+      request.browserLane === "run" && ["evaluate", "upload"].includes(request.operation);
+    if (runLaneOperation && request.operation === "evaluate") {
+      try {
+        this.usePageCode(owner);
+      } catch (error) {
+        throw new ServerBrowserOperationError({
+          tag: "PreviewAutomationExecutionError",
+          message: (error as Error).message,
+        });
+      }
+    }
+    return runLaneOperation;
+  }
   readonly #starting = new Map<string, Promise<BrowserContext>>();
   readonly #ready = new Map<string, BrowserContext>();
   readonly #scripts = new Map<string, Array<string>>();

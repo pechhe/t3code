@@ -25,6 +25,7 @@ import * as NetAddress from "effect/net/NetAddress";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as BrowserSession from "./BrowserSession.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import { listsPullRequestLinking } from "@t3tools/provider-core/server/runtimeInstructions";
 import { agentPolicyRoot } from "../agents/agentPolicyRoot.ts";
@@ -147,19 +148,6 @@ const mcpEndpointOrigin = (address: HttpServer.HttpServer["Service"]["address"])
     ? `http://${getHttpMcpEndpointHost(address.address)}:${address.port}`
     : "http://127.0.0.1";
 
-/** What a browser-run credential carries: the thread's identity and its bounded-browser grant. */
-const browserRunScope = (
-  scope: McpInvocationContext.McpThreadInvocationScope,
-): McpInvocationContext.McpThreadInvocationScope => {
-  const { endpointKey: _endpointKey, ...rest } = scope;
-  return {
-    ...rest,
-    capabilities: new Set<McpInvocationContext.McpCapability>(["preview"]),
-    boundedBrowser: true,
-    browserRunCredential: true,
-  };
-};
-
 const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
   options: McpSessionRegistryOptions = {},
 ) {
@@ -192,13 +180,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
                   scope.managedBrowser === true && scope.browserBackends?.default === "integrated";
                 if (Option.isSome(phi) && !integrated)
                   yield* phi.value.releaseSession(session.providerSessionId);
-                // Bounded tabs have their own owner, and close with the credential whatever its backend.
-                const owners = [
-                  ...(integrated ? [McpInvocationContext.browserOwnerKey(scope)] : []),
-                  ...(scope.boundedBrowser === true
-                    ? [McpInvocationContext.browserOwnerKey({ ...scope, browserLane: "bounded" })]
-                    : []),
-                ];
+                const owners = BrowserSession.integratedOwners(scope, integrated);
                 if (Option.isSome(previews) && owners.length > 0) {
                   const { sessions: tabs } = yield* previews.value.list({
                     threadId: session.threadId,
@@ -247,6 +229,10 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     digest
       .digest(Digest.sha256, new TextEncoder().encode(token))
       .pipe(Effect.map(bytesToHex), Effect.orDie);
+  const mint = Effect.gen(function* () {
+    const raw = yield* random.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
+    return { raw, hash: yield* hashToken(raw) };
+  });
 
   // An expired credential stays until revoked so a trusted touch can restore it, but its browser
   // resources are released once it expires. A touch that restores it clears the mark.
@@ -282,8 +268,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
       const issuedAlive = yield* currentAliveMark;
       yield* expireDead(issuedAlive);
       const providerSessionId = yield* random.uuidV4();
-      const rawToken = yield* random.randomBytes(32).pipe(Effect.map(tokenFromBytes), Effect.orDie);
-      const tokenHash = yield* hashToken(rawToken);
+      const { raw: rawToken, hash: tokenHash } = yield* mint;
       const managedBrowser = request.managedBrowser === true;
       const browserToolsAvailable = managedBrowser || (request.browserToolsAvailable ?? true);
       const boundedBrowser = request.boundedBrowser === true;
@@ -355,24 +340,13 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           ? {}
           : { phiBrowserSkillDirectory: request.phiBrowserSkillDirectory }),
       };
-      // The agent's own commands get a second credential that reaches only the browser-run
-      // endpoint, so a token in its shell cannot call any other T3 tool. It shares the provider
-      // session, so revoking the session revokes it too.
-      const runCredential = boundedBrowser
-        ? yield* Effect.gen(function* () {
-            const raw = yield* random
-              .randomBytes(32)
-              .pipe(Effect.map(tokenFromBytes), Effect.orDie);
-            return { raw, hash: yield* hashToken(raw) };
-          })
-        : undefined;
+      const run = yield* BrowserSession.issueBrowserRun(scope, browserRunEndpoint, mint);
       yield* SynchronizedRef.update(state, ({ records }) => {
         const next = new Map(records);
         next.set(tokenHash, { tokenHash, scope, lastAlive: issuedAlive, expired: false });
-        if (runCredential !== undefined)
-          next.set(runCredential.hash, {
-            tokenHash: runCredential.hash,
-            scope: browserRunScope(scope),
+        if (run.credential)
+          next.set(run.credential.tokenHash, {
+            ...run.credential,
             lastAlive: issuedAlive,
             expired: false,
           });
@@ -393,14 +367,7 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           browserToolsAvailable: scope.capabilities.has("preview"),
           ...(managedBrowser ? { managedBrowser: true } : {}),
           ...(boundedBrowser ? { boundedBrowser: true } : {}),
-          // The endpoint alone still marks an agent's command, so `t3 browser run` refuses there
-          // instead of signing in as the machine's owner.
-          browserRunEnvironment: {
-            [McpProviderSession.BROWSER_RUN_URL_ENV]: browserRunEndpoint,
-            ...(runCredential === undefined
-              ? {}
-              : { [McpProviderSession.BROWSER_RUN_TOKEN_ENV]: runCredential.raw }),
-          },
+          browserRunEnvironment: run.environment,
           ...(request.delegated === true ? { delegated: true } : {}),
           ...(request.agentRole === undefined ? {} : { delegatedRole: request.agentRole }),
           ...Option.match(yield* agentPolicyRoot, {
@@ -445,14 +412,11 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
     const alive = yield* currentAliveMark;
     yield* expireDead(alive);
     const { records } = yield* SynchronizedRef.get(state);
-    let result: "expired" | "revoked" = "revoked";
-    for (const record of records.values()) {
-      if (record.scope.thread.providerSessionId !== providerSessionId) continue;
-      if (!record.expired && idleMs(record.lastAlive, alive) <= livenessWindowMs)
-        return "live" as const;
-      result = "expired";
-    }
-    return result;
+    return BrowserSession.credentialState(
+      records.values(),
+      providerSessionId,
+      (record) => idleMs(record.lastAlive, alive) <= livenessWindowMs,
+    );
   });
 
   const touch: McpSessionRegistryShape["touch"] = Effect.fn("McpSessionRegistry.touch")(

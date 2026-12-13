@@ -104,6 +104,12 @@ export const projectAllowsBoundedBrowser = (settings: {
 }) =>
   settings.enableAgentBrowserAccess && settings.agentBrowserBackends.enabled.includes("integrated");
 
+export const grantsBoundedBrowser = (
+  thread: Parameters<typeof boundedBrowserEligible>[0],
+  settings: Parameters<typeof projectAllowsBoundedBrowser>[0],
+  unresolvedOverride = false,
+) => boundedBrowserEligible(thread) && !unresolvedOverride && projectAllowsBoundedBrowser(settings);
+
 const BOUNDED_BACKENDS: AgentBrowserBackends = { enabled: ["integrated"], default: "integrated" };
 
 /**

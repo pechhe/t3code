@@ -24,6 +24,7 @@ import * as BrowserLogins from "../../../secrets/BrowserLogins.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
+import { bindBrowserLogin } from "../../BrowserLoginBinding.ts";
 import { unavailable } from "../../threadAccess.ts";
 import { invoke, invokeTargeted } from "../preview/handlers.ts";
 import { BrowserRunSnapshotToolkit, BrowserRunToolkit } from "./tools.ts";
@@ -86,14 +87,7 @@ export const layer = McpToolAccess.toLayer(
           const login = yield* logins
             .read(key)
             .pipe(Effect.mapError((error) => denied(error.message)));
-          const owner = {
-            threadId: scope.thread.threadId,
-            tabId,
-            agentSessionId: PreviewAutomationBroker.hostAssignmentKey(scope),
-          };
-          yield* browser
-            .holdTaskLogin({ ...owner, key: login.key, value: login.value, origins: login.origins })
-            .pipe(Effect.mapError((error) => denied(error.message)));
+          const owner = yield* bindBrowserLogin(browser, scope, tabId, login);
           const lessee = { ...owner, lease: yield* random.uuidV4() };
           yield* browser
             .acquireTaskLease(lessee)

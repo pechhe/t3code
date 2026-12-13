@@ -86,11 +86,7 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
-import {
-  boundedBrowserEligible,
-  isManagedBrowserTask,
-  projectAllowsBoundedBrowser,
-} from "../mcp/ManagedBrowserAccess.ts";
+import { grantsBoundedBrowser, isManagedBrowserTask } from "../mcp/ManagedBrowserAccess.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -688,7 +684,6 @@ export const layerWithOptions = (
               enabled: [selectedBrowser.backend],
               default: selectedBrowser.backend,
             };
-            const boundedEligible = boundedBrowserEligible(thread);
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
@@ -715,8 +710,7 @@ export const layerWithOptions = (
                   taskBrowser: selectedBrowser,
                   phiBrowserSkillDirectory: settings.phiBrowserSkillDirectory,
                   managedBrowser,
-                  boundedBrowser:
-                    boundedEligible && !browserOverridden && projectAllowsBoundedBrowser(settings),
+                  boundedBrowser: grantsBoundedBrowser(thread, settings, browserOverridden),
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
@@ -736,7 +730,7 @@ export const layerWithOptions = (
               phiBrowserSkillDirectory: settings.phiBrowserSkillDirectory,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
               managedBrowser,
-              boundedBrowser: boundedEligible && projectAllowsBoundedBrowser(effective),
+              boundedBrowser: grantsBoundedBrowser(thread, effective),
               tools: yield* withEnvironmentReferences(
                 threadId,
                 resolveAgentTools(settings, thread.projectId, thread.toolOverrides),

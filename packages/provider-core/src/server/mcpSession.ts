@@ -6,6 +6,7 @@ import type {
   ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
+import type { BrowserCommandGrant } from "./browserCommand.ts";
 
 /**
  * Sent by MCP clients that cannot defer tools themselves. `"deferred"` lists a core set plus
@@ -53,7 +54,7 @@ export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
   fingerprint: "",
 };
 
-export interface McpProviderSessionConfig {
+export interface McpProviderSessionConfig extends BrowserCommandGrant {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly providerSessionId: string;
@@ -67,11 +68,6 @@ export interface McpProviderSessionConfig {
    * managed task may attach it while no other T3 tool reaches the task.
    */
   readonly managedBrowser?: boolean;
-  /**
-   * The session may run bounded `browser_task` jobs: every editor while its project allows them,
-   * and a read-only task whose role policy grants them.
-   */
-  readonly boundedBrowser?: boolean;
   /**
    * A delegated child: it gets the short child instructions instead of the parent's
    * orchestration sections, whatever its permission class lists.
@@ -91,12 +87,6 @@ export interface McpProviderSessionConfig {
   /** Capabilities the credential grants ("preview", "device"). */
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
-  /**
-   * For the agent's own commands: the browser-run endpoint (`BROWSER_RUN_URL_ENV`), and where the
-   * session may run bounded browser tasks a credential that reaches only it
-   * (`BROWSER_RUN_TOKEN_ENV`), so `t3 browser run` acts as this thread or refuses.
-   */
-  readonly browserRunEnvironment?: Readonly<Record<string, string>>;
   /** True while a delegated task this thread started will wake it with its result. */
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** The user's servers and skill switches; absent means none. */
@@ -117,18 +107,12 @@ export interface McpProviderSessionConfig {
   ) => Effect.Effect<string | undefined>;
 }
 
-/** Where `t3 browser run` in an agent's command reaches the server, and as whom. */
-export const BROWSER_RUN_URL_ENV = "T3_BROWSER_RUN_URL";
-export const BROWSER_RUN_TOKEN_ENV = "T3_BROWSER_RUN_TOKEN";
-/** The server path `t3 browser run` talks to, with either credential. */
-export const BROWSER_RUN_PATH = "/mcp/browser-run";
-
-/** The variables an agent's own commands get beside the provider's environment. */
-export function agentCommandEnvironment(
-  config: Pick<McpProviderSessionConfig, "browserRunEnvironment"> | undefined,
-): Readonly<Record<string, string>> {
-  return config?.browserRunEnvironment ?? {};
-}
+export {
+  agentCommandEnvironment,
+  BROWSER_RUN_URL_ENV,
+  BROWSER_RUN_TOKEN_ENV,
+  BROWSER_RUN_PATH,
+} from "./browserCommand.ts";
 
 export function withAgentDeviceEnvironment(
   base: NodeJS.ProcessEnv,

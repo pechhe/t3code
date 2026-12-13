@@ -1,4 +1,18 @@
-import type * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
+
+/**
+ * The agent's own commands' browser-run endpoint and credential, set beside the thread id so
+ * `t3 browser run` acts as this thread. Never the session's own MCP bearer.
+ */
+export const codexAgentCommandEnvironmentConfig = (
+  mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
+): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries(McpProviderSession.agentCommandEnvironment(mcpSession)).map(([name, value]) => [
+      `shell_environment_policy.set.${name}`,
+      value,
+    ]),
+  );
 
 /**
  * What a turn's instructions may describe. It follows the endpoint's listing, not

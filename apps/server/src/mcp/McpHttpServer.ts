@@ -1,4 +1,5 @@
 import * as McpForkToolRegistration from "./McpForkToolRegistration.ts";
+import { snapshotImageRequest } from "./taskImages.ts";
 import { makeSessionToolkits } from "./McpSessionToolkits.ts";
 import { listedForReadOnly } from "./McpToolListingPolicy.ts";
 import { PreviewScreenshotSaveError } from "../preview/browserArtifacts.ts";
@@ -90,6 +91,7 @@ import {
 } from "../telemetry/ProviderDimensions.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as BrowserSession from "./BrowserSession.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolExposure from "./McpToolExposure.ts";
 import * as ToolFailures from "./ToolFailures.ts";
@@ -484,19 +486,11 @@ const makeMcpAuthMiddleware = Effect.fn("McpHttpServer.makeAuthMiddleware")(
             offerOAuth: Option.isSome(clients) && !looksLikeProviderToken(token),
           });
         }
-        // A browser-run credential reaches only its endpoint, which also takes an outside
-        // client's session (`t3 browser run` outside a thread) and no other thread credential.
-        const onRightEndpoint =
-          endpoint === "browser-run"
-            ? invocation.browserRunCredential === true ||
-              (invocation.thread === undefined && invocation.client !== undefined)
-            : invocation.browserRunCredential !== true &&
-              (endpoint === "managed-browser"
-                ? invocation.managedBrowser === true
-                : endpoint === "general"
-                  ? invocation.managedBrowser !== true && invocation.endpointKey === undefined
-                  : invocation.managedBrowser !== true &&
-                    invocation.endpointKey === sessionEndpoint);
+        const onRightEndpoint = BrowserSession.onRightEndpoint(
+          invocation,
+          endpoint,
+          sessionEndpoint,
+        );
         if (!onRightEndpoint) {
           yield* Effect.logWarning("rejected MCP request on the wrong endpoint", {
             endpoint,
@@ -504,14 +498,14 @@ const makeMcpAuthMiddleware = Effect.fn("McpHttpServer.makeAuthMiddleware")(
           });
           return unauthorized({ request, presentedToken: true, offerOAuth: false });
         }
-        const runId =
-          endpoint === "browser-run" ? request.headers[BrowserRuns.BROWSER_RUN_HEADER] : undefined;
         const asked = withModeLimit(
           withLinkLabel(
             withSenderThread(
-              runId === undefined || runId.length === 0 || runId.length > 128
-                ? invocation
-                : { ...invocation, browserRunId: runId },
+              BrowserSession.withRunId(
+                invocation,
+                endpoint,
+                request.headers[BrowserRuns.BROWSER_RUN_HEADER],
+              ),
               request,
             ),
             request,
@@ -893,8 +887,15 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
                 readonly fullScreenshot?: { readonly data: string };
               };
               const { screenshot, fullScreenshot, ...page } = snapshot;
-              const requestedImage = payload?.includeImage === true;
-              const needsPixels = payload?.save === true || requestedImage;
+              const {
+                includeImage,
+                needsPixels,
+                metadata: imageMetadata,
+              } = snapshotImageRequest(
+                screenshot,
+                payload?.includeImage === true,
+                payload?.save === true,
+              );
               if (
                 needsPixels &&
                 screenshot !== undefined &&
@@ -918,8 +919,6 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
                         : png,
                     )
                   : undefined;
-              // Providers replay images on later requests, and some reject them; include images only when requested.
-              const includeImage = requestedImage && png !== undefined;
               if (screenshotPath !== undefined && !includeImage) {
                 const saved = {
                   url: cutText(snapshot.url, MAX_SNAPSHOT_IDENTIFIER_CHARS),
@@ -933,15 +932,7 @@ const registerPreviewSnapshot = Effect.fn("McpHttpServer.registerPreviewSnapshot
               }
               const metadata = {
                 ...page,
-                ...(screenshot === undefined
-                  ? {}
-                  : {
-                      screenshot: {
-                        mimeType: "image/png" as const,
-                        width: screenshot.width,
-                        height: screenshot.height,
-                      },
-                    }),
+                ...imageMetadata,
                 ...(screenshotPath === undefined ? {} : { screenshotPath }),
               };
               const bounded = boundSnapshotMetadata(metadata);

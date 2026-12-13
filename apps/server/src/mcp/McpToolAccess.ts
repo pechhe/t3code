@@ -26,9 +26,9 @@ import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
-import { usingRun } from "../browserRuns/BrowserRunAccess.ts";
+import { boundedHandler, recordedHandler, runHandler } from "./BrowserToolAccess.ts";
 import type * as BrowserRuns from "../browserRuns/BrowserRuns.ts";
-import * as BrowserTaskCalls from "../browserTasks/BrowserTaskCalls.ts";
+import type * as BrowserTaskCalls from "../browserTasks/BrowserTaskCalls.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -39,7 +39,6 @@ import {
 } from "./linkOrigin.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import {
-  assertBoundedBrowserCaller,
   assertManagedBrowserCaller,
   assertProjectBrowserAccess,
   drivesOwnBrowser,
@@ -327,70 +326,18 @@ export const cleansUpAsManagedBrowser = <P, A, E, R>(
 
 /** A bounded browser call acts with its derived scope: the thread's own bounded integrated lane. */
 export const asBoundedBrowser = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>
-  declare(
-    (params: P) =>
-      assertBoundedBrowserCaller({ checkSettings: true }).pipe(
-        Effect.flatMap(({ scope }) =>
-          Effect.provideService(handle(params), McpInvocationContext.McpInvocationContext, scope),
-        ),
-      ),
-    undefined,
-  );
+  declare(boundedHandler(handle, true), undefined);
 
 /** A bounded task leaves one record however it ends, including a call refused before it runs. */
 export const asRecordedBoundedTask = <P, E, R>(
   calls: Option.Option<BrowserTaskCalls.BrowserTaskCalls["Service"]>,
   handle: (params: P) => Effect.Effect<PreviewTaskResult, E, R>,
-) =>
-  declare(
-    (params: P) =>
-      McpInvocationContext.McpInvocationContext.pipe(
-        Effect.flatMap((invocation) =>
-          BrowserTaskCalls.recorded(
-            calls,
-            invocation,
-            params,
-            assertBoundedBrowserCaller({ checkSettings: true }).pipe(
-              Effect.flatMap(({ scope }) =>
-                Effect.provideService(
-                  handle(params),
-                  McpInvocationContext.McpInvocationContext,
-                  scope,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    undefined,
-  );
+) => declare(recordedHandler(calls, handle), undefined);
 
 /** Closing a bounded tab or cancelling its task stays possible after browser access is revoked. */
 export const cleansUpAsBoundedBrowser = <P, A, E, R>(
   handle: (params: P) => Effect.Effect<A, E, R>,
-) =>
-  declare(
-    (params: P) =>
-      assertBoundedBrowserCaller({ checkSettings: false }).pipe(
-        Effect.flatMap(({ scope }) =>
-          Effect.provideService(handle(params), McpInvocationContext.McpInvocationContext, scope),
-        ),
-      ),
-    undefined,
-  );
-
-/** A result's size against a browser run's output limit; screenshot bytes go to files, not output. */
-const browserRunResultBytes = (result: unknown): number => {
-  try {
-    return Buffer.byteLength(
-      JSON.stringify(result, (key, value) =>
-        key === "screenshot" || key === "fullScreenshot" ? undefined : value,
-      ) ?? "",
-    );
-  } catch {
-    return 0;
-  }
-};
+) => declare(boundedHandler(handle, false), undefined);
 
 /**
  * A call inside a browser run acts with the run's own scope (its lane, its tabs and context), after
@@ -399,43 +346,13 @@ const browserRunResultBytes = (result: unknown): number => {
 export const inBrowserRun = <P, A, E, R>(
   runs: BrowserRuns.BrowserRuns["Service"],
   handle: (params: P) => Effect.Effect<A, E, R>,
-) =>
-  outsideClientsToo(
-    declare(
-      (params: P) =>
-        usingRun(runs, { checkSettings: true }).pipe(
-          Effect.flatMap((run) =>
-            Effect.provideService(
-              handle(params),
-              McpInvocationContext.McpInvocationContext,
-              run.scope,
-            ).pipe(Effect.tap((result) => runs.charge(run.runId, browserRunResultBytes(result)))),
-          ),
-        ),
-      undefined,
-    ),
-  );
+) => outsideClientsToo(declare(runHandler(runs, handle, false), undefined));
 
 /** Closing a run's tab stays possible after browser access is turned off. */
 export const cleansUpInBrowserRun = <P, A, E, R>(
   runs: BrowserRuns.BrowserRuns["Service"],
   handle: (params: P) => Effect.Effect<A, E, R>,
-) =>
-  outsideClientsToo(
-    declare(
-      (params: P) =>
-        usingRun(runs, { checkSettings: false }).pipe(
-          Effect.flatMap((run) =>
-            Effect.provideService(
-              handle(params),
-              McpInvocationContext.McpInvocationContext,
-              run.scope,
-            ),
-          ),
-        ),
-      undefined,
-    ),
-  );
+) => outsideClientsToo(declare(runHandler(runs, handle, true), undefined));
 
 /** Opening and closing a run: the handler checks the caller itself (`BrowserRunAccess.ts`). */
 export const managesBrowserRun = <P, A, E, R>(handle: (params: P) => Effect.Effect<A, E, R>) =>

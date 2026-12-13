@@ -264,7 +264,7 @@ import {
 } from "@t3tools/provider-core/server/mcpToolPresentation";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
-  BOUNDED_BROWSER_TOOL_NAMES,
+  claudeBoundedTools,
   MANAGED_BROWSER_TOOL_NAMES,
 } from "../../mcp/toolkits/browser/toolNames.ts";
 import * as AgentMcpServers from "@t3tools/provider-core/server/AgentMcpServers";
@@ -3142,10 +3142,6 @@ export const CLAUDE_T3_MCP_TOOL_WILDCARD = "mcp__t3-code__*";
 export const CLAUDE_MANAGED_BROWSER_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
   MANAGED_BROWSER_TOOL_NAMES.map((name) => `mcp__t3-code__${name}`);
 
-/** A managed leaf granted bounded browser tasks pre-approves only those tools. */
-const CLAUDE_BOUNDED_BROWSER_MCP_ALLOWED_TOOLS: ReadonlyArray<string> =
-  BOUNDED_BROWSER_TOOL_NAMES.map((name) => `mcp__t3-code__${name}`);
-
 // Keep in sync with OrchestratorToolkit Tool.Readonly annotations; ClaudeAdapterV2.test.ts checks this.
 export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__agent_roles",
@@ -3199,7 +3195,6 @@ export function claudeMcpQueryOverrides(input: {
   readonly sdkSettings?: ClaudeSdkSettings;
 } {
   const managedBrowser = input.mcpSession?.managedBrowser === true;
-  const boundedBrowser = input.mcpSession?.boundedBrowser === true;
   const session = input.mcpSession;
   const agentServers = input.agentServers ?? [];
   if (session === undefined && agentServers.length === 0) {
@@ -3210,10 +3205,7 @@ export function claudeMcpQueryOverrides(input: {
     session === undefined
       ? []
       : managedBrowser
-        ? [
-            ...CLAUDE_MANAGED_BROWSER_MCP_ALLOWED_TOOLS,
-            ...(boundedBrowser ? CLAUDE_BOUNDED_BROWSER_MCP_ALLOWED_TOOLS : []),
-          ]
+        ? [...CLAUDE_MANAGED_BROWSER_MCP_ALLOWED_TOOLS, ...claudeBoundedTools(session)]
         : input.managedAgent !== true && input.readOnlySandbox
           ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
           : [CLAUDE_T3_MCP_TOOL_WILDCARD];

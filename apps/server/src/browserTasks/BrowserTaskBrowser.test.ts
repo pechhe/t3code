@@ -47,6 +47,14 @@ import * as BrowserTaskService from "./BrowserTaskService.ts";
 import * as BrowserLogins from "../secrets/BrowserLogins.ts";
 import { boundedBrowserScope } from "../mcp/ManagedBrowserAccess.ts";
 import { bindingSatisfied, pageModelFromSnapshot, resolveTarget } from "./pageModel.ts";
+import * as BrowserRuns from "../browserRuns/BrowserRuns.ts";
+import * as BrowserTaskCalls from "./BrowserTaskCalls.ts";
+import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
+import * as SqlClient from "effect/sql/SqlClient";
+import * as TestClock from "effect/testing/TestClock";
+import createCalls from "../persistence/Migrations/116_BrowserTaskCalls.ts";
+import createRuns from "../persistence/Migrations/139_BrowserScriptRuns.ts";
+import { vi } from "vite-plus/test";
 
 /** The locator for the element a snapshot's accessibility tree names. */
 const selectorNamed = (
@@ -575,6 +583,119 @@ const openTab = (url: string) =>
   });
 
 describe.skipIf(browserPath === null)("browser tasks", () => {
+  it.live("expires another session's script while a cancelled job is still draining", () =>
+    withFixture((fixture) =>
+      Effect.gen(function* () {
+        yield* createCalls;
+        yield* createRuns;
+        const sql = yield* SqlClient.SqlClient;
+        const calls = yield* BrowserTaskCalls.BrowserTaskCalls;
+        const runs = yield* BrowserRuns.BrowserRuns;
+        const manager = yield* Manager.PreviewManager;
+        const browser = yield* ServerBrowser.ServerBrowser;
+        const tasks = yield* BrowserTaskService.BrowserTaskService;
+        const broker = yield* Broker.PreviewAutomationBroker;
+        const projectId = ProjectId.make("project-browser-task");
+        const job = boundedBrowserScope(
+          { ...scope, browserBackends: { enabled: ["integrated", "phi"], default: "phi" } },
+          projectId,
+        );
+        const caller = { ...job, thread: { ...job.thread, providerSessionId: "script-session" } };
+        const clock = yield* TestClock.make();
+        const script = yield* runs
+          .open({ caller, projectId, browserScope: () => caller, timeLimitSeconds: 30 })
+          .pipe(Effect.provideService(Clock.Clock, clock));
+        const open = (scope: McpThreadInvocationScope, path: string) =>
+          broker
+            .invoke<PreviewAutomationStatus>({
+              scope,
+              operation: "open",
+              input: { url: fixture.origin + path, reuseExistingTab: false, open: false },
+            })
+            .pipe(Effect.map((status) => PreviewTabId.make(status.tabId!)));
+        yield* Effect.yieldNow;
+        const tabId = yield* open(job, "/form");
+        const other = yield* open(script.scope, "/doc");
+        yield* runs.noteTab(script.runId, other);
+        expect((yield* runs.use(job, script.runId).pipe(Effect.flip)).code).toBe(
+          "capability_denied",
+        );
+        expect(job.taskBrowser?.backend).toBe("integrated");
+        expect(script.scope.taskBrowser?.backend).toBe("integrated");
+        const released = yield* Deferred.make<void>();
+        const release = browser.releaseTaskLease;
+        const spy = vi
+          .spyOn(browser, "releaseTaskLease")
+          .mockImplementation((input) =>
+            release(input).pipe(Effect.tap(() => Deferred.succeed(released, undefined))),
+          );
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            fixture.releaseHold();
+            spy.mockRestore();
+          }),
+        );
+        fixture.script.push("save");
+        const task = request({
+          requestId: "draining",
+          tabId,
+          goal: "Save the form",
+          submit: { id: "save", target: { role: "button", name: "Save" } },
+          checks: [{ id: "saved", kind: "text", includes: "Saved", expect: "present" }],
+        });
+        const running = yield* BrowserTaskCalls.recorded(
+          Option.some(calls),
+          job,
+          task,
+          tasks.run({ scope: job, request: task, authorize: Effect.void }),
+        ).pipe(Effect.forkChild);
+        yield* Effect.raceFirst(
+          Deferred.await(fixture.holding),
+          Fiber.join(running).pipe(Effect.flatMap((result) => Effect.die(result))),
+        );
+        const [cancelled] = yield* Effect.all(
+          [tasks.cancel({ scope: job, requestId: task.requestId }), clock.adjust("31 seconds")],
+          { concurrency: "unbounded" },
+        );
+        expect(cancelled.continuation.state).toBe("leased");
+        expect((yield* Fiber.join(running)).status).toBe("cancelled");
+        expect(
+          (yield* manager.list({ threadId: job.thread.threadId })).sessions.map((tab) => tab.tabId),
+        ).toEqual([tabId]);
+        expect(yield* sql`SELECT outcome,tabs FROM browser_script_runs`).toEqual([
+          { outcome: "time-limit", tabs: 1 },
+        ]);
+        expect(yield* sql`SELECT outcome FROM browser_task_calls`).toEqual([
+          { outcome: "cancelled" },
+        ]);
+        const inspect = broker.invoke<PreviewAutomationSnapshot>({
+          scope: job,
+          tabId,
+          operation: "snapshot",
+          input: {},
+        });
+        expect((yield* inspect.pipe(Effect.flip)).message).toContain("bounded browser task holds");
+        fixture.releaseHold();
+        yield* Deferred.await(released);
+        const snapshot = yield* inspect;
+        expect(snapshot.visibleText).toContain("Saved");
+        yield* broker.invoke({
+          scope: job,
+          tabId,
+          operation: "click",
+          input: { locator: selectorNamed(snapshot, "Other") },
+        });
+        expect((yield* inspect).visibleText).toContain("Other clicked");
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.merge(BrowserRuns.layer, BrowserTaskCalls.layer).pipe(
+            Layer.provideMerge(NodeSqliteClient.layer({ filename: ":memory:" })),
+          ),
+        ),
+      ),
+    ),
+  );
   it.live(
     "excludes every other browser call from a submission whose ack is withheld, then requires inspection",
     () =>

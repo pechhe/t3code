@@ -12,6 +12,10 @@ export const BOUNDED_BROWSER_TOOL_NAMES = [
   "browser_close",
 ] as const;
 
+const boundedClaudeTools = BOUNDED_BROWSER_TOOL_NAMES.map((name) => `mcp__t3-code__${name}`);
+export const claudeBoundedTools = (session: { readonly boundedBrowser?: boolean } | undefined) =>
+  session?.boundedBrowser === true ? boundedClaudeTools : [];
+
 /**
  * The tools a managed browser task's `/mcp/browser` endpoint serves. Adapters pre-approve exactly
  * these and nothing else; `McpManagedBrowser.test.ts` checks the list against the endpoint.

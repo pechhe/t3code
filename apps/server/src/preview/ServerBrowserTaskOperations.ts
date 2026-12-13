@@ -1,12 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import type { PreviewAutomationRequest, PreviewAutomationTypeInput } from "@t3tools/contracts";
 import type { CDPSession, Page } from "playwright-core";
 
 import type { BrowserRunContexts } from "./BrowserRunContexts.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
 import * as ServerBrowserPageTasks from "./ServerBrowserPageTasks.ts";
 import type { SessionControl } from "./SessionControl.ts";
-import { redactText } from "./secretRedaction.ts";
+import { redactText, redactDeep, secretForms } from "./secretRedaction.ts";
 import { installTaskFence } from "./taskFence.ts";
 
 export class ServerBrowserTaskError extends Schema.TaggedError<ServerBrowserTaskError>()(
@@ -130,6 +131,61 @@ export interface TaskFence {
   breach: string | undefined;
   readonly stop: () => Promise<void>;
 }
+
+export const taskTabOptions = (request: PreviewAutomationRequest) => ({
+  bounded: request.browserLane === "bounded" || request.browserLane === "run",
+  run: request.browserLane === "run",
+});
+
+/** A bounded task's own tab is one job's; it is closed sooner than an agent's preview tab. */
+const BOUNDED_AGENT_TAB_IDLE_MS = 5 * 60 * 1000;
+export const idleForReclaim = (
+  tab: { control: SessionControl; bounded: boolean; usedAt: number },
+  now: number,
+  defaultIdleMs: number,
+) =>
+  !tab.control.taskLeaseHeld &&
+  tab.usedAt < now - (tab.bounded ? BOUNDED_AGENT_TAB_IDLE_MS : defaultIdleMs);
+
+export const assertTaskAccess = (
+  tab: TaskTab,
+  request: PreviewAutomationRequest,
+  READ_OPERATIONS: ReadonlySet<PreviewAutomationRequest["operation"]>,
+) => {
+  if (request.operation === "status" || request.operation === "close") return;
+  tab.control.assertLeaseAllows(request.taskLease);
+  if (tab.control.inspectionRequired && !READ_OPERATIONS.has(request.operation))
+    throw new ServerBrowserPage.ServerBrowserOperationError({
+      tag: "PreviewAutomationExecutionError",
+      message:
+        "A bounded browser task left an uncertain mutation on this tab. Take a snapshot (browser_snapshot) before changing the page.",
+    });
+};
+
+export const guardTaskTyping = (page: Page, request: PreviewAutomationRequest) =>
+  request.taskLease === undefined
+    ? undefined
+    : ServerBrowserPageTasks.refuseSecretField(page, request.input as PreviewAutomationTypeInput);
+
+export const taskState = (tabs: ReadonlyMap<string, TaskTab>) => {
+  /** Page-reach fences, by tab key; each lasts as long as its task's lease. */
+  const taskFences = new Map<string, TaskFence>();
+  const loginValues = (tab: TaskTab) => [...tab.logins.values()].map((login) => login.value);
+  /** Every held login's forms: one tab's value is redacted wherever any tab's output shows it. */
+  const heldLoginForms = () => secretForms([...tabs.values()].flatMap(loginValues));
+  const present = (result: unknown) =>
+    ServerBrowserPage.transferSnapshotValueObservation(
+      result,
+      redactDeep(result, heldLoginForms()),
+    );
+  const snapshotOptions = (tab: TaskTab, request: PreviewAutomationRequest) => ({
+    secrets: loginValues(tab),
+    ...(request.taskLease === undefined
+      ? {}
+      : { textLength: ServerBrowserPage.TASK_SNAPSHOT_TEXT_LENGTH }),
+  });
+  return { taskFences, heldLoginForms, loginValues, present, snapshotOptions };
+};
 
 interface TaskRuntime<Tab extends TaskTab> {
   readonly findTab: (threadId: string, tabId: string) => Tab | undefined;

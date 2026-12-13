@@ -5,6 +5,26 @@ import { McpSchema } from "effect/ai";
 
 import { inlineCopyPath } from "../preview/browserArtifacts.ts";
 
+/** A saved login may suppress pixels altogether. Neither save nor inline a missing image. */
+export const snapshotImageRequest = (
+  screenshot: { readonly width: number; readonly height: number } | undefined,
+  include: boolean,
+  save: boolean,
+) => ({
+  includeImage: screenshot !== undefined && include,
+  needsPixels: screenshot !== undefined && (save || include),
+  metadata:
+    screenshot === undefined
+      ? {}
+      : {
+          screenshot: {
+            mimeType: "image/png" as const,
+            width: screenshot.width,
+            height: screenshot.height,
+          },
+        },
+});
+
 export const TASK_IMAGE_TOOLS: ReadonlySet<string> = new Set(["browser_task"]);
 /** Adapters that accept image tool results; providers replay images later, and some reject them. */
 const IMAGE_RESULT_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);

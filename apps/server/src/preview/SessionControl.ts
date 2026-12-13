@@ -1,6 +1,8 @@
 import { PreviewAutomationControlReason } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { TaskLease, BrowserTaskLeaseHeld } from "./TaskLease.ts";
+export { BrowserTaskLeaseHeld };
 
 export class BrowserControlInterrupted extends Schema.TaggedError<BrowserControlInterrupted>()(
   "BrowserControlInterrupted",
@@ -12,20 +14,6 @@ export class BrowserControlInterrupted extends Schema.TaggedError<BrowserControl
     ),
     reason: PreviewAutomationControlReason.pipe(
       Schema.withConstructorDefault(Effect.succeed("interrupted" as const)),
-    ),
-  },
-) {}
-
-/** A bounded browser task holds this tab; only passive reads and closing stay available. */
-export class BrowserTaskLeaseHeld extends Schema.TaggedError<BrowserTaskLeaseHeld>()(
-  "BrowserTaskLeaseHeld",
-  {
-    message: Schema.String.pipe(
-      Schema.withConstructorDefault(
-        Effect.succeed(
-          "A bounded browser task holds this tab. Read browser_status, wait for it to finish, or stop it with browser_close.",
-        ),
-      ),
     ),
   },
 ) {}
@@ -47,12 +35,15 @@ export class SessionControl {
   } | null = null;
   private pending: Promise<void> = Promise.resolve();
   private readonly handoff = new Set<Promise<void>>();
-  private readonly observations = new Set<Promise<void>>();
   private owner: string | null = null;
   private epoch = 0;
   private closed = false;
-  private taskLease: string | null = null;
-  private inspectionDue = false;
+  private readonly lease = new TaskLease({
+    control: this,
+    tail: () => this.tail,
+    assertOpen: () => this.assertOpen(),
+    interrupted: BrowserControlInterrupted,
+  });
 
   constructor(agentId: string | null, onGenerationChange: () => void = () => {}) {
     this.agentId = agentId;
@@ -123,63 +114,26 @@ export class SessionControl {
     });
   }
 
-  /** Whether this caller holds the tab's lease, or the tab has none. */
-  private leaseAllows(lease: string | undefined) {
-    return this.taskLease === null || this.taskLease === lease;
-  }
-
   get taskLeaseHeld() {
-    return this.taskLease !== null;
+    return this.lease.taskLeaseHeld;
   }
-
   assertLeaseAllows(lease?: string) {
-    if (!this.leaseAllows(lease)) throw new BrowserTaskLeaseHeld();
+    this.lease.assertLeaseAllows(lease);
   }
-
-  /**
-   * Reserves the tab at once, so nothing new can start, then waits for work already running to
-   * drain. The holder acts only after this resolves.
-   */
-  async acquireTaskLease(agentId: string, lease: string) {
-    this.assertOpen();
-    if (this.agentId !== agentId)
-      throw new BrowserControlInterrupted({
-        message: "This tab belongs to another agent.",
-        reason: "agentMismatch",
-      });
-    if (this.owner !== null)
-      throw new BrowserControlInterrupted({
-        message: "A human controls this tab.",
-        reason: "humanControl",
-      });
-    this.assertLeaseAllows();
-    this.taskLease = lease;
-    await this.tail;
-    // A snapshot already running regenerates refs, so it must end before the holder reads any.
-    await Promise.all(this.observations);
-    this.assertOpen();
+  acquireTaskLease(agentId: string, lease: string) {
+    return this.lease.acquireTaskLease(agentId, lease);
   }
-
-  /** Gives back a lease whose holder dispatched nothing, without waiting on anyone else's work. */
   abandonTaskLease(lease: string) {
-    if (this.taskLease === lease) this.taskLease = null;
+    this.lease.abandonTaskLease(lease);
   }
-
-  /** Ends the lease only once everything it dispatched has quiesced; closing unblocks the wait. */
-  async releaseTaskLease(lease: string, options: { readonly inspectFirst: boolean }) {
-    await this.tail;
-    if (this.taskLease !== lease) return;
-    this.taskLease = null;
-    if (options.inspectFirst) this.inspectionDue = true;
+  releaseTaskLease(lease: string, options: { readonly inspectFirst: boolean }) {
+    return this.lease.releaseTaskLease(lease, options);
   }
-
-  /** After an uncertain mutation the page must be read before anything changes it again. */
   get inspectionRequired() {
-    return this.inspectionDue;
+    return this.lease.inspectionRequired;
   }
-
   markInspected() {
-    this.inspectionDue = false;
+    this.lease.markInspected();
   }
 
   agentMayAct(agentId: string) {
@@ -201,7 +155,7 @@ export class SessionControl {
           reason: "humanControl",
         }),
       );
-    if (!this.leaseAllows(lease)) return Promise.reject(new BrowserTaskLeaseHeld());
+    if (!this.lease.leaseAllows(lease)) return Promise.reject(new BrowserTaskLeaseHeld());
     return this.action(
       () => this.agentMayAct(agentId) && this.owner === null,
       async () => {
@@ -218,14 +172,7 @@ export class SessionControl {
 
   /** Read without control or queueing so agents can observe without delaying human input. */
   observe<A>(run: () => Promise<A>) {
-    this.assertOpen();
-    this.assertLeaseAllows();
-    const work = run();
-    const settled = settle(work).finally(() => {
-      this.observations.delete(settled);
-    });
-    this.observations.add(settled);
-    return work;
+    return this.lease.observe(run);
   }
 
   system<A>(run: () => Promise<A>) {

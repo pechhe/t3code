@@ -98,11 +98,14 @@ import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
 import * as PreviewManager from "./Manager.ts";
 import * as PageTools from "./PageTools.ts";
 import * as ServerBrowserPage from "./ServerBrowserPage.ts";
-import { refuseSecretField } from "./ServerBrowserPageTasks.ts";
 import {
   makeServerBrowserTaskOperations,
   type ServerBrowserTaskApi,
-  type TaskFence,
+  assertTaskAccess,
+  taskState,
+  guardTaskTyping,
+  taskTabOptions,
+  idleForReclaim,
 } from "./ServerBrowserTaskOperations.ts";
 import * as PreviewBrowser from "./PreviewBrowser.ts";
 import * as JourneyBrowserPolicy from "./JourneyBrowserPolicy.ts";
@@ -111,7 +114,7 @@ import * as ManagedBrowserTasks from "./ManagedBrowserTasks.ts";
 import { prepareAutoSignIn } from "./ManagedBrowserSignIn.ts";
 import { presentAsChrome, ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 import { BrowserControlInterrupted, SessionControl } from "./SessionControl.ts";
-import { redactDeep, secretForms } from "./secretRedaction.ts";
+import { redactDeep } from "./secretRedaction.ts";
 import { installPdfDocumentNavigation, isPdfAssetUrl } from "./PdfDocumentNavigation.ts";
 
 const SERVER_HOST_CLIENT_ID = SERVER_BROWSER_AUTOMATION_CLIENT_ID;
@@ -626,8 +629,6 @@ export const SERVER_TAB_LIMIT = 128;
 /** Slots a Champion check's journeys may never take, so other agents and people can always open a tab. */
 const SERVER_TABS_KEPT_FROM_JOURNEYS = 32;
 const AGENT_TAB_IDLE_MS = 30 * 60 * 1000;
-/** A bounded task's own tab is one job's; it is closed sooner than an agent's preview tab. */
-const BOUNDED_AGENT_TAB_IDLE_MS = 5 * 60 * 1000;
 const IDLE_SWEEP_INTERVAL = "1 minute";
 
 /** An open that ends while its browser was starting says so, rather than blaming the page. */
@@ -835,11 +836,7 @@ const make = Effect.gen(function* () {
     { readonly checkId: string; readonly allow: ReadonlyArray<string>; readonly tabLimit: number }
   >();
   const tabs = new Map<string, ServerTab>();
-  /** Page-reach fences, by tab key; each lasts as long as its task's lease. */
-  const taskFences = new Map<string, TaskFence>();
-  const loginValues = (tab: ServerTab) => [...tab.logins.values()].map((login) => login.value);
-  /** Every held login's forms: one tab's value is redacted wherever any tab's output shows it. */
-  const heldLoginForms = () => secretForms([...tabs.values()].flatMap(loginValues));
+  const { taskFences, heldLoginForms, loginValues, present, snapshotOptions } = taskState(tabs);
   const pendingTabs = new Map<
     string,
     {
@@ -1531,12 +1528,7 @@ const make = Effect.gen(function* () {
             snapshot.profileId ?? "default",
             isolatedContext ? key : undefined,
           )
-        : await (
-            start.run === true && snapshot.automationOwner !== undefined
-              ? (create: () => Promise<BrowserContext>) =>
-                  runContexts.contextFor(snapshot.automationOwner!, create)
-              : (create: () => Promise<BrowserContext>) => create()
-          )(() =>
+        : await runContexts.managed(start.run, snapshot.automationOwner, () =>
             contexts.managedContext(
               managedContextOptions(
                 snapshot,
@@ -1816,14 +1808,7 @@ const make = Effect.gen(function* () {
       });
     });
     // A browser run's script reads its pages' uncaught errors beside their console.
-    if (runContexts.holds(page.context()))
-      page.on("pageerror", (error) => {
-        pushBounded(tab.consoleEntries, {
-          level: "pageerror",
-          text: `${error.name}: ${error.message}`.slice(0, 2_000),
-          timestamp: new Date().toISOString(),
-        });
-      });
+    runContexts.captureErrors(page, (entry) => pushBounded(tab.consoleEntries, entry));
     page.on("dialog", (dialog) => {
       // Closing is already decided, so an unsaved-changes guard must not keep the page open.
       if (tab.closing && dialog.type() === "beforeunload") {
@@ -2354,8 +2339,7 @@ const make = Effect.gen(function* () {
         tab.control.agentId !== null &&
         !reclaimingTabs.has(tab) &&
         !isVisible(tab) &&
-        !tab.control.taskLeaseHeld &&
-        tab.usedAt < now - (tab.bounded ? BOUNDED_AGENT_TAB_IDLE_MS : AGENT_TAB_IDLE_MS),
+        idleForReclaim(tab, now, AGENT_TAB_IDLE_MS),
     );
   };
 
@@ -3207,20 +3191,8 @@ const make = Effect.gen(function* () {
           "This tab belongs to another agent session. You can read it, but open your own tab to act.",
         reason: "agentMismatch",
       });
-    assertTaskAccess(tab, request);
+    assertTaskAccess(tab, request, READ_OPERATIONS);
     return tab;
-  };
-
-  /** The tab's lease and inspect-first state apply to every non-passive operation. */
-  const assertTaskAccess = (tab: ServerTab, request: PreviewAutomationRequest) => {
-    if (request.operation === "status" || request.operation === "close") return;
-    tab.control.assertLeaseAllows(request.taskLease);
-    if (tab.control.inspectionRequired && !READ_OPERATIONS.has(request.operation))
-      throw new ServerBrowserPage.ServerBrowserOperationError({
-        tag: "PreviewAutomationExecutionError",
-        message:
-          "A bounded browser task left an uncertain mutation on this tab. Take a snapshot (browser_snapshot) before changing the page.",
-      });
   };
 
   const markUsed = (request: PreviewAutomationRequest) => {
@@ -3287,21 +3259,10 @@ const make = Effect.gen(function* () {
         );
         return statusWithTitle(own, request.agentSessionId);
       }
-      // A browser run's script may run page code and upload, but no page code once a saved
-      // login is held on the tab: redaction cannot follow a value the page code transformed.
-      const runLaneOperation =
-        request.browserLane === "run" && ["evaluate", "upload"].includes(request.operation);
-      if (runLaneOperation && request.operation === "evaluate") {
-        try {
-          runContexts.usePageCode(request.agentSessionId);
-        } catch (error) {
-          throw new ServerBrowserPage.ServerBrowserOperationError({
-            tag: "PreviewAutomationExecutionError",
-            message: (error as Error).message,
-          });
-        }
-      }
-      ManagedBrowserTasks.refuseUnavailableOperation(request, runLaneOperation);
+      ManagedBrowserTasks.refuseUnavailableOperation(
+        request,
+        runContexts.allowsScriptOperation(request, request.agentSessionId),
+      );
     }
     switch (request.operation) {
       case "status":
@@ -3400,8 +3361,7 @@ const make = Effect.gen(function* () {
                 {
                   reclaimIdleSlot: true,
                   deadlineMs,
-                  bounded: request.browserLane === "bounded" || request.browserLane === "run",
-                  run: request.browserLane === "run",
+                  ...taskTabOptions(request),
                   ...(open.persona === undefined ? {} : { autoSignInPersona: open.persona }),
                   ...(request.managedBrowser?.defaultPersona === undefined
                     ? {}
@@ -3428,7 +3388,7 @@ const make = Effect.gen(function* () {
               "A browser dialog is pending. Read browser_status and use browser_act (action: 'dialog') first.",
             reason: "dialogPending",
           });
-        if (existing) assertTaskAccess(existing, request);
+        if (existing) assertTaskAccess(existing, request, READ_OPERATIONS);
         return tab.control.agent(
           request.agentSessionId,
           async () => {
@@ -3708,11 +3668,8 @@ const make = Effect.gen(function* () {
         const snapshotInput = input as PreviewAutomationSnapshotInput | undefined;
         const rendering = {
           ...tab,
-          secrets: loginValues(tab),
+          ...snapshotOptions(tab, request),
           locator: snapshotInput?.locator,
-          ...(request.taskLease === undefined
-            ? {}
-            : { textLength: ServerBrowserPage.TASK_SNAPSHOT_TEXT_LENGTH }),
           renderScale: tab.desktop ? "display" : RENDER_SCALE,
           fullScreenshot: snapshotInput?.fullScreenshot,
         } as const;
@@ -3762,8 +3719,8 @@ const make = Effect.gen(function* () {
           uploadFiles(tab, input as PreviewAutomationUploadInput),
         );
       case "type": {
-        if (request.taskLease !== undefined)
-          await refuseSecretField(tab.page, input as PreviewAutomationTypeInput);
+        const guard = guardTaskTyping(tab.page, request);
+        if (guard) await guard;
         // As for click: typing stops at the broker's deadline instead of running on after the reply.
         const typeInput = {
           ...(input as PreviewAutomationTypeInput),
@@ -3802,12 +3759,6 @@ const make = Effect.gen(function* () {
       try: async () => {
         try {
           const run = () => runOperation(request, performance.now() + request.timeoutMs);
-          // Whatever a page did with a saved login, its value never leaves in a reply.
-          const present = (result: unknown) =>
-            ServerBrowserPage.transferSnapshotValueObservation(
-              result,
-              redactDeep(result, heldLoginForms()),
-            );
           return request.managedBrowser === undefined
             ? present(await run())
             : await ManagedBrowserTasks.withNetworkRefusals(

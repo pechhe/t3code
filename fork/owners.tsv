@@ -173,7 +173,7 @@ apps/server/src/browserDecisionEval/serviceEngine.ts	bounded-browser-tasks,bound
 apps/server/src/browserRuns/BrowserRunAccess.ts	bounded-browser-tasks,browser-script-runs,managed-browser-roles,slipjay-workspaces
 apps/server/src/browserRuns/BrowserRuns.test.ts	browser-script-runs,dependency-stack,managed-browser-roles,migration-lineage
 apps/server/src/browserRuns/BrowserRuns.ts	browser-script-runs,managed-browser-roles,phi-browser-backend
-apps/server/src/browserTasks/BrowserTaskBrowser.test.ts	bounded-browser-tasks,bounded-decisions,build-items-hq,champion-journey-checks,dependency-stack,managed-browser-roles,phi-browser-backend,saved-and-temporary-secrets,scheduled-tasks-extensions,web-browser-test-removal
+apps/server/src/browserTasks/BrowserTaskBrowser.test.ts	bounded-browser-tasks,bounded-decisions,browser-script-runs,build-items-hq,champion-journey-checks,dependency-stack,managed-browser-roles,phi-browser-backend,saved-and-temporary-secrets,scheduled-tasks-extensions,web-browser-test-removal
 apps/server/src/browserTasks/BrowserTaskCalls.test.ts	bounded-browser-tasks,browser-script-runs,preview-browser-lifetime
 apps/server/src/browserTasks/BrowserTaskCalls.ts	bounded-browser-tasks,preview-browser-lifetime
 apps/server/src/browserTasks/BrowserTaskRunner.ts	bounded-browser-tasks,bounded-decisions,browser-decision-evaluation,champion-journey-checks,champions,preview-browser-lifetime
@@ -466,7 +466,7 @@ apps/server/src/diagnostics/TraceDiagnostics.ts	perf-persistence-reads
 apps/server/src/environment/DirectEndpoints.test.ts	dependency-stack
 apps/server/src/environment/ServerEnvironment.test.ts	desktop-fork-build
 apps/server/src/environment/ServerEnvironment.ts	compact-line,desktop-fork-build,managed-delegation,screen-recording-video,thread-handoff
-apps/server/src/feedback/FeedbackReport.ts	managed-delegation,voice-bridge
+apps/server/src/feedback/FeedbackReport.ts	browser-script-runs,managed-delegation,voice-bridge
 apps/server/src/git/GitManager.test.ts	compact-model,slipjay-landing,slipjay-workspaces
 apps/server/src/git/GitWorkflowService.fork.test.ts	dependency-stack,slipjay-landing,slipjay-workspaces
 apps/server/src/git/GitWorkflowService.test.ts	dependency-stack,slipjay-landing,slipjay-workspaces
@@ -482,6 +482,9 @@ apps/server/src/mcp/AcpMcpStdioBridge.ts	browser-script-runs,session-tool-surfac
 apps/server/src/mcp/AdviceMcpService.test.ts	agent-policy-roles,managed-delegation,session-tool-surface
 apps/server/src/mcp/AdviceMcpService.ts	agent-policy-roles,managed-delegation,session-tool-surface
 apps/server/src/mcp/BoundedBrowserAccess.test.ts	agent-policy-roles,bounded-browser-tasks,bounded-decisions,linked-environments,managed-browser-roles,managed-delegation,phi-browser-backend,preview-browser-lifetime,session-tool-surface
+apps/server/src/mcp/BrowserLoginBinding.ts	bounded-browser-tasks,browser-script-runs,saved-and-temporary-secrets
+apps/server/src/mcp/BrowserSession.ts	bounded-browser-tasks,browser-script-runs,managed-browser-roles,session-tool-surface
+apps/server/src/mcp/BrowserToolAccess.ts	bounded-browser-tasks,browser-script-runs
 apps/server/src/mcp/HiddenTools.test.ts	agent-policy-roles,dependency-stack,pi-context-loadout,session-tool-surface
 apps/server/src/mcp/HiddenTools.ts	agent-policy-roles,pi-context-loadout
 apps/server/src/mcp/ManagedBrowserAccess.test.ts	agent-policy-roles,delegation-settings,managed-browser-roles,managed-delegation,phi-browser-backend,session-tool-surface
@@ -546,7 +549,7 @@ apps/server/src/mcp/delegationLimits.ts	agent-policy-roles,build-items-hq,manage
 apps/server/src/mcp/linkOrigin.test.ts	agent-policy-roles,build-items-hq,dependency-stack,linked-environments,managed-delegation,non-git-context,run-setup-records,saved-and-temporary-secrets,scheduled-tasks-extensions,slipjay-release-approvals,slipjay-workspaces,thread-handoff
 apps/server/src/mcp/linkOrigin.ts	linked-environments
 apps/server/src/mcp/taskImages.test.ts	bounded-browser-tasks,preview-browser-lifetime
-apps/server/src/mcp/taskImages.ts	bounded-browser-tasks,preview-browser-lifetime
+apps/server/src/mcp/taskImages.ts	bounded-browser-tasks,browser-script-runs,preview-browser-lifetime
 apps/server/src/mcp/threadAccess.ts	linked-environments,managed-delegation
 apps/server/src/mcp/toolkits/attachment/handlers.test.ts	screen-recording-video,session-tool-surface
 apps/server/src/mcp/toolkits/attachment/handlers.ts	screen-recording-video,session-tool-surface
@@ -627,18 +630,18 @@ apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.ts	compact-line,m
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.fork.test.ts	agent-policy-roles,bounded-browser-tasks,build-items-hq,compact-line,compact-model,dependency-stack,managed-browser-roles,managed-delegation,non-git-context,screen-recording-video,session-tool-surface,slipjay-command-guard,slipjay-workspaces
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts	agent-policy-roles,build-items-hq,claude-full-access-no-prompts,claude-missing-transcript-resume,compact-line,dependency-stack,managed-delegation,run-interrupt-cause,screen-recording-video,slipjay-command-guard,thread-watches,usage-limit-cards
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts	claude-missing-transcript-resume,dependency-stack
-apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts	bounded-browser-tasks,build-items-hq,claude-full-access-no-prompts,claude-missing-transcript-resume,compact-line,compact-model,managed-browser-roles,managed-delegation,run-interrupt-cause,run-setup-records,screen-recording-video,slipjay-command-guard,slipjay-workspaces,thread-watches,unattended-threads
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts	bounded-browser-tasks,browser-script-runs,build-items-hq,claude-full-access-no-prompts,claude-missing-transcript-resume,compact-line,compact-model,managed-browser-roles,managed-delegation,run-interrupt-cause,run-setup-records,screen-recording-video,slipjay-command-guard,slipjay-workspaces,thread-watches,unattended-threads
 apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts	agent-process-ledger,dependency-stack
 apps/server/src/orchestration-v2/Adapters/ClaudeAgentServers.ts	build-items-hq,managed-delegation
 apps/server/src/orchestration-v2/Adapters/ClaudeRoleTools.ts	agent-policy-roles,build-items-hq,managed-delegation,session-tool-surface
 apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.fork.test.ts	agent-policy-roles,browser-script-runs,build-items-hq,compact-line,dependency-stack,managed-browser-roles,managed-delegation,screen-recording-video,session-tool-surface,slipjay-command-guard,slipjay-workspaces,usage-limit-cards
 apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts	build-items-hq,compact-line,dependency-stack,managed-delegation,session-tool-surface,slipjay-command-guard,slipjay-workspaces,usage-limit-cards
 apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.testkit.ts	dependency-stack
-apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts	agent-process-ledger,build-items-hq,compact-line,managed-browser-roles,managed-delegation,screen-recording-video,session-tool-surface,slipjay-command-guard,slipjay-workspaces,usage-limit-cards
+apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts	agent-process-ledger,browser-script-runs,build-items-hq,compact-line,managed-browser-roles,managed-delegation,screen-recording-video,session-tool-surface,slipjay-command-guard,slipjay-workspaces,usage-limit-cards
 apps/server/src/orchestration-v2/Adapters/CodexManagedSession.ts	agent-policy-roles,managed-delegation
 apps/server/src/orchestration-v2/Adapters/CodexManagedTempDirs.ts	build-items-hq,managed-delegation
 apps/server/src/orchestration-v2/Adapters/CodexProcessGroup.test.ts	agent-process-ledger,build-items-hq
-apps/server/src/orchestration-v2/Adapters/CodexToolListing.ts	managed-delegation,session-tool-surface
+apps/server/src/orchestration-v2/Adapters/CodexToolListing.ts	browser-script-runs,managed-delegation,session-tool-surface
 apps/server/src/orchestration-v2/Adapters/FxAdapterV2.test.ts	dependency-stack
 apps/server/src/orchestration-v2/Adapters/KiroAdapterV2.test.ts	dependency-stack
 apps/server/src/orchestration-v2/Adapters/MuseAdapterV2.testkit.ts	session-tool-surface
@@ -993,7 +996,7 @@ apps/server/src/persistence/DatabaseStorage.test.ts	dependency-stack,perf-persis
 apps/server/src/persistence/DatabaseStorage.ts	perf-persistence-reads,thread-detail-expiry
 apps/server/src/persistence/LegacyAdvisorPins.test.ts	dependency-stack,managed-delegation,perf-persistence-reads,slipjay-workspaces
 apps/server/src/persistence/Migrations.test.ts	migration-lineage
-apps/server/src/persistence/Migrations.ts	migration-lineage
+apps/server/src/persistence/Migrations.ts	bounded-browser-tasks,browser-script-runs,migration-lineage
 apps/server/src/persistence/Migrations/055_OrchestrationV2.test.ts	migration-lineage
 apps/server/src/persistence/Migrations/063_DropUnusedV1Projections.test.ts	migration-lineage
 apps/server/src/persistence/Migrations/063_DropUnusedV1Projections.ts	migration-lineage
@@ -1279,12 +1282,14 @@ apps/server/src/preview/ServerBrowser.ts	bounded-browser-tasks,browser-page-tool
 apps/server/src/preview/ServerBrowserContexts.test.ts	bounded-browser-tasks,browser-page-tools,managed-browser-roles,preview-browser-lifetime,unattended-threads
 apps/server/src/preview/ServerBrowserContexts.ts	bounded-browser-tasks,browser-page-tools,champion-journey-checks,managed-browser-roles,preview-browser-lifetime
 apps/server/src/preview/ServerBrowserPage.test.ts	bounded-browser-tasks,dev-state-tooling,phi-browser-backend,preview-browser-lifetime,web-browser-test-removal
-apps/server/src/preview/ServerBrowserPage.ts	bounded-browser-tasks,champion-journey-checks,managed-browser-roles,preview-browser-lifetime
-apps/server/src/preview/ServerBrowserPageTasks.ts	bounded-browser-tasks
+apps/server/src/preview/ServerBrowserPage.ts	bounded-browser-tasks,browser-script-runs,champion-journey-checks,managed-browser-roles,preview-browser-lifetime
+apps/server/src/preview/ServerBrowserPageTasks.ts	bounded-browser-tasks,browser-script-runs
 apps/server/src/preview/ServerBrowserStream.test.ts	bounded-browser-tasks,champion-journey-checks,dependency-stack
 apps/server/src/preview/ServerBrowserTaskOperations.ts	bounded-browser-tasks,browser-script-runs,build-items-hq
 apps/server/src/preview/SessionControl.test.ts	bounded-browser-tasks
-apps/server/src/preview/SessionControl.ts	bounded-browser-tasks
+apps/server/src/preview/SessionControl.ts	bounded-browser-tasks,browser-script-runs
+apps/server/src/preview/TaskLease.ts	bounded-browser-tasks,browser-script-runs
+apps/server/src/preview/TaskSnapshot.ts	bounded-browser-tasks,browser-script-runs,saved-and-temporary-secrets
 apps/server/src/preview/browserArtifacts.ts	bounded-browser-tasks,preview-browser-lifetime
 apps/server/src/preview/secretRedaction.test.ts	bounded-browser-tasks
 apps/server/src/preview/secretRedaction.ts	bounded-browser-tasks
@@ -2038,7 +2043,7 @@ apps/web/src/components/settings/EnvironmentRoutesList.browser.test.tsx	web-brow
 apps/web/src/components/settings/EnvironmentRow.tsx	validation-tooling
 apps/web/src/components/settings/EnvironmentsMap.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/settings/FoldedSettingsSection.tsx	web-client-customisation
-apps/web/src/components/settings/IntegrationsSettings.tsx	phi-browser-backend
+apps/web/src/components/settings/IntegrationsSettings.tsx	bounded-browser-tasks,phi-browser-backend
 apps/web/src/components/settings/KeybindingsSettings.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/settings/KeybindingsSettings.logic.ts	device-composer,slipjay-workspaces
 apps/web/src/components/settings/LinkEnvironmentDialog.browser.test.tsx	web-browser-test-removal
@@ -2617,7 +2622,7 @@ packages/contracts/src/forgeHome.ts	build-items-hq,managed-delegation,slipjay-la
 packages/contracts/src/forgeWorkItem.ts	arc-runs,build-items-hq,managed-delegation
 packages/contracts/src/git.test.ts	slipjay-landing,slipjay-workspaces
 packages/contracts/src/git.ts	build-items-hq,slipjay-landing,slipjay-release-approvals,slipjay-workspaces
-packages/contracts/src/index.ts	account-pools,agent-policy-roles,arc-runs,build-items-hq,champions,delegation-settings,linked-environments,managed-delegation,phi-browser-backend,pi-accounts,pi-vcc-hybrid-settings,run-setup-records,screen-recording-video,session-tool-surface,slipjay-release-approvals,thread-detail-expiry,thread-usage-stats,unattended-threads
+packages/contracts/src/index.ts	account-pools,agent-policy-roles,arc-runs,bounded-browser-tasks,build-items-hq,champions,delegation-settings,linked-environments,managed-delegation,phi-browser-backend,pi-accounts,pi-vcc-hybrid-settings,run-setup-records,screen-recording-video,session-tool-surface,slipjay-release-approvals,thread-detail-expiry,thread-usage-stats,unattended-threads
 packages/contracts/src/ipc.ts	screen-recording-video,voice-bridge
 packages/contracts/src/keybindings.ts	device-composer,slipjay-workspaces
 packages/contracts/src/mcpToolPolicy.test.ts	agent-policy-roles,build-items-hq,champions,managed-delegation,scheduled-tasks-extensions,session-tool-surface
@@ -2678,7 +2683,7 @@ packages/provider-acp/package.json	dependency-stack,validation-tooling
 packages/provider-acp/src/server/AcpSessionRuntime.ts	agent-process-ledger,managed-delegation
 packages/provider-acp/src/server/acpAgentServers.ts	build-items-hq,managed-delegation
 packages/provider-acp/src/server/adapter.test.ts	agent-policy-roles,agent-process-ledger,browser-script-runs,build-items-hq,validation-tooling
-packages/provider-acp/src/server/adapter.ts	compact-line,managed-delegation,perf-persistence-writes,run-setup-records,screen-recording-video,session-tool-surface,slipjay-command-guard
+packages/provider-acp/src/server/adapter.ts	browser-script-runs,compact-line,managed-delegation,perf-persistence-writes,run-setup-records,screen-recording-video,session-tool-surface,slipjay-command-guard
 packages/provider-acp/src/server/clientPolicy.test.ts	slipjay-command-guard
 packages/provider-acp/src/server/clientPolicy.ts	slipjay-command-guard
 packages/provider-acp/src/server/mcpOverAcpBridge.fork.test.ts	build-items-hq,managed-delegation,session-tool-surface
@@ -2696,6 +2701,7 @@ packages/provider-core/src/server/ProviderHost.ts	utility-model
 packages/provider-core/src/server/attachmentPrompt.fork.test.ts	screen-recording-video
 packages/provider-core/src/server/attachmentPrompt.test.ts	screen-recording-video
 packages/provider-core/src/server/attachmentPrompt.ts	screen-recording-video
+packages/provider-core/src/server/browserCommand.ts	bounded-browser-tasks,browser-script-runs
 packages/provider-core/src/server/collectStreamText.test.ts	slipjay-workspaces
 packages/provider-core/src/server/collectStreamText.ts	slipjay-workspaces
 packages/provider-core/src/server/commandGuard.ts	slipjay-command-guard
@@ -2711,7 +2717,7 @@ packages/provider-core/src/server/managedProvider.ts	account-pools,agent-policy-
 packages/provider-core/src/server/mcpSession.ts	agent-policy-roles,bounded-browser-tasks,browser-script-runs,managed-browser-roles,managed-delegation,pi-context-loadout,run-setup-records,session-tool-surface,thread-watches
 packages/provider-core/src/server/orchestrationInstructions.fork.test.ts	managed-delegation
 packages/provider-core/src/server/orchestrationInstructions.test.ts	agent-policy-roles
-packages/provider-core/src/server/orchestrationInstructions.ts	build-items-hq,managed-delegation,pi-context-loadout,saved-and-temporary-secrets,scheduled-tasks-extensions,slipjay-workspaces,unattended-threads
+packages/provider-core/src/server/orchestrationInstructions.ts	browser-script-runs,build-items-hq,managed-delegation,pi-context-loadout,saved-and-temporary-secrets,scheduled-tasks-extensions,slipjay-workspaces,unattended-threads
 packages/provider-core/src/server/randomUuid.ts	perf-persistence-writes
 packages/provider-core/src/server/runtimeInstructions.fork.test.ts	managed-delegation,non-git-context
 packages/provider-core/src/server/runtimeInstructions.test.ts	managed-delegation,non-git-context,slipjay-workspaces
@@ -2743,7 +2749,7 @@ packages/provider-kiro/src/server/status.ts	slipjay-command-guard
 packages/provider-muse/package.json	dependency-stack,validation-tooling
 packages/provider-muse/src/server/adapter.fork.test.ts	agent-policy-roles,build-items-hq,usage-limit-cards
 packages/provider-muse/src/server/adapter.test.ts	agent-policy-roles,agent-process-ledger,browser-script-runs,managed-delegation,screen-recording-video
-packages/provider-muse/src/server/adapter.ts	agent-policy-roles,perf-persistence-writes,screen-recording-video
+packages/provider-muse/src/server/adapter.ts	agent-policy-roles,browser-script-runs,perf-persistence-writes,screen-recording-video
 packages/provider-muse/src/server/agentServers.ts	managed-delegation,session-tool-surface
 packages/provider-muse/src/server/driver.test.ts	utility-model
 packages/provider-muse/src/server/sdk.test.ts	session-tool-surface
@@ -2755,7 +2761,7 @@ packages/provider-opencode/package.json	dependency-stack,validation-tooling
 packages/provider-opencode/src/server/OpenCodeServerLedger.test.ts	agent-process-ledger
 packages/provider-opencode/src/server/OpenCodeServerLedger.ts	agent-process-ledger
 packages/provider-opencode/src/server/adapter.test.ts	agent-policy-roles,agent-process-ledger,browser-script-runs,build-items-hq,screen-recording-video
-packages/provider-opencode/src/server/adapter.ts	managed-delegation,perf-persistence-writes,screen-recording-video
+packages/provider-opencode/src/server/adapter.ts	browser-script-runs,managed-delegation,perf-persistence-writes,screen-recording-video
 packages/provider-opencode/src/server/agentServers.ts	dependency-stack,managed-delegation,session-tool-surface
 packages/provider-opencode/src/server/driver.test.ts	agent-policy-roles,utility-model
 packages/provider-opencode/src/server/driver.ts	agent-policy-roles,compact-model
@@ -2786,7 +2792,7 @@ packages/provider-pi/src/server/maintenance.test.ts	agent-policy-roles,dependenc
 packages/provider-pi/src/server/maintenance.ts	dependency-stack,pi-bolt-updates
 packages/provider-pi/src/server/mcpInjection.fork.test.ts	build-items-hq,managed-delegation,pi-context-loadout,pi-native-mcp
 packages/provider-pi/src/server/mcpInjection.test.ts	agent-policy-roles,browser-script-runs,build-items-hq,managed-delegation,pi-context-loadout,pi-native-mcp
-packages/provider-pi/src/server/mcpInjection.ts	agent-policy-roles,managed-delegation,pi-context-loadout,pi-native-mcp,session-tool-surface,utility-model
+packages/provider-pi/src/server/mcpInjection.ts	agent-policy-roles,browser-script-runs,managed-delegation,pi-context-loadout,pi-native-mcp,session-tool-surface,utility-model
 packages/provider-pi/src/server/modelFailure.test.ts	champions,provider-overload-failover
 packages/provider-pi/src/server/modelFailure.ts	provider-overload-failover
 packages/provider-pi/src/server/piT3Extension.test.ts	build-items-hq,champions,dependency-stack,managed-delegation,non-git-context,pi-context-loadout,pi-native-mcp,saved-and-temporary-secrets,session-tool-surface,slipjay-workspaces,unattended-threads
@@ -2871,7 +2877,7 @@ packages/shared/src/serverSettings.ts	account-pools,agent-policy-roles,bounded-d
 packages/shared/src/sharedProviderSetup.test.ts	shared-provider-setup
 packages/shared/src/sharedProviderSetup.ts	shared-provider-setup
 packages/shared/src/t3McpToolPresentation.test.ts	build-items-hq,session-tool-surface
-packages/shared/src/t3McpToolPresentation.ts	browser-page-tools,build-items-hq,run-setup-records,session-tool-surface,slipjay-workspaces,terminal-read,thread-watches
+packages/shared/src/t3McpToolPresentation.ts	bounded-browser-tasks,browser-page-tools,build-items-hq,run-setup-records,session-tool-surface,slipjay-workspaces,terminal-read,thread-watches
 packages/shared/src/telemetryId.ts	dependency-stack,validation-tooling
 packages/shared/src/testing/providerEnv.ts	web-browser-test-removal
 packages/shared/src/themeCatalog.ts	project-themes
