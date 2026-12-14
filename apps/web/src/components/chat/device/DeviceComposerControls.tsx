@@ -31,6 +31,7 @@ export function DeviceComposerControls(props: {
   traits: TraitsSelectionInput | null;
 }) {
   const { deck, bar, traits } = props;
+  const { environmentSwitch, modelSliderRef, reasoningDialRef } = deck;
   const { pooling, onMultipleModelSelectionsChange } = bar;
   const fastActive =
     getComposerFastSwitch({
@@ -42,7 +43,7 @@ export function DeviceComposerControls(props: {
     })?.active ?? false;
   return (
     <>
-      {deck.environmentSwitch}
+      {environmentSwitch}
       <DeviceStanceSwitch
         stance={bar.delegationStance}
         disabled={bar.delegationStanceDisabled}
@@ -50,7 +51,7 @@ export function DeviceComposerControls(props: {
       />
       {bar.persistentControl}
       <DeviceModelSlider
-        ref={deck.modelSliderRef}
+        ref={modelSliderRef}
         environmentId={bar.environmentId}
         activeInstanceId={bar.selectedInstanceId}
         model={bar.selectedModelForPickerWithCustomFallback}
@@ -75,7 +76,7 @@ export function DeviceComposerControls(props: {
         }}
         fast={fastActive}
       />
-      {traits ? <DeviceReasoningDial ref={deck.reasoningDialRef} {...traits} /> : null}
+      {traits ? <DeviceReasoningDial ref={reasoningDialRef} {...traits} /> : null}
     </>
   );
 }

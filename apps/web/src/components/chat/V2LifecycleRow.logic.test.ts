@@ -77,42 +77,45 @@ describe("subagent return chip refs", () => {
   });
 
   describe("subagentReturnTarget", () => {
+    // The card lookup scans the timeline, so a path that must not locate the card fails loudly.
+    const noLookup = () => {
+      throw new Error("looked up the launch card");
+    };
     const base = {
       direct: false,
       known: true,
       canOpen: true,
-      cardLoaded: true,
+      findCard: noLookup,
       hasLocalChild: true,
       hasRemoteOpener: false,
     };
 
-    it("jumps to the launch card and highlights it by default, even where threads cannot open", () => {
+    it("jumps by default, highlighting the card, without a lookup when the child can open", () => {
       expect(subagentReturnTarget(base)).toEqual({ action: "jump", highlight: true });
-      expect(subagentReturnTarget({ ...base, canOpen: false })).toEqual({
+    });
+
+    it("looks for the card only where the view cannot fall back to opening the child", () => {
+      const readOnly = { ...base, canOpen: false };
+      expect(subagentReturnTarget({ ...readOnly, findCard: () => true })).toEqual({
         action: "jump",
         highlight: true,
       });
-    });
-
-    it("falls back to opening the child only where the view may open it", () => {
-      const unloaded = { ...base, cardLoaded: false };
-      expect(subagentReturnTarget(unloaded).action).toBe("jump");
-      expect(subagentReturnTarget({ ...unloaded, canOpen: false }).action).toBeNull();
+      expect(subagentReturnTarget({ ...readOnly, findCard: () => false }).action).toBeNull();
       expect(
-        subagentReturnTarget({ ...unloaded, hasLocalChild: false, hasRemoteOpener: true }).action,
+        subagentReturnTarget({
+          ...base,
+          hasLocalChild: false,
+          hasRemoteOpener: true,
+          findCard: () => false,
+        }).action,
       ).toBeNull();
     });
 
-    it("opens the child directly under the trial without touching the card", () => {
+    it("opens the child directly under the trial without ever locating the card", () => {
       const direct = { ...base, direct: true };
       expect(subagentReturnTarget(direct)).toEqual({ action: "open", highlight: false });
       expect(
-        subagentReturnTarget({
-          ...direct,
-          cardLoaded: false,
-          hasLocalChild: false,
-          hasRemoteOpener: true,
-        }),
+        subagentReturnTarget({ ...direct, hasLocalChild: false, hasRemoteOpener: true }),
       ).toEqual({ action: "open", highlight: false });
       expect(subagentReturnTarget({ ...direct, canOpen: false })).toEqual({
         action: null,

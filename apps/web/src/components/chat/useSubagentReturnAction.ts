@@ -45,7 +45,7 @@ export function useSubagentReturnAction(input: {
     direct,
     known: subagentId !== null,
     canOpen,
-    cardLoaded: subagentId !== null && ctx.hasSubagentCard(subagentId),
+    findCard: () => subagentId !== null && ctx.hasSubagentCard(subagentId),
     hasLocalChild: childThreadId !== null,
     hasRemoteOpener: remoteOpener !== null,
   });

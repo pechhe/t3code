@@ -63,15 +63,21 @@ export function subagentReturnTarget(input: {
   readonly known: boolean;
   /** This view may open threads; a read-only one may not. */
   readonly canOpen: boolean;
-  readonly cardLoaded: boolean;
+  /**
+   * Looks for the loaded launch card. Called only when the default mode has no child to fall
+   * back on: the direct trial never locates the card, and the lookup scans the timeline rows.
+   */
+  readonly findCard: () => boolean;
   readonly hasLocalChild: boolean;
   readonly hasRemoteOpener: boolean;
 }): { readonly action: "jump" | "open" | null; readonly highlight: boolean } {
   if (!input.known) return { action: null, highlight: false };
-  const canOpenChild = input.canOpen && (input.hasLocalChild || input.hasRemoteOpener);
-  if (input.direct) return { action: canOpenChild ? "open" : null, highlight: false };
+  if (input.direct) {
+    const canOpenChild = input.canOpen && (input.hasLocalChild || input.hasRemoteOpener);
+    return { action: canOpenChild ? "open" : null, highlight: false };
+  }
   const canOpenLocalChild = input.canOpen && input.hasLocalChild;
-  return { action: input.cardLoaded || canOpenLocalChild ? "jump" : null, highlight: true };
+  return { action: canOpenLocalChild || input.findCard() ? "jump" : null, highlight: true };
 }
 
 const SUBAGENT_RETURN_VERBS: Record<OrchestrationV2Notification["outcome"], string> = {
