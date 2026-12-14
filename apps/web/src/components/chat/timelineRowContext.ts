@@ -110,6 +110,7 @@ export interface TimelineRowSharedState {
   workGroupViewState: WorkGroupViewState;
   onHighlightSubagentCard: (subagentId: string, highlighted: boolean) => void;
   onJumpToSubagentCard: (subagentId: string, childThreadId: ThreadId | null) => void;
+  hasSubagentCard: (subagentId: string) => boolean;
   /** Changes when a jump expanded a remembered subagent group, so a mounted group re-reads it. */
   subagentGroupRevealRevision: number;
 }

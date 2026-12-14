@@ -164,5 +164,11 @@ export function useSubagentCardJump(input: {
       }),
     ).then(() => flashSubagentCard(subagentId, target.rowId));
   };
-  return { onHighlightSubagentCard, onJumpToSubagentCard, subagentGroupRevealRevision };
+  const hasSubagentCard = (subagentId: string) => findSubagentCardRow(rows, subagentId) !== null;
+  return {
+    onHighlightSubagentCard,
+    onJumpToSubagentCard,
+    hasSubagentCard,
+    subagentGroupRevealRevision,
+  };
 }

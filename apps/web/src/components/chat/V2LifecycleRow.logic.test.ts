@@ -8,8 +8,10 @@ import {
   subagentFollowUpRound,
   subagentFollowUpVerb,
   subagentReturnStatus,
+  subagentReturnTarget,
   subagentReturnVerb,
   subagentSummaryLine,
+  unknownSubagentRefCount,
 } from "./V2LifecycleRow.logic";
 
 const reviewerTaskId = NodeId.make("node:delegated-task:followup-2");
@@ -51,6 +53,81 @@ describe("subagent return chip refs", () => {
         childThreadId: reviewerThreadId,
       }),
     ).toEqual([{ childThreadId: reviewerThreadId }]);
+  });
+
+  it("counts only the batch members the parent cannot find, so each known one keeps its chip", () => {
+    const knownTaskId = NodeId.make("node:delegated-task:known");
+    const missingTaskId = NodeId.make("node:delegated-task:missing");
+    const refs = notificationSubagentRefs({
+      kind: "delegated_task",
+      taskIds: [knownTaskId, missingTaskId, reviewerTaskId],
+    });
+    const subagents = [
+      { id: knownTaskId, childThreadId: "thread:known" },
+      { id: reviewerTaskId, childThreadId: reviewerThreadId },
+    ];
+    expect(unknownSubagentRefCount(refs, subagents)).toBe(1);
+    expect(unknownSubagentRefCount(refs, [])).toBe(refs.length);
+    expect(
+      unknownSubagentRefCount(
+        notificationSubagentRefs({ kind: "subagent", childThreadId: reviewerThreadId }),
+        subagents,
+      ),
+    ).toBe(0);
+  });
+
+  describe("subagentReturnTarget", () => {
+    const base = {
+      direct: false,
+      known: true,
+      canOpen: true,
+      cardLoaded: true,
+      hasLocalChild: true,
+      hasRemoteOpener: false,
+    };
+
+    it("jumps to the launch card and highlights it by default, even where threads cannot open", () => {
+      expect(subagentReturnTarget(base)).toEqual({ action: "jump", highlight: true });
+      expect(subagentReturnTarget({ ...base, canOpen: false })).toEqual({
+        action: "jump",
+        highlight: true,
+      });
+    });
+
+    it("falls back to opening the child only where the view may open it", () => {
+      const unloaded = { ...base, cardLoaded: false };
+      expect(subagentReturnTarget(unloaded).action).toBe("jump");
+      expect(subagentReturnTarget({ ...unloaded, canOpen: false }).action).toBeNull();
+      expect(
+        subagentReturnTarget({ ...unloaded, hasLocalChild: false, hasRemoteOpener: true }).action,
+      ).toBeNull();
+    });
+
+    it("opens the child directly under the trial without touching the card", () => {
+      const direct = { ...base, direct: true };
+      expect(subagentReturnTarget(direct)).toEqual({ action: "open", highlight: false });
+      expect(
+        subagentReturnTarget({
+          ...direct,
+          cardLoaded: false,
+          hasLocalChild: false,
+          hasRemoteOpener: true,
+        }),
+      ).toEqual({ action: "open", highlight: false });
+      expect(subagentReturnTarget({ ...direct, canOpen: false })).toEqual({
+        action: null,
+        highlight: false,
+      });
+      expect(subagentReturnTarget({ ...direct, hasLocalChild: false }).action).toBeNull();
+    });
+
+    it("gives a subagent the parent cannot find no action in either mode", () => {
+      expect(subagentReturnTarget({ ...base, known: false })).toEqual({
+        action: null,
+        highlight: false,
+      });
+      expect(subagentReturnTarget({ ...base, known: false, direct: true }).action).toBeNull();
+    });
   });
 
   it("uses the child conversation for a background subagent", () => {

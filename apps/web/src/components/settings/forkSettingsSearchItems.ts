@@ -53,6 +53,14 @@ export const APPEARANCE_FEEL_SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "subagent-updates-open-directly",
+    title: msg("Open subagent updates directly"),
+    to: "/settings/appearance",
+    searchTerms: [
+      "subagent delegated task update return chip jump card open child thread directly navigation",
+    ],
+  },
+  {
     id: "interface-sounds",
     title: msg("Interface sounds"),
     to: "/settings/appearance",

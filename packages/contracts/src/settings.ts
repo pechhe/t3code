@@ -579,6 +579,10 @@ export const ClientSettingsSchema = Schema.Struct({
   themeTypeface: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   // Shows upstream T3 Code's look without touching the saved T3 Peach appearance settings.
   vanillaUi: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // Trial: a subagent's update chip opens its thread instead of revealing its card.
+  openSubagentUpdatesDirectly: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   // Older installs also decode to null; onboarding must additionally require an empty workspace.
   onboardingCompletedAt: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -2839,6 +2843,7 @@ export const ClientSettingsPatch = Schema.Struct({
   fontSmoothing: Schema.optionalKey(Schema.Boolean),
   themeTypeface: Schema.optionalKey(Schema.Boolean),
   vanillaUi: Schema.optionalKey(Schema.Boolean),
+  openSubagentUpdatesDirectly: Schema.optionalKey(Schema.Boolean),
   persistComposerContextStrip: Schema.optionalKey(Schema.Boolean),
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),

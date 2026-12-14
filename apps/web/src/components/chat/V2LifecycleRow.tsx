@@ -93,6 +93,7 @@ import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ProviderInstanceIcon, providerTextColor } from "./ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { subagentRoundHash } from "~/lib/subagentRoundNavigation";
+import { type SubagentReturnAction, useSubagentReturnAction } from "./useSubagentReturnAction";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import {
   subagentFollowUpRound,
@@ -474,6 +475,8 @@ function SubagentPill(props: {
   readonly subagentId: NodeId | undefined;
   readonly onActivate: (() => void) | undefined;
   readonly onHighlight: ((highlighted: boolean) => void) | undefined;
+  /** Opening handlers that replace `onActivate`, as a launch card's do. */
+  readonly openProps?: SubagentReturnAction["openProps"];
   readonly trailing: ReactNode;
 }) {
   const highlight = props.onHighlight;
@@ -483,12 +486,13 @@ function SubagentPill(props: {
       data-v2-item-type={props.kind}
       data-subagent-id={props.subagentId}
       aria-label={props.ariaLabel}
-      disabled={props.onActivate === undefined}
+      disabled={props.onActivate === undefined && props.openProps === undefined}
       onPointerEnter={highlight ? () => highlight(true) : undefined}
       onPointerLeave={highlight ? () => highlight(false) : undefined}
       onFocus={highlight ? () => highlight(true) : undefined}
       onBlur={highlight ? () => highlight(false) : undefined}
       onClick={props.onActivate}
+      {...props.openProps}
       className={cn(
         SUBAGENT_PILL_CLASS,
         props.failed ? "border-destructive/35" : "border-border/70",
@@ -533,7 +537,8 @@ function subagentDisplayName(title: string, role: AgentRole | undefined): string
 
 /**
  * Marks where a subagent's result reached the parent. The subagent's own card already shows
- * its live status and result, so this stays a small chip that points back at that card.
+ * its live status and result, so this stays a small chip that points back at that card, or
+ * opens the subagent under the "Open subagent updates directly" trial.
  */
 export function SubagentReturnChip(props: {
   readonly parentRef: ScopedThreadRef;
@@ -542,8 +547,6 @@ export function SubagentReturnChip(props: {
   readonly outcome: OrchestrationV2Notification["outcome"];
   readonly createdAt: string;
   readonly timestampFormat: TimestampFormat;
-  readonly onHighlight: (subagentId: NodeId, highlighted: boolean) => void;
-  readonly onJump: (subagentId: NodeId, childThreadId: ThreadId | null) => void;
   readonly fallback: ReactNode;
 }) {
   const gt = useGT();
@@ -565,9 +568,16 @@ export function SubagentReturnChip(props: {
     childThreadId ? scopeThreadRef(props.parentRef.environmentId, childThreadId) : null,
   )?.source.agentTask?.role;
   const role = localRole ?? agent?.remoteChild?.agentTask?.role;
-  if (agent === null) return props.fallback;
-  const title = formatSubagentDisplayTitle(agent.title ?? "Subagent");
+  const title = formatSubagentDisplayTitle(agent?.title ?? "Subagent");
   const name = subagentDisplayName(title, role);
+  const action = useSubagentReturnAction({
+    parentRef: props.parentRef,
+    subagentId: agent?.id ?? null,
+    childThreadId,
+    remote: agent?.remoteChild,
+    title,
+  });
+  if (agent === null) return props.fallback;
   const failed = props.outcome === "failed";
   // The notification can wait behind the parent's active turn, so a batch shares its delivery
   // time; the subagent's own completion is when it actually returned.
@@ -584,12 +594,19 @@ export function SubagentReturnChip(props: {
       verb={subagentReturnVerb(props.outcome)}
       failed={failed}
       timing={formatShortTimestamp(returnedAt ?? props.createdAt, props.timestampFormat)}
-      ariaLabel={gt`Jump to ${{ title: name }}`}
+      ariaLabel={action.direct ? gt`Open ${{ title: name }}` : gt`Jump to ${{ title: name }}`}
       kind="notification"
       subagentId={undefined}
-      onActivate={() => props.onJump(agent.id, childThreadId)}
-      onHighlight={(highlighted) => props.onHighlight(agent.id, highlighted)}
-      trailing={<ArrowUpIcon aria-hidden className="size-3 shrink-0 text-muted-foreground/60" />}
+      onActivate={action.onActivate}
+      onHighlight={action.onHighlight}
+      openProps={action.openProps}
+      trailing={
+        action.direct ? (
+          <ArrowUpRightIcon aria-hidden className="size-3 shrink-0 text-muted-foreground/60" />
+        ) : (
+          <ArrowUpIcon aria-hidden className="size-3 shrink-0 text-muted-foreground/60" />
+        )
+      }
     />
   );
 }

@@ -1948,6 +1948,7 @@ apps/web/src/components/chat/useQueuedRunEdit.browser.test.tsx	web-browser-test-
 apps/web/src/components/chat/useRemoteWatchedThread.ts	linked-environments,thread-watches
 apps/web/src/components/chat/useResumeCompactionModelName.ts	agent-policy-roles,compact-model
 apps/web/src/components/chat/useSettledFinished.ts	delegated-work-visibility,managed-delegation
+apps/web/src/components/chat/useSubagentReturnAction.ts	subagent-return-chip
 apps/web/src/components/chat/useSubagentTimelineNavigation.ts	delegated-work-visibility,managed-delegation,subagent-return-chip
 apps/web/src/components/chat/useThreadLifecycle.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/chat/useThreadLifecycle.tsx	delegated-work-visibility,managed-delegation,subagent-return-chip,thread-watches
@@ -2050,7 +2051,7 @@ apps/web/src/components/settings/AcpSessionManagementSection.browser.test.tsx	we
 apps/web/src/components/settings/AddCodexAccountDialog.tsx	shared-provider-setup
 apps/web/src/components/settings/AddEnvironmentDialog.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/settings/AddProviderInstanceDialog.environment.browser.test.tsx	web-browser-test-removal
-apps/web/src/components/settings/AppearanceSettingsPanel.tsx	device-composer,fork-name,project-themes,slipjay-workspaces,vanilla-ui,web-client-customisation
+apps/web/src/components/settings/AppearanceSettingsPanel.tsx	device-composer,fork-name,project-themes,slipjay-workspaces,subagent-return-chip,vanilla-ui,web-client-customisation
 apps/web/src/components/settings/AuthorizedClientsSettings.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/settings/CaptureShortcutConfig.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/settings/CloudVoiceConfiguration.browser.test.tsx	web-browser-test-removal
@@ -2124,6 +2125,7 @@ apps/web/src/components/settings/SlipJaySettings.logic.ts	slipjay-landing,slipja
 apps/web/src/components/settings/SourceControlSettings.tsx	slipjay-settings,slipjay-workspaces,web-client-customisation
 apps/web/src/components/settings/SourceControlWritingSettings.tsx	slipjay-workspaces,utility-model
 apps/web/src/components/settings/StorageSettings.browser.test.tsx	web-browser-test-removal
+apps/web/src/components/settings/SubagentUpdatesRow.tsx	subagent-return-chip
 apps/web/src/components/settings/TelemetryExportSettings.browser.test.tsx	web-browser-test-removal
 apps/web/src/components/settings/TelemetryExportSettings.tsx	perf-persistence-reads
 apps/web/src/components/settings/TextGeneratorsSettings.tsx	utility-model
@@ -2141,8 +2143,8 @@ apps/web/src/components/settings/WeaveConnectionSettings.tsx	build-items-hq
 apps/web/src/components/settings/accountScope.ts	pi-accounts
 apps/web/src/components/settings/atomCommandFailure.ts	pi-vcc-hybrid-settings
 apps/web/src/components/settings/colorPickers.browser.test.tsx	web-browser-test-removal
-apps/web/src/components/settings/forkSettingsSearchItems.ts	agent-policy-roles,bounded-decisions,fork-name,managed-browser-roles,managed-delegation,pi-vcc-hybrid-settings,slipjay-workspaces,web-client-customisation
-apps/web/src/components/settings/interfaceFeelSettings.logic.ts	project-themes,web-client-customisation
+apps/web/src/components/settings/forkSettingsSearchItems.ts	agent-policy-roles,bounded-decisions,fork-name,managed-browser-roles,managed-delegation,pi-vcc-hybrid-settings,slipjay-workspaces,subagent-return-chip,web-client-customisation
+apps/web/src/components/settings/interfaceFeelSettings.logic.ts	project-themes,subagent-return-chip,web-client-customisation
 apps/web/src/components/settings/providerSettingsModelChoice.test.ts	compact-model
 apps/web/src/components/settings/providerSettingsModelChoice.ts	utility-model
 apps/web/src/components/settings/providerStatus.test.ts	managed-delegation,slipjay-command-guard
@@ -2686,7 +2688,7 @@ packages/contracts/src/secretManagementRpc.ts	saved-and-temporary-secrets,ws-rpc
 packages/contracts/src/secretRequest.ts	saved-and-temporary-secrets,web-client-customisation
 packages/contracts/src/server.ts	agent-policy-roles,pi-accounts,pi-bolt-updates,project-themes,shared-provider-setup,slipjay-command-guard,usage-limit-cards,usage-only-providers
 packages/contracts/src/settings.test.ts	account-pools,agent-policy-roles,compact-line,managed-delegation,pi-blackhole-status,usage-only-providers,web-client-customisation
-packages/contracts/src/settings.ts	account-pools,agent-policy-roles,bounded-decisions,compact-line,compact-model,delegation-settings,device-composer,fork-name,managed-delegation,phi-browser-backend,pi-idle-compaction,project-themes,scheduled-tasks-extensions,shared-provider-setup,slipjay-workspaces,unattended-threads,usage-limit-cards,usage-only-providers,utility-model,vanilla-ui,web-client-customisation
+packages/contracts/src/settings.ts	account-pools,agent-policy-roles,bounded-decisions,compact-line,compact-model,delegation-settings,device-composer,fork-name,managed-delegation,phi-browser-backend,pi-idle-compaction,project-themes,scheduled-tasks-extensions,shared-provider-setup,slipjay-workspaces,subagent-return-chip,unattended-threads,usage-limit-cards,usage-only-providers,utility-model,vanilla-ui,web-client-customisation
 packages/contracts/src/settleSound.ts	web-client-customisation
 packages/contracts/src/sharedProviderSetup.ts	shared-provider-setup
 packages/contracts/src/sharedProviderSetupRpc.ts	shared-provider-setup

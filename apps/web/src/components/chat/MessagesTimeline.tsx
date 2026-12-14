@@ -1398,16 +1398,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
     };
   };
 
-  const { onHighlightSubagentCard, onJumpToSubagentCard, subagentGroupRevealRevision } =
-    useSubagentCardJump({
-      listRef,
-      rows,
-      workGroupViewState,
-      prefersReducedMotion,
-      navigateTimeline,
-      preserveDisclosurePosition,
-      onOpenThread,
-    });
+  const {
+    onHighlightSubagentCard,
+    onJumpToSubagentCard,
+    hasSubagentCard,
+    subagentGroupRevealRevision,
+  } = useSubagentCardJump({
+    listRef,
+    rows,
+    workGroupViewState,
+    prefersReducedMotion,
+    navigateTimeline,
+    preserveDisclosurePosition,
+    onOpenThread,
+  });
 
   // Built from props after the last hook so the compiler can memoize the row context; a map
   // made before a hook would rebuild it, and re-render every row, on each streamed update.
@@ -1462,6 +1466,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     workGroupViewState,
     onHighlightSubagentCard,
     onJumpToSubagentCard,
+    hasSubagentCard,
     subagentGroupRevealRevision,
   };
   const compactionAwaitingRow =

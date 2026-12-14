@@ -33,6 +33,47 @@ export function notificationSubagentRefs(source: OrchestrationV2Notification["so
   return childThreadId === undefined ? [] : [{ childThreadId }];
 }
 
+/**
+ * How many subagents a notice names that the parent has no record of. Each known one still gets
+ * its own chip; the rest share one plain row, so a partly unknown batch loses none of them.
+ */
+export function unknownSubagentRefCount(
+  refs: ReturnType<typeof notificationSubagentRefs>,
+  subagents: ReadonlyArray<{ readonly id: string; readonly childThreadId: string | null }>,
+): number {
+  return refs.filter(
+    (ref) =>
+      !subagents.some((agent) =>
+        "subagentId" in ref
+          ? agent.id === ref.subagentId
+          : agent.childThreadId === ref.childThreadId,
+      ),
+  ).length;
+}
+
+/**
+ * Where a subagent's update chip goes. Off (the default) it reveals the launch card, or opens the
+ * child when the card is not loaded, and highlights the card on hover. The "Open subagent updates
+ * directly" trial always opens the child and never touches the card. Either way a chip with
+ * nowhere it may go has no action.
+ */
+export function subagentReturnTarget(input: {
+  readonly direct: boolean;
+  /** The parent has a record of this subagent. */
+  readonly known: boolean;
+  /** This view may open threads; a read-only one may not. */
+  readonly canOpen: boolean;
+  readonly cardLoaded: boolean;
+  readonly hasLocalChild: boolean;
+  readonly hasRemoteOpener: boolean;
+}): { readonly action: "jump" | "open" | null; readonly highlight: boolean } {
+  if (!input.known) return { action: null, highlight: false };
+  const canOpenChild = input.canOpen && (input.hasLocalChild || input.hasRemoteOpener);
+  if (input.direct) return { action: canOpenChild ? "open" : null, highlight: false };
+  const canOpenLocalChild = input.canOpen && input.hasLocalChild;
+  return { action: input.cardLoaded || canOpenLocalChild ? "jump" : null, highlight: true };
+}
+
 const SUBAGENT_RETURN_VERBS: Record<OrchestrationV2Notification["outcome"], string> = {
   completed: "returned",
   failed: "failed",

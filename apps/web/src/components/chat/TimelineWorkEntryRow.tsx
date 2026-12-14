@@ -76,7 +76,7 @@ import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { FetchedToolOutput, TurnItemDetailStatus, V2ItemInspector } from "./V2ItemInspector";
 import { SubagentReturnChip } from "./V2LifecycleRow";
 import { LandingRecordChip } from "./LandingRecordChip";
-import { notificationSubagentRefs } from "./V2LifecycleRow.logic";
+import { notificationSubagentRefs, unknownSubagentRefCount } from "./V2LifecycleRow.logic";
 import {
   TimelineRowCtx,
   TimelineRowActivityCtx,
@@ -414,18 +414,12 @@ function NotificationReturnChips(
   const { notification } = props;
   const refs = notificationSubagentRefs(notification.source);
   const parentRef = scopeThreadRef(ctx.activeThreadEnvironmentId, notification.threadId);
-  // The plain row stands in only when the parent knows none of the named subagents, so a
-  // batch never shows a chip beside a duplicate plain line.
-  const knowsAnySubagent = useAtomValue(environmentThreadDetails.threadAtom(parentRef), (thread) =>
-    refs.some((ref) =>
-      thread?.projection.subagents.some((agent) =>
-        "subagentId" in ref
-          ? agent.id === ref.subagentId
-          : agent.childThreadId === ref.childThreadId,
-      ),
-    ),
+  // Each named subagent the parent knows gets its own chip. The notice's own plain row stays
+  // whenever any are unknown: its summary is the only record that names them.
+  const unknownCount = useAtomValue(environmentThreadDetails.threadAtom(parentRef), (thread) =>
+    unknownSubagentRefCount(refs, thread?.projection.subagents ?? []),
   );
-  if (!knowsAnySubagent) return <WorkEntryLogRow {...props} />;
+  if (unknownCount === refs.length) return <WorkEntryLogRow {...props} />;
   return (
     <>
       {refs.map((ref) => (
@@ -436,11 +430,10 @@ function NotificationReturnChips(
           outcome={notification.outcome}
           createdAt={props.workEntry.createdAt}
           timestampFormat={ctx.timestampFormat}
-          onHighlight={ctx.onHighlightSubagentCard}
-          onJump={ctx.onJumpToSubagentCard}
           fallback={null}
         />
       ))}
+      {unknownCount > 0 ? <WorkEntryLogRow {...props} /> : null}
     </>
   );
 }

@@ -389,9 +389,9 @@ Retire when: upstream surfaces a child's work and requests on its parent.
 
 ### subagent-return-chip
 
-**UI** · One persistent live start card per child, ordered return and numbered follow-up chips outside folds. Preserve outcome vs live status, navigation, wake dividers and earlier substantial replies. [Checks](../docs/internals/thread-navigation.md#timeline-rounds)
+**UI** · One persistent live start card per child, ordered return and numbered follow-up chips outside folds. Preserve outcome vs live status, navigation, wake dividers and earlier substantial replies. A partly unknown batch keeps each known member's chip plus the notice's own plain row, which names the rest. An optional Appearance switch (default off) makes return chips open the child like upstream's notification link instead of jumping to its card. [Checks](../docs/internals/thread-navigation.md#timeline-rounds)
 
-Retire when: upstream stops duplicating the subagent card for its notification.
+Retire when: upstream stops duplicating the subagent card for its notification; the direct-open switch goes with the chips, since upstream's link already opens the child.
 
 ### session-tool-surface
 

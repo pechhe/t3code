@@ -14,9 +14,13 @@ type InterfaceFeelSettings = Pick<
   | "doneSound"
   | "needsYouSound"
   | "composerFinish"
+  | "openSubagentUpdatesDirectly"
 >;
 
-/** The fork's sounds, send motion and composer finish, as Restore defaults resets them. */
+/**
+ * The fork's sounds, send motion, composer finish and subagent update trial, as Restore defaults
+ * resets them.
+ */
 export const INTERFACE_FEEL_SETTING_DEFAULTS: InterfaceFeelSettings = {
   interfaceSounds: DEFAULT_UNIFIED_SETTINGS.interfaceSounds,
   sendMotion: DEFAULT_UNIFIED_SETTINGS.sendMotion,
@@ -26,6 +30,7 @@ export const INTERFACE_FEEL_SETTING_DEFAULTS: InterfaceFeelSettings = {
   doneSound: DEFAULT_UNIFIED_SETTINGS.doneSound,
   needsYouSound: DEFAULT_UNIFIED_SETTINGS.needsYouSound,
   composerFinish: DEFAULT_UNIFIED_SETTINGS.composerFinish,
+  openSubagentUpdatesDirectly: DEFAULT_UNIFIED_SETTINGS.openSubagentUpdatesDirectly,
 };
 
 export function getChangedInterfaceFeelSettingLabels(
@@ -56,6 +61,10 @@ export function getChangedInterfaceFeelSettingLabels(
       : []),
     ...(settings.composerFinish !== DEFAULT_UNIFIED_SETTINGS.composerFinish
       ? [resolve(msg("Composer finish"))]
+      : []),
+    ...(settings.openSubagentUpdatesDirectly !==
+    DEFAULT_UNIFIED_SETTINGS.openSubagentUpdatesDirectly
+      ? [resolve(msg("Open subagent updates directly"))]
       : []),
   ];
 }
