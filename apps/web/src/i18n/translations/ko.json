@@ -13161,12 +13161,6 @@
   "8e61e54f82e78c29": "Accept",
   "cf09fa9e41ccaf66": "Answer",
   "4982cff7151d11aa": "Review",
-  "cc17feb3e74a9763": "Won",
-  "6872a172a36f60b9": "Folded",
-  "7d2982464705a481": "Decide in Weave",
-  "51b6ad6e4b98c866": "Open Arc in Weave",
-  "2f630f15ec666857": "Close",
-  "bcb287c96ddc5fc5": "Continue",
   "b322d8626891b15f": "Open the challenged Decision",
   "05d0d417e6d7919b": "Accept or supersede",
   "6b7a06bf73c02000": "met",
@@ -13215,14 +13209,6 @@
   "9d23ca9e08295239": "이 Spec에는 수락 기준이 없습니다.",
   "e1aaa3ac82b7f697": "사용해 보기",
   "40f24b519feafd78": "아직 결정할 판정된 리뷰가 없습니다. 준비 상태가 열린 채로 수락하려면 Weave에서 여세요.",
-  "fa930bb650ae069f": "제안된 결과",
-  "c9395b09ee456bcc": [
-    "Rev ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "36ca34b062fba282": "Weave에서 열기",
   "a2a76d4cc8125ccd": "Forge",
   "14262f952e7d6855": "Weave에서 받은 편지함 열기 ↗",
@@ -13250,7 +13236,7 @@
     " 제출"
   ],
   "7c5a3071fb7d9f14": "확인이 필요한 항목이 없습니다",
-  "fe28217648a37867": "수락할 Spec, 이의가 제기된 Decision 및 Arc 리뷰가 여기에 표시됩니다.",
+  "b352b9c140aa02b6": "수락할 Specs와 검토할 Decisions가 여기에 표시됩니다.",
   "d498e8e9a32fe62b": "서버에 연결할 수 없습니다.",
   "0f6d03b1323bca27": "문제가 발생했습니다. 다시 시도하세요.",
   "7227c80299491e90": "보냄",

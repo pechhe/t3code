@@ -9,9 +9,16 @@ import type {
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
 
-/** The amber count on the Forge button: Needs you. Nothing, rather than 0, when none. */
-export const buildButtonCount = (state: ForgeHomeState | null | undefined): number =>
-  state?.status === "ready" || state?.status === "unavailable" ? (state.home?.count ?? 0) : 0;
+/** Older servers may still include retired Arc reviews in both the list and its paged total. */
+export const buildButtonCount = (state: ForgeHomeState | null | undefined): number => {
+  if (state?.status !== "ready" && state?.status !== "unavailable") return 0;
+  const home = state.home;
+  if (!home) return 0;
+  return Math.max(
+    0,
+    home.count - home.needsYou.filter((need) => need.kind === "arc_review").length,
+  );
+};
 
 /** The newer of a decision's own answer and the polled read, so a later poll is never hidden by an earlier decision. */
 export const latestForgeHomeState = (
@@ -69,64 +76,25 @@ export const buildInboxEntries = (home: ForgeHome | null): readonly ForgeHomeNee
   home === null
     ? []
     : forgeInboxGroups.flatMap((group) =>
-        home.needsYou.filter((need) => forgeInboxGroupOf(need) === group.key),
+        home.needsYou.filter(
+          (need) => need.kind !== "arc_review" && forgeInboxGroupOf(need) === group.key,
+        ),
       );
+
+export const decisionActionLabel = (
+  need: ForgeHomeOtherNeed,
+  resolve: MessageResolver = m,
+): string | null => {
+  if (need.kind === "arc_review") return null;
+  return need.kind === "decision_challenge"
+    ? resolve(msg("Open the challenged Decision"))
+    : resolve(msg("Accept or supersede"));
+};
 
 /**
  * The selected entry: the one chosen, else the entry now at its place (after a decision the next
  * one, or the last when it was last), else the first.
  */
-export interface ForgeArcReviewSummary {
-  readonly outcome: "won" | "folded" | null;
-  readonly outcomeLabel: string | null;
-  readonly verdict: string | null;
-  readonly revision: number | null;
-}
-
-export const buildArcReviewSummary = (
-  need: ForgeHomeOtherNeed,
-  resolve: MessageResolver = m,
-): ForgeArcReviewSummary | null => {
-  if (need.kind !== "arc_review" || need.review?.state !== "review_ready") return null;
-  return {
-    outcome: need.review.outcome,
-    outcomeLabel:
-      need.review.outcome === "won"
-        ? resolve(msg({ context: "Arc review outcome" })`Won`)
-        : need.review.outcome === "folded"
-          ? resolve(msg({ context: "Arc review outcome" })`Folded`)
-          : null,
-    verdict: need.review.verdict,
-    revision: need.review.revision,
-  };
-};
-
-export const buildOtherNeedActions = (
-  need: ForgeHomeOtherNeed,
-  resolve: MessageResolver = m,
-): ReadonlyArray<{ readonly label: string; readonly act: string | null }> => {
-  if (need.kind === "arc_review") {
-    if (need.review?.state === "review_ready") {
-      return [{ label: resolve(msg("Decide in Weave")), act: null }];
-    }
-    if (need.review?.state === "no_reviewer") {
-      return [{ label: resolve(msg("Open Arc in Weave")), act: null }];
-    }
-    return need.readyToClose
-      ? [{ label: resolve(msg({ context: "verb, closes an Arc" })`Close`), act: "close" }]
-      : [
-          {
-            label: resolve(msg({ context: "verb, keeps an Arc open" })`Continue`),
-            act: "continue",
-          },
-          { label: resolve(msg({ context: "verb, closes an Arc" })`Close`), act: "close" },
-        ];
-  }
-  return need.kind === "decision_challenge"
-    ? [{ label: resolve(msg("Open the challenged Decision")), act: null }]
-    : [{ label: resolve(msg("Accept or supersede")), act: null }];
-};
-
 export const buildInboxSelection = (
   entries: readonly ForgeHomeNeed[],
   chosen: { key: string; index: number } | null,

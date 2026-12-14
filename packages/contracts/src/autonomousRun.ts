@@ -82,10 +82,7 @@ export const OrchestrationV2ThreadArcRun = Schema.Struct({
 });
 export type OrchestrationV2ThreadArcRun = typeof OrchestrationV2ThreadArcRun.Type;
 
-/**
- * An additive per-thread autonomous run for a single Forge Spec or an open-ended task without an
- * Arc. Older shipped clients ignore this optional key while continuing to decode `arcRun`.
- */
+/** Selected Specs retain the task kind and a readable label for shipped clients. */
 export const OrchestrationV2ThreadAutonomousRun = Schema.Struct({
   kind: Schema.Literals(["spec", "task"]),
   spec: Schema.optional(
@@ -95,6 +92,9 @@ export const OrchestrationV2ThreadAutonomousRun = Schema.Struct({
     }),
   ),
   label: Schema.optional(TrimmedNonEmptyString),
+  specs: OrchestrationV2ThreadArcRun.fields.specs,
+  plan: OrchestrationV2ThreadArcRun.fields.plan,
+  current: OrchestrationV2ThreadArcRun.fields.current,
   state: OrchestrationV2ThreadRunState,
   startedAt: IsoDateTime,
   progressAt: IsoDateTime,
@@ -147,6 +147,27 @@ export const appThreadRunFields = {
   awayOptOut: Schema.optional(Schema.Literal(true)),
   decisionLog: Schema.optional(Schema.Array(OrchestrationV2ThreadDecisionEntry)),
 };
+
+/** Shared by the agent input and server command, whose arc and spec have different wire forms. */
+export function runStartTargetError(target: {
+  readonly arc?: unknown;
+  readonly spec?: unknown;
+  readonly label?: unknown;
+  readonly specs?: readonly number[] | undefined;
+}): string | undefined {
+  const { arc, spec, specs, label } = target;
+  const selection = arc === undefined && specs !== undefined;
+  if (
+    [arc !== undefined, spec !== undefined, label !== undefined, selection].filter(Boolean)
+      .length !== 1
+  ) {
+    return "arc_run start requires one target: spec, standalone specs, arc (optional specs), or label.";
+  }
+  if (selection && (specs.length < 2 || new Set(specs).size !== specs.length)) {
+    return "A standalone selection requires at least two distinct Spec numbers. Use spec for one.";
+  }
+  return undefined;
+}
 
 /** Starts, checkpoints, logs decisions on, pauses or ends the thread's autonomous/Arc run. */
 export const OrchestrationV2ThreadArcRunCommand = Schema.Struct({

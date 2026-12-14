@@ -14,6 +14,7 @@ import {
   OrchestrationV2ThreadDecisionEntry,
   OrchestrationV2ThreadDecisionInput,
   runDeadlineStartFields,
+  runStartTargetError,
 } from "./autonomousRun.ts";
 import { DelegationStanceChoice } from "./delegationStance.ts";
 import { OrchestrationV2ThreadWorkItem } from "./orchestrationV2.ts";
@@ -118,7 +119,7 @@ export const ThreadMetadataMcpUpdateInput = Schema.Struct({
     }),
   ).annotate({
     description:
-      "Required only for arc_run, on your own thread. start names one of: arc (Forge Arc number, optional ref/specs/plan/current), spec (single Forge Spec number, optional ref), or label (open-ended task goal). If the owner named an end time or duration, pass deadlineAt (ISO timestamp with offset) or durationMinutes on start; otherwise it defaults to seven days. You cannot extend an existing run's deadline. checkpoint names phase and note (plus plan/current on Arc runs). decision logs one consequential assumption/decision ({decision,alternative,why,howToReverse,source?}) on any active run or top-level thread. pause holds the run; end finishes it and returns decisionLog.",
+      "Required only for arc_run, on your own thread. start names one of: spec (one Forge Spec number, optional ref), specs (2+ distinct positive Spec numbers in order, no group), arc (chosen Forge group number, optional ref/specs), or label (open-ended task goal). If the owner named an end time or duration, pass deadlineAt (ISO timestamp with offset) or durationMinutes on start; otherwise it defaults to seven days. You cannot extend an existing run's deadline. checkpoint names phase and note (optional plan/current for specs or arc; plan defaults to standalone selection order and must cover named Specs exactly; current belongs to the plan, null clears). decision logs one local assumption/decision ({decision,alternative,why,howToReverse,source?}) on any active run or top-level thread. pause holds the run; end finishes it and returns decisionLog.",
   }),
   stance: Schema.optional(Schema.Literal("orchestrate")).annotate({
     description: "Required only for set_stance to switch this thread from Auto to Orchestrate.",
@@ -146,13 +147,8 @@ export const ThreadMetadataMcpUpdateInput = Schema.Struct({
         return "arc_run requires arcRun and accepts no title, pullRequest or workItem.";
       }
       if (input.arcRun.op === "start") {
-        const targets = [
-          input.arcRun.arc !== undefined,
-          input.arcRun.spec !== undefined,
-          input.arcRun.label !== undefined,
-        ].filter(Boolean).length;
-        if (targets === 0) return "arc_run start requires one of arc, spec, or label.";
-        if (targets > 1) return "arc_run start accepts only one of arc, spec, or label.";
+        const error = runStartTargetError(input.arcRun);
+        if (error !== undefined) return error;
         if (input.arcRun.deadlineAt !== undefined && input.arcRun.durationMinutes !== undefined) {
           return "arc_run start accepts deadlineAt or durationMinutes, not both.";
         }

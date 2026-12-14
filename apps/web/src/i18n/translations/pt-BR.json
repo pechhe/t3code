@@ -13900,12 +13900,6 @@
   "8e61e54f82e78c29": "Accept",
   "cf09fa9e41ccaf66": "Answer",
   "4982cff7151d11aa": "Review",
-  "cc17feb3e74a9763": "Won",
-  "6872a172a36f60b9": "Folded",
-  "7d2982464705a481": "Decide in Weave",
-  "51b6ad6e4b98c866": "Open Arc in Weave",
-  "2f630f15ec666857": "Close",
-  "bcb287c96ddc5fc5": "Continue",
   "b322d8626891b15f": "Open the challenged Decision",
   "05d0d417e6d7919b": "Accept or supersede",
   "6b7a06bf73c02000": "met",
@@ -13954,14 +13948,6 @@
   "9d23ca9e08295239": "Este Spec não tem critérios de aceitação.",
   "e1aaa3ac82b7f697": "Experimentar",
   "40f24b519feafd78": "Ainda não há uma revisão avaliada para decidir. Abra no Weave para aceitar com prontidão em aberto.",
-  "fa930bb650ae069f": "Resultado proposto",
-  "c9395b09ee456bcc": [
-    "Rev ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "36ca34b062fba282": "Abrir no Weave",
   "a2a76d4cc8125ccd": "Forge",
   "14262f952e7d6855": "Abrir caixa no Weave ↗",
@@ -13989,7 +13975,7 @@
     " enviar"
   ],
   "7c5a3071fb7d9f14": "Nada precisa de você",
-  "fe28217648a37867": "Specs para aceitar, Decisions contestadas e revisões de Arc chegam aqui.",
+  "b352b9c140aa02b6": "Aqui aparecem as Specs para aceitar e as Decisions para revisar.",
   "d498e8e9a32fe62b": "Não foi possível acessar o servidor.",
   "0f6d03b1323bca27": "Algo deu errado. Tente novamente.",
   "7227c80299491e90": "Enviada",

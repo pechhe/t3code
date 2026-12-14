@@ -192,7 +192,9 @@ export const needsOwnerAnswer = (
 ) => questions.some((question) => question.allowCustomAnswer === false);
 
 export const isExclusiveRunStartCommand = (command: OrchestrationV2ServerCommand): boolean =>
-  command.type === "thread.arc-run" && command.op === "start";
+  command.type === "thread.arc-run" &&
+  (command.op === "start" ||
+    (command.op === "checkpoint" && (command.plan !== undefined || command.current != null)));
 
 /** Idle compaction serves the provider's cache: it neither continues a thread nor counts as a turn. */
 function isCompactionRun(run: Pick<OrchestrationV2Run, "userMessageId">): boolean {
@@ -369,7 +371,10 @@ function arcRunRole(arcRun: OrchestrationV2ThreadArcRun): string {
     : `You lead Specs ${arcRun.specs.map((number) => `#${number}`).join(", ")} within Arc ${label}, responsible for delivering those and not the rest of the Arc.`;
 }
 
-function describeArcRun(arcRun: OrchestrationV2ThreadArcRun): string {
+function describePlannedRun(arcRun: AnyThreadRun): string {
+  const role = isArcRunObject(arcRun)
+    ? arcRunRole(arcRun)
+    : `You lead only the selected ${runLabel(arcRun)}. Deliver each independently. Keep choices local unless the owner explicitly adopts a standing rule.`;
   const plan =
     arcRun.plan === undefined
       ? "No plan is recorded. Record the intended Spec order with t3_thread_update action arc_run."
@@ -378,7 +383,7 @@ function describeArcRun(arcRun: OrchestrationV2ThreadArcRun): string {
     arcRun.current === undefined
       ? "No current Spec is recorded."
       : `Your current Spec: #${arcRun.current}.`;
-  return `${arcRunRole(arcRun)} ${plan} ${current} ${checkpointLine(arcRun)}`;
+  return `${role} ${plan} ${current} ${checkpointLine(arcRun)}`;
 }
 
 function describeAutonomousRun(run: OrchestrationV2ThreadAutonomousRun): string {
@@ -391,7 +396,9 @@ function describeAutonomousRun(run: OrchestrationV2ThreadAutonomousRun): string 
 }
 
 function describeAnyRun(run: AnyThreadRun): string {
-  return isArcRunObject(run) ? describeArcRun(run) : describeAutonomousRun(run);
+  return isArcRunObject(run) || run.specs !== undefined
+    ? describePlannedRun(run)
+    : describeAutonomousRun(run);
 }
 
 export function describeUnattendedTurnNote(input: {
@@ -440,7 +447,9 @@ export function arcRunWakeMessage(input: {
       : "those Specs and the Arc's direction from Forge"
     : arcRun.kind === "spec"
       ? `Spec ${label} from Forge`
-      : "the current workspace and task state";
+      : arcRun.specs !== undefined
+        ? "the selected Specs from Forge"
+        : "the current workspace and task state";
   const body = `${describeAnyRun(arcRun)} T3 resumed this thread because ${CONDITION[input.decision.kind]}.${resumed} This automatic wake is not a new request. If the previous report says the outcome is complete and there is no known unfinished work, treat the run as finished; do not re-verify the report. Your only action is t3_thread_update with action arc_run and op end. After it succeeds, end the turn with no recap. If you need to send text, say only 'Run ended.' If work remains, re-read ${reread}, reconcile delivery and ownership, and continue only the outstanding work. ${YIELD_RULE}`;
   const text = input.answersQuestion ? `${ARC_RUN_ANSWER}\n\n${body}` : body;
   const prefix = isArc ? `Arc ${label}` : `Run ${label}`;

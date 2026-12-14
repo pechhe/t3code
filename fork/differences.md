@@ -125,7 +125,7 @@ Retire when: only if Henry requests a comparable rendering lane again.
 
 ### build-items-hq
 
-**UI** · Link Forge Specs, Tickets and Arcs across environments. Preserve badges, item navigation, agent reads, turn context, delivery and legacy compatibility. [Checks](../docs/internals/forge-and-schedules.md#forge-identity-and-delivery)
+**UI** · Link Forge Specs, Tickets and Arcs across environments. Preserve badges, item navigation, agent reads, turn context, delivery and legacy compatibility. Exclude retired Arc reviews from Home and note delivery. [Checks](../docs/internals/forge-and-schedules.md#forge-identity-and-delivery)
 
 Retire when: Weave integration is dropped. Retire the retained RPC and project-field aliases once every installed T3 Peach uses the current Weave names, and the `yardsmith-hq` server name once no stored native thread is registered as `legacy`.
 
@@ -143,7 +143,7 @@ Retire when: upstream shows delegated roles.
 
 ### arc-runs
 
-**UI** · Keep thread-owned Arc runs across turns and restarts with checkpoints, bounds, pause/end, decisions and event-driven recovery. [Checks](../docs/internals/agent-lifecycle.md#arc-ownership)
+**UI** · Keep thread-owned runs for standalone Specs, ordered selections and explicitly chosen groups across turns and restarts with checkpoints, bounds, pause/end, decisions and event-driven recovery. [Checks](../docs/internals/agent-lifecycle.md#arc-ownership)
 
 Retire when: upstream ships durable multi-turn work ownership that covers these guarantees, including durable plan/current state, post-compaction context, the cross-client Forge-backed run view, continuation identity, stall recovery and authoritative wake rechecks.
 

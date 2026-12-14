@@ -13313,12 +13313,6 @@
   "8e61e54f82e78c29": "Accept",
   "cf09fa9e41ccaf66": "Answer",
   "4982cff7151d11aa": "Review",
-  "cc17feb3e74a9763": "Won",
-  "6872a172a36f60b9": "Folded",
-  "7d2982464705a481": "Decide in Weave",
-  "51b6ad6e4b98c866": "Open Arc in Weave",
-  "2f630f15ec666857": "Close",
-  "bcb287c96ddc5fc5": "Continue",
   "b322d8626891b15f": "Open the challenged Decision",
   "05d0d417e6d7919b": "Accept or supersede",
   "6b7a06bf73c02000": "met",
@@ -13367,14 +13361,6 @@
   "9d23ca9e08295239": "この Spec には受け入れ項目がありません。",
   "e1aaa3ac82b7f697": "試す",
   "40f24b519feafd78": "判断できる評価済みレビューがまだありません。準備未完了のまま承認するには Weave で開いてください。",
-  "fa930bb650ae069f": "提案された結果",
-  "c9395b09ee456bcc": [
-    "Rev ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "36ca34b062fba282": "Weave で開く",
   "a2a76d4cc8125ccd": "Forge",
   "14262f952e7d6855": "Weave で受信トレイを開く ↗",
@@ -13402,7 +13388,7 @@
     " 送信"
   ],
   "7c5a3071fb7d9f14": "対応が必要な項目はありません",
-  "fe28217648a37867": "承認待ちの Spec、異議ありの Decision、Arc レビューがここに届きます。",
+  "b352b9c140aa02b6": "承認待ちの Specs と確認待ちの Decisions がここに表示されます。",
   "d498e8e9a32fe62b": "サーバーに接続できませんでした。",
   "0f6d03b1323bca27": "問題が発生しました。もう一度お試しください。",
   "7227c80299491e90": "送信済み",

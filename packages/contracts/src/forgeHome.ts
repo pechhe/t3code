@@ -12,8 +12,6 @@ export const ForgeHomeNoteKind = Schema.Literals([
   "decision",
   "gate_removal",
   "batch_failure",
-  "arc_review_revise",
-  "arc_review_decline",
 ]);
 export type ForgeHomeNoteKind = typeof ForgeHomeNoteKind.Type;
 

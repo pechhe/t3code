@@ -5,7 +5,6 @@ import * as DocumentText from "../provider/DocumentText.ts";
  * ids let retries recover a send or launch whose delivery report did not reach Weave.
  */
 import {
-  ForgeHomeArcReview,
   ForgeHomeError,
   ForgeHomeInboxGroup,
   ForgeHomeLandingStage,
@@ -127,14 +126,6 @@ const WeaveDecisionNeed = Schema.Struct({
   decision: WeaveItem,
   challengedAt: Schema.optional(Schema.NullOr(Schema.String)),
 });
-const WeaveArcNeed = Schema.Struct({
-  ...inboxField,
-  kind: Schema.Literal("arc_review"),
-  arc: WeaveItem,
-  since: Schema.optional(Schema.NullOr(Schema.String)),
-  readyToClose: Schema.optional(Schema.Boolean),
-  review: Schema.optional(Schema.NullOr(ForgeHomeArcReview)),
-});
 const WeaveHome = Schema.Struct({
   needsYou: Schema.Array(Schema.Unknown),
   recentlyLanded: Schema.optional(
@@ -158,7 +149,6 @@ const WeaveHome = Schema.Struct({
 });
 const decodeHome = Schema.decodeUnknownOption(WeaveHome);
 const decodeAcceptance = Schema.decodeUnknownOption(WeaveAcceptance);
-const decodeArcNeed = Schema.decodeUnknownOption(WeaveArcNeed);
 const decodeDecisionNeed = Schema.decodeUnknownOption(WeaveDecisionNeed);
 
 const WeaveDecided = Schema.Struct({
@@ -187,13 +177,9 @@ const inboxOf = (
   group: ForgeHomeNeed["group"],
   detail: string | null = null,
   since: string | null = null,
-  fallbackLabel?: string,
 ) => ({
   group: inbox?.group ?? group,
-  reasonLabel:
-    inbox?.label ??
-    fallbackLabel ??
-    { accept: "Accept", answer: "Answer", review: "Review" }[group],
+  reasonLabel: inbox?.label ?? { accept: "Accept", answer: "Answer", review: "Review" }[group],
   reasonDetail: inbox?.detail ?? detail ?? "",
   since: inbox === undefined ? since : inbox.since,
 });
@@ -237,8 +223,6 @@ interface CachedHome extends Cadence {
 interface DeliveryRow {
   readonly findingId: string;
   readonly specLabel: string;
-  readonly itemId: string | null;
-  readonly itemTitle: string | null;
   readonly note: string;
   readonly leadHarness: string | null;
   readonly leadSessionRef: string | null;
@@ -272,21 +256,12 @@ interface ConfirmedClaims {
   readonly ids: ReadonlySet<string>;
 }
 
-const isArcNoteKind = (kind: ForgeHomeNoteKind) =>
-  kind === "arc_review_revise" || kind === "arc_review_decline";
-
 const WeaveNoteItem = Schema.Struct({
   id: Schema.String,
   number: Schema.Int,
   ref: Schema.optional(Schema.NullOr(Schema.String)),
   title: Schema.String,
   project: Schema.NullOr(Schema.String),
-});
-
-const WeaveNoteArc = Schema.Struct({
-  ...WeaveNoteItem.fields,
-  cycle: Schema.Int,
-  reviewRevision: Schema.NullOr(Schema.Int),
 });
 
 const WeaveNote = Schema.Struct({
@@ -302,8 +277,8 @@ const WeaveNote = Schema.Struct({
       }),
     ),
   ),
-  spec: Schema.NullOr(WeaveNoteItem),
-  arc: Schema.optional(Schema.NullOr(WeaveNoteArc)),
+  spec: WeaveNoteItem,
+  arc: Schema.optional(Schema.Null),
   leadThread: Schema.NullOr(Schema.Struct({ harness: Schema.String, sessionRef: Schema.String })),
   claim: Schema.NullOr(Schema.Struct({ environmentId: Schema.String })),
 });
@@ -323,14 +298,7 @@ const decodeNotes = (value: unknown) =>
   decodeNoteList(value).pipe(
     Option.map((list) => {
       const raws = "notes" in list ? list.notes : list;
-      const notes = raws.flatMap((raw) => {
-        const note = decodeNote(raw);
-        if (Option.isNone(note)) return [];
-        const hasSubject = isArcNoteKind(note.value.kind)
-          ? note.value.arc != null && note.value.spec === null
-          : note.value.spec !== null && note.value.arc == null;
-        return hasSubject ? [note.value] : [];
-      });
+      const notes = raws.flatMap((raw) => Option.toArray(decodeNote(raw)));
       const listed = new Set(
         raws.flatMap((raw) => Option.toArray(Option.map(decodeNoteId(raw), (found) => found.id))),
       );
@@ -392,15 +360,7 @@ const t3SessionRefOf = (environmentId: string, threadId: string) => ({
   sessionRef: `${environmentId}/${threadId}`,
 });
 
-/**
- * A Revise note names the receiving thread for resubmission, including when delivery fell back
- * to a new thread. Forge routes the owner's next Revise or Decline to the submitted thread.
- */
-const arcReviewThreadText = (thread: { readonly harness: string; readonly sessionRef: string }) =>
-  `This thread, for \`submit_arc_review\`: pass \`thread: ${JSON.stringify(thread)}\` so your owner's Revise or Decline comes back here.`;
-
 const claimedNoteBody = (row: DeliveryRow) => {
-  const arcTarget = row.itemTitle ? `${row.specLabel} ${row.itemTitle}` : row.specLabel;
   switch (row.noteKind) {
     case "batch_failure":
       return `A promotion batch check failed on ${row.specLabel}'s landing: ${row.note}`;
@@ -410,21 +370,9 @@ const claimedNoteBody = (row: DeliveryRow) => {
       return `${row.specLabel} was accepted. ${row.note}`;
     case "decision":
       return `Your owner sent back ${row.decisionLabel ? `Decision ${row.decisionLabel}, which` : "a Decision that"} ${row.specLabel} proposed, to revise or drop: ${row.note}`;
-    case "arc_review_revise":
-      return `Your owner asked for changes to the Arc review on ${arcTarget}: ${row.note}`;
-    case "arc_review_decline":
-      return `Your owner declined the Arc review on ${arcTarget} and kept the Arc open: ${row.note}`;
     case "send_back":
       return `Your owner sent ${row.specLabel} back: ${row.note}`;
   }
-};
-
-const claimedNoteMessageText = (
-  row: DeliveryRow,
-  thread: { readonly harness: string; readonly sessionRef: string },
-) => {
-  const text = claimedNoteBody(row);
-  return row.noteKind === "arc_review_revise" ? `${text}\n\n${arcReviewThreadText(thread)}` : text;
 };
 
 const notConnected = new ForgeHomeError({
@@ -513,6 +461,7 @@ const make = Effect.gen(function* () {
     supported: { notes: boolean },
   ): { view: ForgeHomeView; unreadKinds: ReadonlyArray<string> } => {
     const unreadKinds: string[] = [];
+    let retiredReviews = 0;
     const challenges = new Map(
       home.needsYou.flatMap((raw) => {
         const need = decodeDecisionNeed(raw);
@@ -574,53 +523,14 @@ const make = Effect.gen(function* () {
       }
       const decision = decodeDecisionNeed(raw);
       if (Option.isSome(decision)) return decisionNeed(decision.value.decision, decision.value);
-      const arc = decodeArcNeed(raw);
-      if (Option.isSome(arc)) {
-        const review = arc.value.review ?? null;
-        const readyToClose = (arc.value.readyToClose ?? false) || review !== null;
-        const detail =
-          review?.state === "review_ready"
-            ? (arc.value.inbox?.detail ??
-              review.verdict ??
-              "No Specs left to build or accept: close it or add a follow-on Spec")
-            : review?.state === "no_reviewer"
-              ? (arc.value.inbox?.detail ?? "No reviewer reached: open in Weave to close manually")
-              : readyToClose
-                ? (arc.value.inbox?.detail ??
-                  "No Specs left to build or accept: close it or add a follow-on Spec")
-                : "Review date reached: continue or close";
-        const fallbackLabel =
-          review?.state === "review_ready"
-            ? "Review ready"
-            : review?.state === "no_reviewer"
-              ? "No reviewer reached"
-              : undefined;
-        return [
-          {
-            ...inboxOf(arc.value.inbox, "review", detail, arc.value.since ?? null, fallbackLabel),
-            kind: arc.value.kind,
-            spec: itemOf(arc.value.arc),
-            // Each action adds its own `?act=`.
-            url: forgeItemUrl(origin, arc.value.arc.number),
-            detail,
-            ...(readyToClose ? { readyToClose: true } : {}),
-            ...(review === null ? {} : { review }),
-          },
-        ];
-      }
-      unreadKinds.push(
-        typeof raw === "object" && raw !== null && "kind" in raw
-          ? String(raw.kind).slice(0, 80)
-          : "?",
-      );
+      const kind = typeof raw === "object" && raw !== null && "kind" in raw ? raw.kind : "?";
+      if (kind === "arc_review") retiredReviews += 1;
+      else unreadKinds.push(String(kind).slice(0, 80));
       return [];
     });
     const count =
-      home.nextCursor != null &&
-      home.nextCursor !== "" &&
-      home.total !== undefined &&
-      home.total > needsYou.length
-        ? home.total
+      home.nextCursor && home.total !== undefined
+        ? Math.max(needsYou.length, home.total - retiredReviews)
         : needsYou.length;
     return {
       unreadKinds,
@@ -745,10 +655,10 @@ const make = Effect.gen(function* () {
     cached = undefined;
   });
 
-  // Keep listing order for notes that share a timestamp. Never retry retired Arc requests.
+  // Apply the same allowlist to pre-upgrade rows, even those sent but not yet reported.
   const unreportedDeliveries = sql<NoteKey>`
       SELECT weave_origin AS "weaveOrigin", finding_id AS "findingId" FROM build_send_back_deliveries
-      WHERE reported_at IS NULL AND note_kind <> 'arc_review_request'
+      WHERE reported_at IS NULL AND note_kind IN ${sql.in(ForgeHomeNoteKind.literals)}
       ORDER BY created_at, rowid
     `;
 
@@ -756,7 +666,7 @@ const make = Effect.gen(function* () {
   const deliveryRow = (key: NoteKey) =>
     sql<DeliveryRow>`
       SELECT finding_id AS "findingId", spec_label AS "specLabel",
-        item_id AS "itemId", item_title AS "itemTitle", note,
+        note,
         lead_harness AS "leadHarness", lead_session_ref AS "leadSessionRef", state, detail,
         reported_at AS "reportedAt", weave_origin AS "weaveOrigin", note_kind AS "noteKind",
         decision_label AS "decisionLabel",
@@ -810,10 +720,7 @@ const make = Effect.gen(function* () {
       return yield* undeliverable("The lead thread no longer exists.");
     if (row.claimed === 0 && shell?.archivedAt !== null)
       return yield* undeliverable("The lead thread is archived.");
-    const textFor = (threadId: string) =>
-      row.claimed === 0
-        ? sendBackMessageText(row)
-        : claimedNoteMessageText(row, t3SessionRefOf(environmentId, threadId));
+    const text = row.claimed === 0 ? sendBackMessageText(row) : claimedNoteBody(row);
     if (
       row.claimed !== 0 &&
       (target === fallbackId ||
@@ -821,7 +728,6 @@ const make = Effect.gen(function* () {
         shell.deletedAt !== null ||
         shell.archivedAt !== null)
     ) {
-      const isArc = isArcNoteKind(row.noteKind);
       const snapshot = yield* projects.snapshot;
       const project = snapshot.projects.find(
         (p) =>
@@ -831,7 +737,7 @@ const make = Effect.gen(function* () {
       );
       if (project === undefined)
         return yield* undeliverable(
-          `No registered T3 project matches ${row.specProject ?? (isArc ? "this Arc's repository" : "this Spec's repository")}.`,
+          `No registered T3 project matches ${row.specProject ?? "this Spec's repository"}.`,
         );
       // Retrying cannot change these, so each reports undeliverable: Forge shows the item stranded.
       if (row.specNumber === null)
@@ -841,41 +747,25 @@ const make = Effect.gen(function* () {
         project.id,
         project,
       ).settings;
-      const modelSelection = isArc
-        ? (resolvedSettings.defaultModelSelection ?? project.defaultModelSelection)
-        : project.defaultModelSelection;
+      const modelSelection = project.defaultModelSelection;
       if (modelSelection === null)
         return yield* undeliverable(
           `The matching T3 project ${project.title} has no default model to start a thread with.`,
         );
-      if (isArc && row.itemId === null)
-        return yield* undeliverable("The Arc note has no Forge item id.");
       if (!(yield* aim(row, fallbackId))) return null;
       yield* ThreadMessageIntake.launchThread({
         commandId: CommandId.make(fallbackId),
         threadId: ThreadId.make(fallbackId),
         projectId: project.id,
-        title: isArc && row.itemTitle ? `${row.specLabel}: ${row.itemTitle}` : row.specLabel,
+        title: row.specLabel,
         modelSelection,
         // The project's own default, as any new thread there gets: Forge never asks to babysit it.
         runtimeMode: resolvedSettings.defaultRuntimeMode,
         interactionMode: "default",
-        workspaceStrategy: isArc
-          ? { type: "root" }
-          : { type: "worktree", baseRef: "HEAD", forgeItem: row.specNumber },
-        ...(isArc ? { rootIsDefault: true } : {}),
-        ...(isArc && row.itemId !== null
-          ? {
-              workItem: {
-                itemId: row.itemId,
-                number: row.specNumber,
-                origin: row.weaveOrigin,
-              },
-            }
-          : {}),
+        workspaceStrategy: { type: "worktree", baseRef: "HEAD", forgeItem: row.specNumber },
         initialMessage: {
           messageId: MessageId.make(ids.send(fallbackId)),
-          text: textFor(fallbackId),
+          text,
           attachments: [],
         },
         createdBy: "user",
@@ -904,7 +794,7 @@ const make = Effect.gen(function* () {
         commandId: CommandId.make(id),
         threadId,
         messageId: MessageId.make(id),
-        text: textFor(threadId),
+        text,
         attachments: [],
         // Never interrupts a running tool; an idle thread starts a turn at once.
         mode: "queue",
@@ -1093,8 +983,7 @@ const make = Effect.gen(function* () {
         if (!Option.exists(claim.outcome, (o) => claim.status === 200 && o.status === "succeeded"))
           continue;
         ids.add(note.id);
-        const subject = isArcNoteKind(note.kind) ? note.arc : note.spec;
-        if (subject == null) continue;
+        const subject = note.spec;
         yield* enqueue({
           findingId: note.id,
           specLabel: subject.ref || `#${subject.number}`,

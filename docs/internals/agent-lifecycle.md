@@ -29,13 +29,14 @@ Check: `ManagedAgentService.test.ts`, `RunExecutionService.test.ts`, `SubagentPr
 
 ## Arc ownership
 
-- A thread starts, checkpoints, pauses and ends its own Arc run through `t3_thread_update` action `arc_run`; delegated threads cannot, and one thread at a time owns an Arc, or each of several threads owns its own named Specs in it.
+- A thread starts, checkpoints, pauses and ends its own bounded run through `t3_thread_update` action `arc_run`; delegated threads cannot. Use `spec` for one Spec or `specs` alone for two or more distinct positive Forge numbers. Selection order is the initial plan unless overridden. A selection is a task with additive scope fields in `autonomousRun`, not a group or a request for group review. Log decisions locally; only the owner can adopt a standing rule.
+- Only an explicitly chosen group uses `arc` (optionally narrowed by `specs`). One thread owns the group or several own disjoint subsets. Standalone selections exclude overlapping selections, single-Spec runs and explicit group claims (including plans and current Specs) in either direction.
 - Only `end` finishes a run.
 - The lead records an ordered Spec plan and current Spec on start or checkpoint; omitted values persist and null clears the current Spec. Plans contain no duplicates and exactly cover named Specs; a whole-Arc plan is not checked against Forge membership.
 - The current Spec belongs to the plan, or to named Specs when no plan exists.
 - A checkpoint advances progress on a phase change or a different non-null current Spec; clearing current or reordering the plan does not reset the no-progress cap. One run description names its role, plan, current Spec and last checkpoint in wakes, stalled-child and attention notes, and in every ordinary provider turn, including the first after compaction or restart. Compaction, slash commands and an unprompted resume omit the deadline note; automatic wakes carry the deadline and say they are not a new request. Both thread-shell builders carry the optional run and its removal on end; shipped upstream clients ignore this additive field.
 - The Arc run view shows its Arc, scope, ordered Specs, current work and Forge links; batched Forge summary/detail reads supply current standings and linked lead threads.
-- A completed turn with nothing set to bring the thread back gets one prompt wake naming the Arc and its role; any parked wait counts as a next trigger until it fires.
+- A completed turn with nothing set to bring the thread back gets one prompt wake naming its scope and role; any parked wait counts as a next trigger until it fires.
 - A delivered managed-task result does not end the wait while that task's child thread has a later live run, identified by its ordinal after the task's tagged result run; a same-tick or queued continuation is preserved. Completion of that child run reevaluates an active Arc parent.
 - The watchdog uses the existing quiet/open-work thresholds to notify once when such a continuation stalls. Wakes without an advancing checkpoint are capped.
 - Each run has a deadline set at start, defaulting to seven days from the start or owner's last message; a future named deadline survives an owner message, and checkpoints and repeated starts cannot move it.
@@ -44,7 +45,7 @@ Check: `ManagedAgentService.test.ts`, `RunExecutionService.test.ts`, `SubagentPr
 - An overdue run cannot ask for new waits other than an owner wait; T3's own landing receipt is exempt. Any stop of the lead pauses the run, with no wrap-up while paused, and a client message from the owner resumes it. While a run is paused or `attention`, anything else sent to the thread queues held and waits for that message, except the thread's own parked wait: it still wakes at its time, on its event or when it gives up, and its wake returns the run to active and releases the held queue without moving the deadline.
 - An overdue parked wake and its released queue run before the run returns to attention, with no repeated wrap-up.
 - The Arc run view shows the deadline separately from the Persistent toggle.
-- A Spec lead's turn-end is its report to the Arc lead, and its question goes there first.
+- A Spec lead's turn-end is its report to the parent lead, and its question goes there first.
 - A pending permission request also notifies the Arc lead without granting it authority to answer; resolved requests no longer wake it. Settling or archiving ends a run; automatic settlement skips it; a running Arc cannot be moved to another machine; starting the same Spec lead twice answers with the open one.
 
 Check: `ProviderTurnStartService.test.ts`, `ThreadMetadataMcpService.test.ts`, `shippedClientCompatibility.test.ts`, `arc-runs.ndjson`, `ArcRunReactor.test.ts`, `ManagedDelegation.test.ts`, `ProjectionStore.test.ts`, `ThreadWatch.test.ts`.

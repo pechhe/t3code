@@ -6,12 +6,11 @@ import type {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  buildArcReviewSummary,
   buildButtonCount,
   buildInboxEntries,
   buildInboxKey,
   buildInboxSelection,
-  buildOtherNeedActions,
+  decisionActionLabel,
   latestForgeHomeState,
   forgeStageGlyph,
 } from "./ForgeHomeButton.logic";
@@ -151,7 +150,7 @@ describe("the Forge button", () => {
     });
   });
 
-  it("builds actions and review summaries for review-ready, no-reviewer, ready-to-close, and date-due Arc entries", () => {
+  it("excludes Arc reviews from entries and badge counts on older servers", () => {
     const baseArc = (over: Partial<ForgeHomeOtherNeed> = {}): ForgeHomeOtherNeed => ({
       kind: "arc_review",
       group: "review",
@@ -174,62 +173,13 @@ describe("the Forge button", () => {
         verdict: "All specs landed cleanly.",
       },
     });
-    const reviewReadyFolded = baseArc({
-      reasonLabel: "Review ready",
-      readyToClose: true,
-      review: {
-        state: "review_ready",
-        cycle: 2,
-        revision: 1,
-        outcome: "folded",
-        verdict: "Superseded before final spec.",
-      },
-    });
-    const noReviewer = baseArc({
-      reasonLabel: "No reviewer reached",
-      readyToClose: true,
-      review: {
-        state: "no_reviewer",
-        cycle: 1,
-        revision: null,
-        outcome: null,
-        verdict: null,
-      },
-    });
-
-    expect(buildOtherNeedActions(reviewReadyWon)).toEqual([
-      { label: "Decide in Weave", act: null },
-    ]);
-    expect(buildArcReviewSummary(reviewReadyWon)).toEqual({
-      outcome: "won",
-      outcomeLabel: "Won",
-      verdict: "All specs landed cleanly.",
-      revision: 2,
-    });
-    expect(buildArcReviewSummary(reviewReadyFolded)).toEqual({
-      outcome: "folded",
-      outcomeLabel: "Folded",
-      verdict: "Superseded before final spec.",
-      revision: 1,
-    });
-    expect(buildOtherNeedActions(noReviewer)).toEqual([{ label: "Open Arc in Weave", act: null }]);
-    expect(buildArcReviewSummary(noReviewer)).toBeNull();
-    expect(buildOtherNeedActions(baseArc({ readyToClose: true }))).toEqual([
-      { label: "Close", act: "close" },
-    ]);
-    expect(buildOtherNeedActions(baseArc({ readyToClose: false, review: null }))).toEqual([
-      { label: "Continue", act: "continue" },
-      { label: "Close", act: "close" },
-    ]);
-    expect(buildOtherNeedActions(baseArc())).toEqual([
-      { label: "Continue", act: "continue" },
-      { label: "Close", act: "close" },
-    ]);
-    expect(
-      buildOtherNeedActions({ ...baseArc(), kind: "decision_challenge", group: "answer" }),
-    ).toEqual([{ label: "Open the challenged Decision", act: null }]);
-    expect(buildOtherNeedActions({ ...baseArc(), kind: "decision" })).toEqual([
-      { label: "Accept or supersede", act: null },
-    ]);
+    const home = { ...state("ready", 3).home!, needsYou: [baseArc(), reviewReadyWon, need()] };
+    expect(buildInboxEntries(home)).toEqual([need()]);
+    expect(buildButtonCount({ ...state("unavailable", 3), home })).toBe(1);
+    expect(decisionActionLabel(reviewReadyWon)).toBeNull();
+    expect(decisionActionLabel({ ...baseArc(), kind: "decision_challenge", group: "answer" })).toBe(
+      "Open the challenged Decision",
+    );
+    expect(decisionActionLabel({ ...baseArc(), kind: "decision" })).toBe("Accept or supersede");
   });
 });

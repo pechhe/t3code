@@ -1,5 +1,6 @@
 import {
   DEFAULT_AUTONOMOUS_RUN_DURATION_MS,
+  runStartTargetError,
   type CommandId,
   MessageId,
   type OrchestrationV2AppThread,
@@ -160,7 +161,7 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
   const { thread, runs } = yield* deps.getProjectionWithPendingEvents(command.threadId, events);
   if (thread.deletedAt !== null) return yield* refuse(`Thread ${command.threadId} is deleted.`);
   if (deps.isDelegatedTaskThread(thread)) {
-    return yield* refuse("A delegated task cannot run an Arc: its parent owns the outcome.");
+    return yield* refuse("A delegated task cannot own a run: its parent owns the outcome.");
   }
   const now = yield* DateTime.now;
   const nowIso = DateTime.formatIso(now);
@@ -236,17 +237,22 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
   const currentAuto = thread.autonomousRun;
   const currentAny = activeRunOf(thread);
 
-  const plan = command.plan ?? currentArc?.plan;
+  const starting = command.op === "start";
+  if (starting) {
+    const targetError = runStartTargetError(command);
+    if (targetError !== undefined) return yield* refuse(targetError);
+  }
+  const specs = starting ? command.specs : currentAny?.specs;
+  const isSelection = starting
+    ? command.arc === undefined && specs !== undefined
+    : currentAuto?.specs !== undefined;
+  const plan = command.plan ?? currentAny?.plan ?? (isSelection ? specs : undefined);
   const currentSpec =
-    command.current === null ? undefined : (command.current ?? currentArc?.current);
-
-  if (
-    (command.op === "start" && command.arc !== undefined) ||
-    (command.op === "checkpoint" && currentArc !== undefined)
-  ) {
-    const specs = command.op === "start" ? command.specs : currentArc?.specs;
+    command.current === null ? undefined : (command.current ?? currentAny?.current);
+  const planned = isSelection || (starting ? command.arc !== undefined : currentArc !== undefined);
+  if (planned && (starting || command.op === "checkpoint")) {
     if (plan !== undefined && new Set(plan).size !== plan.length) {
-      return yield* refuse("The Arc run plan contains a duplicate Spec. List each Spec once.");
+      return yield* refuse("The run plan contains a duplicate Spec. List each Spec once.");
     }
     if (
       plan !== undefined &&
@@ -265,31 +271,70 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
     }
   }
 
+  // A whole group can first name a Spec at a checkpoint. Serialize that claim with starts.
+  const claiming =
+    starting ||
+    (command.op === "checkpoint" &&
+      currentArc !== undefined &&
+      currentArc.specs === undefined &&
+      (command.plan !== undefined || command.current != null));
+  if (claiming && (planned || command.spec !== undefined)) {
+    const arc = starting ? command.arc : currentArc?.arc;
+    const claims =
+      command.spec !== undefined && starting
+        ? [command.spec.number]
+        : (specs ?? plan ?? (currentSpec === undefined ? [] : [currentSpec]));
+    const others = yield* deps.projectionStore
+      .listArcRunThreads()
+      .pipe(
+        Effect.mapError((cause) => deps.makeProjectionError({ threadId: command.threadId, cause })),
+      );
+    for (const candidate of others) {
+      if (candidate.id === thread.id) continue;
+      if (
+        arc !== undefined &&
+        candidate.arcRun?.arc.number === arc.number &&
+        arcRunScopesOverlap(candidate.arcRun.specs, specs)
+      ) {
+        const held = candidate.arcRun.specs?.map((number) => `#${number}`).join(", ");
+        return yield* refuse(
+          held === undefined
+            ? `Thread ${candidate.id} runs the whole of Arc #${arc.number}. Coordinate with it, or end its run first.`
+            : `Thread ${candidate.id} answers for Specs ${held} of Arc #${arc.number}. Name only Specs outside those; the whole Arc is refused until its run ends.`,
+        );
+      }
+      const owner = candidate.autonomousRun;
+      const conflict = claims.find(
+        (number) =>
+          owner?.spec?.number === number ||
+          owner?.specs?.includes(number) ||
+          (arc === undefined && arcRunClaimsSpec(candidate.arcRun, number)),
+      );
+      if (conflict !== undefined) {
+        return yield* refuse(
+          `Thread ${candidate.id} already runs Spec #${conflict}. Coordinate with it, or end its run first.`,
+        );
+      }
+    }
+  }
+
+  const planAndCurrent = {
+    ...(plan === undefined ? {} : { plan }),
+    ...(currentSpec === undefined ? {} : { current: currentSpec }),
+  };
   let nextArc: OrchestrationV2ThreadArcRun | undefined = currentArc;
   let nextAuto: OrchestrationV2ThreadAutonomousRun | undefined = currentAuto;
 
   switch (command.op) {
     case "start": {
       if (thread.archivedAt !== null || thread.settledOverride === "settled") {
-        return yield* refuse("A settled or archived thread cannot run an Arc. Unsettle it first.");
+        return yield* refuse("A settled or archived thread cannot start a run. Unsettle it first.");
       }
       if (isArcRunHeld(currentAny)) {
         return yield* refuse(
-          "This Arc run is stopped until the owner replies: only his message resumes it.",
+          "This run is stopped until the owner replies: only his message resumes it.",
         );
       }
-      const targetKinds = [
-        command.arc !== undefined,
-        command.spec !== undefined,
-        command.label !== undefined,
-      ].filter(Boolean).length;
-      if (targetKinds === 0) {
-        return yield* refuse("Starting an Arc run names the Arc (or a spec or label).");
-      }
-      if (targetKinds > 1) {
-        return yield* refuse("Starting a run accepts only one of arc, spec, or label.");
-      }
-
       const namedDeadline =
         command.deadlineAt !== undefined || command.durationMinutes !== undefined;
       const deadlineMs =
@@ -327,53 +372,12 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
             `This thread already runs Arc ${currentArc.arc.ref ?? `#${currentArc.arc.number}`}. End it first.`,
           );
         }
-        const specs = command.specs;
         if (currentArc !== undefined && String(currentArc.specs) !== String(specs)) {
           return yield* refuse(
             "This run already answers for a different scope. End it, then start again to change that.",
           );
         }
-        const others = yield* deps.projectionStore
-          .listArcRunThreads()
-          .pipe(
-            Effect.mapError((cause) =>
-              deps.makeProjectionError({ threadId: command.threadId, cause }),
-            ),
-          );
-        const owner = others.find(
-          (candidate) =>
-            candidate.id !== thread.id &&
-            candidate.arcRun?.arc.number === command.arc?.number &&
-            arcRunScopesOverlap(candidate.arcRun?.specs, specs),
-        );
-        if (owner !== undefined) {
-          const held = owner.arcRun?.specs?.map((number) => `#${number}`).join(", ");
-          return yield* refuse(
-            held === undefined
-              ? `Thread ${owner.id} runs the whole of Arc #${command.arc.number}. Coordinate with it, or end its run first.`
-              : `Thread ${owner.id} answers for Specs ${held} of Arc #${command.arc.number}. Name only Specs outside those; the whole Arc is refused until its run ends.`,
-          );
-        }
-        const claimedSpecs = specs ?? plan;
-        if (claimedSpecs !== undefined && claimedSpecs.length > 0) {
-          const specConflict = others.find(
-            (candidate) =>
-              candidate.id !== thread.id &&
-              candidate.autonomousRun?.kind === "spec" &&
-              candidate.autonomousRun.spec !== undefined &&
-              claimedSpecs.includes(candidate.autonomousRun.spec.number),
-          );
-          if (specConflict?.autonomousRun?.spec !== undefined) {
-            return yield* refuse(
-              `Thread ${specConflict.id} already runs Spec #${specConflict.autonomousRun.spec.number}. Coordinate with it, or end its run first.`,
-            );
-          }
-        }
         const { current: _currentSpec, ...runWithoutCurrent } = currentArc ?? {};
-        const planAndCurrent = {
-          ...(plan === undefined ? {} : { plan }),
-          ...(currentSpec === undefined ? {} : { current: currentSpec }),
-        };
         nextArc = {
           ...runWithoutCurrent,
           ...planAndCurrent,
@@ -385,63 +389,37 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
           ceilingSince: currentArc?.ceilingSince ?? nowIso,
           ...deadlineFields,
         };
-      } else if (command.spec !== undefined) {
-        if (currentArc !== undefined) {
-          return yield* refuse(
-            `This thread already runs Arc ${currentArc.arc.ref ?? `#${currentArc.arc.number}`}. End it first.`,
-          );
-        }
-        if (
-          currentAuto !== undefined &&
-          (currentAuto.kind !== "spec" || currentAuto.spec?.number !== command.spec.number)
-        ) {
-          return yield* refuse("This thread already holds another autonomous run. End it first.");
-        }
-        const others = yield* deps.projectionStore
-          .listArcRunThreads()
-          .pipe(
-            Effect.mapError((cause) =>
-              deps.makeProjectionError({ threadId: command.threadId, cause }),
-            ),
-          );
-        const owner = others.find(
-          (candidate) =>
-            candidate.id !== thread.id &&
-            ((candidate.autonomousRun?.kind === "spec" &&
-              candidate.autonomousRun.spec?.number === command.spec?.number) ||
-              arcRunClaimsSpec(candidate.arcRun, command.spec!.number)),
-        );
-        if (owner !== undefined) {
-          return yield* refuse(
-            `Thread ${owner.id} already runs Spec #${command.spec.number}. Coordinate with it, or end its run first.`,
-          );
-        }
-        nextAuto = {
-          ...currentAuto,
-          kind: "spec",
-          spec: command.spec,
-          state: "active",
-          startedAt: currentAuto?.startedAt ?? nowIso,
-          progressAt: currentAuto?.progressAt ?? nowIso,
-          ceilingSince: currentAuto?.ceilingSince ?? nowIso,
-          ...deadlineFields,
-        };
       } else {
         if (currentArc !== undefined) {
           return yield* refuse(
             `This thread already runs Arc ${currentArc.arc.ref ?? `#${currentArc.arc.number}`}. End it first.`,
           );
         }
-        if (
-          currentAuto !== undefined &&
-          (currentAuto.kind !== "task" || currentAuto.label !== command.label)
-        ) {
+        const sameTarget =
+          currentAuto === undefined ||
+          (command.spec !== undefined
+            ? currentAuto.kind === "spec" && currentAuto.spec?.number === command.spec.number
+            : specs !== undefined
+              ? String(currentAuto.specs) === String(specs)
+              : currentAuto.kind === "task" &&
+                currentAuto.specs === undefined &&
+                currentAuto.label === command.label);
+        if (!sameTarget) {
           return yield* refuse("This thread already holds another autonomous run. End it first.");
         }
+        const { current: _currentSpec, ...previous } = currentAuto ?? {};
         nextAuto = {
-          ...currentAuto,
-          kind: "task",
-          ...(command.label === undefined ? {} : { label: command.label }),
+          ...previous,
+          ...(command.spec !== undefined
+            ? { kind: "spec" as const, spec: command.spec }
+            : specs !== undefined
+              ? {
+                  kind: "task" as const,
+                  label: `Specs ${specs.map((n) => `#${n}`).join(", ")}`,
+                  specs,
+                  ...planAndCurrent,
+                }
+              : { kind: "task" as const, label: command.label! }),
           state: "active",
           startedAt: currentAuto?.startedAt ?? nowIso,
           progressAt: currentAuto?.progressAt ?? nowIso,
@@ -452,47 +430,31 @@ export const dispatchAutonomousRun = Effect.fn("orchestrationV2.dispatch.arcRun"
       break;
     }
     case "checkpoint": {
-      if (currentAny === undefined) return yield* refuse("This thread has no Arc run.");
+      if (currentAny === undefined) return yield* refuse("This thread has no active run.");
       if (command.phase === undefined) return yield* refuse("A checkpoint names its phase.");
+      const progress = {
+        progressAt:
+          currentAny.checkpoint?.phase !== command.phase ||
+          (planned && currentSpec !== undefined && currentSpec !== currentAny.current)
+            ? nowIso
+            : currentAny.progressAt,
+        checkpoint: {
+          phase: command.phase,
+          ...(command.note === undefined ? {} : { note: command.note }),
+          at: nowIso,
+        },
+      };
       if (currentArc !== undefined) {
-        const planAndCurrent = {
-          ...(plan === undefined ? {} : { plan }),
-          ...(currentSpec === undefined ? {} : { current: currentSpec }),
-        };
-        nextArc = {
-          ...currentArc,
-          ...planAndCurrent,
-          progressAt:
-            currentArc.checkpoint?.phase !== command.phase ||
-            (currentSpec !== undefined && currentSpec !== currentArc.current)
-              ? nowIso
-              : currentArc.progressAt,
-          checkpoint: {
-            phase: command.phase,
-            ...(command.note === undefined ? {} : { note: command.note }),
-            at: nowIso,
-          },
-        };
-        if (currentSpec === undefined) {
-          const { current: _cleared, ...withoutCurrent } = nextArc;
-          nextArc = withoutCurrent;
-        }
+        const { current: _current, ...rest } = currentArc;
+        nextArc = { ...rest, ...planAndCurrent, ...progress };
       } else if (currentAuto !== undefined) {
-        nextAuto = {
-          ...currentAuto,
-          progressAt:
-            currentAuto.checkpoint?.phase !== command.phase ? nowIso : currentAuto.progressAt,
-          checkpoint: {
-            phase: command.phase,
-            ...(command.note === undefined ? {} : { note: command.note }),
-            at: nowIso,
-          },
-        };
+        const { current: _current, ...rest } = currentAuto;
+        nextAuto = { ...rest, ...(isSelection ? planAndCurrent : {}), ...progress };
       }
       break;
     }
     case "pause": {
-      if (currentAny === undefined) return yield* refuse("This thread has no Arc run.");
+      if (currentAny === undefined) return yield* refuse("This thread has no active run.");
       if (currentArc !== undefined) {
         const { resumed: _resumed, ...rest } = currentArc;
         nextArc = { ...rest, state: "paused" };

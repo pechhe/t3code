@@ -6,6 +6,19 @@ import { ThreadMetadataMcpUpdateInput } from "./threadMetadataMcp.ts";
 const decodeUpdate = Schema.decodeUnknownSync(ThreadMetadataMcpUpdateInput);
 
 describe("ThreadMetadataMcpUpdateInput", () => {
+  it("accepts an ordered standalone selection or an Arc subset, never ambiguous Specs", () => {
+    const start = (target: object) =>
+      decodeUpdate({ action: "arc_run", arcRun: { op: "start", ...target } }).arcRun;
+    assert.deepEqual(start({ specs: [42, 9] })?.specs, [42, 9]);
+    assert.equal(start({ arc: 8, specs: [9] })?.arc, 8);
+    for (const specs of [[], [1], [1, 1], [0, 1], [1, 2.5]]) {
+      assert.throws(() => start({ specs }));
+    }
+    for (const extra of [{ spec: 9 }, { label: "Work" }]) {
+      assert.throws(() => start({ specs: [42, 9], ...extra }));
+    }
+  });
+
   it("accepts exactly one valid deadline input, on start only", () => {
     const deadlineAt = "2026-12-12T09:00:00+01:00";
     const durationMinutes = 60;

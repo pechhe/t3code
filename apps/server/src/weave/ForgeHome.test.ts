@@ -1021,7 +1021,7 @@ it.effect("uses Weave's Inbox reasons and recently landed stages", () =>
       },
     });
     const home = (yield* service.read).home!;
-    assert.strictEqual(home.count, 3);
+    assert.strictEqual(home.count, 2);
     for (const need of home.needsYou) {
       assert.deepStrictEqual(
         [need.group, need.reasonLabel, need.reasonDetail, need.since],
@@ -1046,7 +1046,7 @@ it.effect("uses Weave's Inbox reasons and recently landed stages", () =>
   }),
 );
 
-it.effect("decodes resolved findings, decisions and Arc actions", () =>
+it.effect("decodes resolved findings and decisions but skips retired Arc actions", () =>
   Effect.gen(function* () {
     const { weave, service } = yield* connected;
     weave.answer = (body) => ({
@@ -1078,11 +1078,11 @@ it.effect("decodes resolved findings, decisions and Arc actions", () =>
     const home = (yield* service.read).home!;
     assert.deepStrictEqual(home.capabilities, { notes: true });
     // A Decision nested in two Specs' cards is listed once, after the first.
-    assert.strictEqual(home.count, 5);
+    assert.strictEqual(home.count, 4);
     assert.deepStrictEqual(home.recentlyLanded, []);
     assert.deepStrictEqual(
       home.needsYou.map((need) => need.group),
-      ["accept", "review", "review", "accept", "review"],
+      ["accept", "review", "review", "accept"],
     );
     assert.strictEqual(home.needsYou[0]?.reasonDetail, acceptance.spec.reviewSummary);
     assert.deepStrictEqual(
@@ -1097,90 +1097,35 @@ it.effect("decodes resolved findings, decisions and Arc actions", () =>
         ["decision", `${origin}/forge/6`, null],
         ["decision", `${origin}/forge/3`, null],
         ["acceptance", `${origin}/forge/7`, null],
-        ["arc_review", `${origin}/forge/4`, "Review date reached: continue or close"],
       ],
     );
   }),
 );
 
-it.effect(
-  "decodes ready-to-close Arc reviews with Weave detail or fallback, keeping non-ready ones unchanged",
-  () =>
-    Effect.gen(function* () {
-      const { weave, service } = yield* connected;
-      const readyInbox = {
-        group: "review" as const,
-        label: "Ready to close",
-        detail:
-          "No Specs left to build or accept: close it Won with what it taught, or add a follow-on Spec",
-        since: null,
-      };
-      weave.answer = (body) => ({
-        status: 200,
-        json: {
-          status: "succeeded",
-          value:
-            body.action === "notes"
-              ? []
-              : {
-                  needsYou: [
-                    {
-                      kind: "arc_review",
-                      arc: item(41, "Done Arc"),
-                      readyToClose: true,
-                      inbox: readyInbox,
-                    },
-                    {
-                      kind: "arc_review",
-                      arc: item(42, "Done Arc without inbox"),
-                      readyToClose: true,
-                    },
-                    { kind: "arc_review", arc: item(43, "Open Arc"), readyToClose: false },
-                    { kind: "arc_review", arc: item(44, "Legacy Arc") },
-                  ],
-                },
-        },
-      });
-      const home = (yield* service.read).home!;
-      assert.strictEqual(home.count, 4);
-      assert.deepStrictEqual(
-        home.needsYou.map((need) =>
-          need.kind === "arc_review"
-            ? [
-                need.spec.number,
-                need.reasonLabel,
-                need.reasonDetail,
-                need.detail,
-                need.readyToClose ?? false,
-              ]
-            : null,
-        ),
-        [
-          [41, "Ready to close", readyInbox.detail, readyInbox.detail, true],
-          [
-            42,
-            "Review",
-            "No Specs left to build or accept: close it or add a follow-on Spec",
-            "No Specs left to build or accept: close it or add a follow-on Spec",
-            true,
-          ],
-          [
-            43,
-            "Review",
-            "Review date reached: continue or close",
-            "Review date reached: continue or close",
-            false,
-          ],
-          [
-            44,
-            "Review",
-            "Review date reached: continue or close",
-            "Review date reached: continue or close",
-            false,
-          ],
-        ],
-      );
-    }),
+it.effect("excludes retired Arc reviews from a paged Inbox total", () =>
+  Effect.gen(function* () {
+    const { weave, service } = yield* connected;
+    weave.answer = (body) => ({
+      status: 200,
+      json: {
+        status: "succeeded",
+        value:
+          body.action === "notes"
+            ? []
+            : {
+                needsYou: [acceptance, { kind: "arc_review", arc: item(4), readyToClose: true }],
+                nextCursor: "next",
+                total: 5,
+              },
+      },
+    });
+    const home = (yield* service.read).home!;
+    assert.strictEqual(home.count, 4);
+    assert.deepStrictEqual(
+      home.needsYou.map((need) => need.kind),
+      ["acceptance"],
+    );
+  }),
 );
 
 it.effect("claims only locally owned or unowned notes and respects existing claims", () =>
@@ -1585,18 +1530,12 @@ it.effect("stops reporting a note Weave says is now another environment's", () =
   }),
 );
 
-/** A Revise note names the thread it landed in as `submit_arc_review` takes it. */
-const arcThreadLine = (threadId: string) =>
-  `\n\nThis thread, for \`submit_arc_review\`: pass \`thread: {"harness":"t3code","sessionRef":"${environmentId}/${threadId}"}\` so your owner's Revise or Decline comes back here.`;
-
 const arcNote = (
   kind: "arc_review_request" | "arc_review_revise" | "arc_review_decline",
   over: {
     readonly id?: string;
     readonly note?: string;
     readonly leadThread?: { harness: string; sessionRef: string } | null;
-    readonly project?: string | null;
-    readonly reviewRevision?: number | null;
   } = {},
 ) => ({
   id: over.id ?? `arc-${kind}-1`,
@@ -1608,14 +1547,9 @@ const arcNote = (
     number: 7601,
     ref: "T3-ARC-05",
     title: "Get the best out of our agentic setup",
-    project: over.project === undefined ? "pechhe/yardsmith" : over.project,
+    project: "pechhe/yardsmith",
     cycle: 2,
-    reviewRevision:
-      over.reviewRevision === undefined
-        ? kind === "arc_review_request"
-          ? null
-          : 3
-        : over.reviewRevision,
+    reviewRevision: kind === "arc_review_request" ? null : 3,
   },
   decision: null,
   leadThread:
@@ -1626,104 +1560,7 @@ const arcNote = (
 });
 
 it.effect(
-  "decodes arc_review Inbox entries with review_ready, no_reviewer, and legacy date-due states",
-  () =>
-    Effect.gen(function* () {
-      const { weave, service } = yield* connected;
-      const readyReview = {
-        state: "review_ready" as const,
-        cycle: 2,
-        revision: 3,
-        outcome: "won" as const,
-        verdict: "All specs landed and hold up in daily use.",
-      };
-      const noReviewer = {
-        state: "no_reviewer" as const,
-        cycle: 1,
-        revision: null,
-        outcome: null,
-        verdict: null,
-      };
-      weave.answer = (body) => ({
-        status: 200,
-        json: {
-          status: "succeeded",
-          value:
-            body.action === "notes"
-              ? []
-              : {
-                  needsYou: [
-                    {
-                      kind: "arc_review",
-                      arc: item(7601, "Agentic setup"),
-                      readyToClose: true,
-                      review: readyReview,
-                      inbox: {
-                        group: "review",
-                        label: "Review ready",
-                        detail: "Proposed Won · Rev 3",
-                        since: "2026-12-03T10:00:00Z",
-                      },
-                    },
-                    {
-                      kind: "arc_review",
-                      arc: item(7602, "Stranded Arc"),
-                      readyToClose: true,
-                      review: noReviewer,
-                    },
-                    {
-                      kind: "arc_review",
-                      arc: item(7603, "Check-in Arc"),
-                      readyToClose: false,
-                      review: null,
-                    },
-                  ],
-                },
-        },
-      });
-      const home = (yield* service.read).home!;
-      assert.strictEqual(home.count, 3);
-      assert.deepStrictEqual(
-        home.needsYou.map((need) =>
-          need.kind === "arc_review"
-            ? {
-                number: need.spec.number,
-                label: need.reasonLabel,
-                detail: need.reasonDetail,
-                readyToClose: need.readyToClose ?? false,
-                review: need.review ?? null,
-              }
-            : null,
-        ),
-        [
-          {
-            number: 7601,
-            label: "Review ready",
-            detail: "Proposed Won · Rev 3",
-            readyToClose: true,
-            review: readyReview,
-          },
-          {
-            number: 7602,
-            label: "No reviewer reached",
-            detail: "No reviewer reached: open in Weave to close manually",
-            readyToClose: true,
-            review: noReviewer,
-          },
-          {
-            number: 7603,
-            label: "Review",
-            detail: "Review date reached: continue or close",
-            readyToClose: false,
-            review: null,
-          },
-        ],
-      );
-    }),
-);
-
-it.effect(
-  "ignores legacy Arc review requests and malformed entries without blocking valid notes",
+  "ignores all retired Arc review notes and malformed entries without blocking valid notes",
   () =>
     Effect.gen(function* () {
       const { weave, world, service } = yield* connected;
@@ -1745,7 +1582,7 @@ it.effect(
                   arcNote("arc_review_request", { id: "arc-req" }),
                   arcNote("arc_review_request", { id: "arc-req-no-thread", leadThread: null }),
                   arcNote("arc_review_revise", { id: "arc-rev", note: "Add rollout metrics." }),
-                  arcNote("arc_review_decline", { id: "arc-dec", note: "Need one more spec." }),
+                  arcNote("arc_review_decline", { id: "arc-dec", leadThread: null }),
                 ]
               : homeValue,
         },
@@ -1754,7 +1591,7 @@ it.effect(
       assert.deepStrictEqual(world.launches, []);
       assert.deepStrictEqual(
         weave.calls.filter(({ body }) => body.action === "claim").map(({ body }) => body.noteId),
-        ["spec-ok", "arc-rev", "arc-dec"],
+        ["spec-ok"],
       );
       assert.deepStrictEqual(
         world.sent.map((sent) => [sent.commandId, sent.text]),
@@ -1763,243 +1600,51 @@ it.effect(
             `build-send-back:${tag}:spec-ok:${leadThread}`,
             "Your owner sent YS-260 back: Use the current route",
           ],
-          [
-            `build-send-back:${tag}:arc-rev:${leadThread}`,
-            "Your owner asked for changes to the Arc review on T3-ARC-05 Get the best out of our agentic setup: Add rollout metrics." +
-              arcThreadLine(leadThread),
-          ],
-          [
-            `build-send-back:${tag}:arc-dec:${leadThread}`,
-            "Your owner declined the Arc review on T3-ARC-05 Get the best out of our agentic setup and kept the Arc open: Need one more spec.",
-          ],
         ],
       );
       assert.deepStrictEqual(
         deliveries(weave).map((entry) => [entry.findingId, entry.state, entry.thread]),
-        ["spec-ok", "arc-rev", "arc-dec"].map((id) => [
-          id,
-          "delivered",
-          { harness: "t3code", sessionRef: `${environmentId}/${leadThread}` },
-        ]),
+        [
+          [
+            "spec-ok",
+            "delivered",
+            { harness: "t3code", sessionRef: `${environmentId}/${leadThread}` },
+          ],
+        ],
       );
     }),
 );
 
-it.effect("does not retry a legacy Arc review request left in the outbox", () =>
+it.effect("does not retry pending or unreported Arc reviews from an older server", () =>
   Effect.gen(function* () {
     const h = yield* connected;
-    const legacy = arcNote("arc_review_request", { id: "arc-legacy" });
-    h.weave.answer = (body) => ({
-      status: body.action === "delivery" ? 503 : 200,
-      json: { status: "succeeded", value: body.action === "notes" ? [legacy] : homeValue },
-    });
-    yield* h.rewrite(
-      (sql) => sql`INSERT INTO build_send_back_deliveries
-        (finding_id, spec_label, note, state, created_at, weave_origin, note_kind, claimed)
-        VALUES (${legacy.id}, ${legacy.arc.ref}, ${legacy.note}, 'delivered',
-          '2026-12-03T10:00:00Z', ${origin}, ${legacy.kind}, 1)`,
-    );
-
-    const result = yield* h.service.settleDeliveries;
+    const retired = [
+      arcNote("arc_review_request"),
+      arcNote("arc_review_revise"),
+      arcNote("arc_review_decline"),
+    ];
+    h.weave.answer = (body) =>
+      body.action === "delivery"
+        ? { status: 409, json: { status: "refused", code: "person_finding_unavailable" } }
+        : {
+            status: 200,
+            json: { status: "succeeded", value: body.action === "notes" ? retired : homeValue },
+          };
+    for (const legacy of retired) {
+      yield* h.rewrite(
+        (sql) => sql`INSERT INTO build_send_back_deliveries
+          (finding_id, spec_label, note, state, created_at, weave_origin, note_kind, claimed)
+          VALUES (${legacy.id}, ${legacy.arc.ref}, ${legacy.note},
+            ${legacy.kind === "arc_review_revise" ? "pending" : "delivered"},
+            '2026-12-03T10:00:00Z', ${origin}, ${legacy.kind}, 1)`,
+      );
+    }
+    assert.deepStrictEqual(yield* h.service.settleDeliveries, { failed: 0 });
+    assert.deepStrictEqual(yield* h.service.settleDeliveries, { failed: 0 });
     assert.deepStrictEqual(deliveries(h.weave), []);
-    assert.deepStrictEqual(result, { failed: 0 });
+    assert.deepStrictEqual(h.world.sent, []);
+    assert.deepStrictEqual(h.world.launches, []);
   }),
-);
-
-it.effect(
-  "launches a normal Arc-linked thread without a forgeItem worktree when the lead is missing or archived",
-  () =>
-    Effect.gen(function* () {
-      for (const archived of [false, true]) {
-        const { weave, world, service } = yield* connected;
-        world.projects = [project];
-        world.shell = archived ? { archivedAt: "2026-12-01", deletedAt: null } : null;
-        weave.answer = (body) => ({
-          status: 200,
-          json: {
-            status: "succeeded",
-            value:
-              body.action === "notes"
-                ? [
-                    arcNote("arc_review_revise", {
-                      id: `arc-fallback-${archived ? "archived" : "missing"}`,
-                      note: "Review finished specs.",
-                      leadThread: archived
-                        ? { harness: "t3code", sessionRef: `${environmentId}/${leadThread}` }
-                        : null,
-                    }),
-                  ]
-                : homeValue,
-          },
-        });
-        yield* service.settleDeliveries;
-        assert.strictEqual(world.sent.length, 0);
-        assert.strictEqual(world.launches.length, 1);
-        const launched = world.launches[0]!;
-        const expectedId = `build-note:${tag}:arc-fallback-${archived ? "archived" : "missing"}`;
-        assert.strictEqual(launched.threadId, expectedId);
-        assert.strictEqual(launched.projectId, project.id);
-        assert.strictEqual(launched.title, "T3-ARC-05: Get the best out of our agentic setup");
-        assert.strictEqual(launched.runtimeMode, "full-access");
-        assert.deepStrictEqual(launched.modelSelection, project.defaultModelSelection);
-        assert.deepStrictEqual(launched.workspaceStrategy, { type: "root" });
-        assert.strictEqual(launched.rootIsDefault, true);
-        assert.deepStrictEqual(launched.workItem, {
-          itemId: "arc-7601",
-          number: 7601,
-          origin,
-        });
-        assert.strictEqual(
-          launched.initialMessage?.text,
-          "Your owner asked for changes to the Arc review on T3-ARC-05 Get the best out of our agentic setup: Review finished specs." +
-            arcThreadLine(expectedId),
-        );
-        assert.deepStrictEqual(deliveries(weave)[0], {
-          action: "delivery",
-          findingId: `arc-fallback-${archived ? "archived" : "missing"}`,
-          state: "delivered",
-          environmentId,
-          thread: { harness: "t3code", sessionRef: `${environmentId}/${expectedId}` },
-        });
-      }
-    }),
-);
-
-it.effect("replays an Arc fallback launch idempotently across a restart and second poll", () =>
-  Effect.gen(function* () {
-    const h = yield* connected;
-    h.world.projects = [project];
-    h.world.shell = null;
-    h.world.failAfterLaunch = true;
-    const revise = arcNote("arc_review_revise", { id: "arc-idempotent", leadThread: null });
-    h.weave.answer = (body) => ({
-      status: 200,
-      json: {
-        status: "succeeded",
-        value: body.action === "notes" ? [revise] : homeValue,
-      },
-    });
-    yield* h.service.settleDeliveries;
-    assert.strictEqual(h.world.launches.length, 1);
-    assert.deepStrictEqual(deliveries(h.weave), []);
-    yield* h.stop;
-    const restarted = yield* h.boot;
-    yield* restarted.service.settleDeliveries;
-    // A second poll listing the same pending note still never launches a second thread.
-    yield* restarted.service.settleDeliveries;
-    assert.strictEqual(h.world.launches.length, 1);
-    assert.deepStrictEqual(
-      h.world.launchAttempts.map((a) => [
-        String(a.threadId),
-        String(a.commandId),
-        String(a.initialMessage?.messageId),
-        a.workItem,
-      ]),
-      [
-        [
-          `build-note:${tag}:arc-idempotent`,
-          `build-note:${tag}:arc-idempotent`,
-          `build-send-back:${tag}:arc-idempotent:build-note:${tag}:arc-idempotent`,
-          { itemId: "arc-7601", number: 7601, origin },
-        ],
-        [
-          `build-note:${tag}:arc-idempotent`,
-          `build-note:${tag}:arc-idempotent`,
-          `build-send-back:${tag}:arc-idempotent:build-note:${tag}:arc-idempotent`,
-          { itemId: "arc-7601", number: 7601, origin },
-        ],
-      ],
-    );
-    assert.strictEqual(deliveries(h.weave).at(-1)?.state, "delivered");
-    yield* restarted.stop;
-  }),
-);
-
-it.effect("reports an Arc Revise note undeliverable when no project matches its repository", () =>
-  Effect.gen(function* () {
-    const { weave, world, service } = yield* connected;
-    world.projects = [];
-    weave.answer = (body) => ({
-      status: 200,
-      json: {
-        status: "succeeded",
-        value:
-          body.action === "notes"
-            ? [
-                arcNote("arc_review_revise", {
-                  id: "arc-no-project",
-                  leadThread: null,
-                  project: "pechhe/missing-repo",
-                }),
-              ]
-            : homeValue,
-      },
-    });
-    yield* service.settleDeliveries;
-    assert.strictEqual(world.launches.length, 0);
-    assert.deepStrictEqual(deliveries(weave), [
-      {
-        action: "delivery",
-        findingId: "arc-no-project",
-        state: "undeliverable",
-        environmentId,
-        detail: "No registered T3 project matches pechhe/missing-repo.",
-      },
-    ]);
-  }),
-);
-
-it.effect(
-  "an Arc Revise note whose bare-ref thread is deleted or missing reaches a new Arc-linked thread once",
-  () =>
-    Effect.gen(function* () {
-      for (const shell of [{ archivedAt: null, deletedAt: "2026-12-02" }, null]) {
-        const h = yield* connected;
-        h.world.projects = [project];
-        h.world.shell = shell;
-        const revise = arcNote("arc_review_revise", {
-          id: "arc-deleted-lead",
-          // As a T3 lead reports itself: a bare thread id, meaning this environment.
-          leadThread: { harness: "t3code", sessionRef: leadThread },
-        });
-        // Weave keeps listing it until a report lands; the first report is lost.
-        let deliveryStatus = 503;
-        h.weave.answer = (body) => ({
-          status: body.action === "delivery" ? deliveryStatus : 200,
-          json: { status: "succeeded", value: body.action === "notes" ? [revise] : homeValue },
-        });
-        yield* h.service.settleDeliveries;
-        yield* h.stop;
-        deliveryStatus = 200;
-        const restarted = yield* h.boot;
-        yield* restarted.service.settleDeliveries;
-        yield* restarted.service.settleDeliveries;
-        assert.strictEqual(h.world.sent.length, 0);
-        assert.deepStrictEqual(
-          h.world.launches.map((launch) => ({
-            threadId: launch.threadId,
-            workItem: launch.workItem,
-          })),
-          [
-            {
-              threadId: ThreadId.make(`build-note:${tag}:arc-deleted-lead`),
-              workItem: { itemId: "arc-7601", number: 7601, origin },
-            },
-          ],
-        );
-        assert.deepStrictEqual(deliveries(h.weave).at(-1), {
-          action: "delivery",
-          findingId: "arc-deleted-lead",
-          state: "delivered",
-          environmentId,
-          thread: {
-            harness: "t3code",
-            sessionRef: `${environmentId}/build-note:${tag}:arc-deleted-lead`,
-          },
-        });
-        yield* restarted.stop;
-      }
-    }),
 );
 
 it.effect("a note retargeted after its send committed never reuses another thread's message", () =>
@@ -2064,28 +1709,24 @@ it.effect("a claim another environment took over is never sent from a recovered 
 
 it.effect("reports a note undeliverable when its matching project has no default model", () =>
   Effect.gen(function* () {
-    for (const pending of [
-      note("spec-no-model", null),
-      arcNote("arc_review_revise", { id: "arc-no-model", leadThread: null }),
-    ]) {
-      const { weave, world, service } = yield* connected;
-      world.projects = [{ ...project, defaultModelSelection: null }];
-      weave.answer = (body) => ({
-        status: 200,
-        json: { status: "succeeded", value: body.action === "notes" ? [pending] : homeValue },
-      });
-      yield* service.settleDeliveries;
-      assert.strictEqual(world.launches.length, 0);
-      assert.deepStrictEqual(deliveries(weave), [
-        {
-          action: "delivery",
-          findingId: pending.id,
-          state: "undeliverable",
-          environmentId,
-          detail: "The matching T3 project YardSmith has no default model to start a thread with.",
-        },
-      ]);
-    }
+    const pending = note("spec-no-model", null);
+    const { weave, world, service } = yield* connected;
+    world.projects = [{ ...project, defaultModelSelection: null }];
+    weave.answer = (body) => ({
+      status: 200,
+      json: { status: "succeeded", value: body.action === "notes" ? [pending] : homeValue },
+    });
+    yield* service.settleDeliveries;
+    assert.strictEqual(world.launches.length, 0);
+    assert.deepStrictEqual(deliveries(weave), [
+      {
+        action: "delivery",
+        findingId: pending.id,
+        state: "undeliverable",
+        environmentId,
+        detail: "The matching T3 project YardSmith has no default model to start a thread with.",
+      },
+    ]);
   }),
 );
 

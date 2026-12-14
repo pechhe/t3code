@@ -5,6 +5,7 @@ import {
   EventId,
   MessageId,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ThreadArcRunCommand,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -72,6 +73,16 @@ const layerTest = Layer.mergeAll(
   UnattendedReactor.layer,
   DelegatedTaskQuestionReactor.layer,
 ).pipe(Layer.provideMerge(layerBase));
+
+const layerMetadata = ThreadMetadataMcp.layer.pipe(
+  Layer.provideMerge(
+    ThreadManagementService.layer.pipe(
+      Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
+    ),
+  ),
+  Layer.provideMerge(Layer.mock(ForgeWorkItems.ForgeWorkItems)({})),
+  Layer.provideMerge(layerTest),
+);
 
 const createThread = Effect.fn(function* (id: string, title = "Thread") {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -285,6 +296,116 @@ it.effect(
       yield* arcRun("persistent-off");
       assert.isUndefined((yield* projections.getThreadShell(threadId))?.persistent);
       assert.equal((yield* projections.getThread(threadId)).autonomousRun?.state, "paused");
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect(
+  "standalone Specs retain scope, plan, current and deadline through checkpoints and wakes",
+  () =>
+    Effect.gen(function* () {
+      const metadata = yield* ThreadMetadataMcp.ThreadMetadataMcpService;
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const reactor = yield* ArcRunReactor.ArcRunReactor;
+      const threadId = yield* createThread("selection", "Selected Specs");
+      const scope = {
+        environmentId: "env:test",
+        capabilities: new Set(["orchestration"]),
+        thread: { threadId },
+      } as never;
+      const specs = [42, 9] as const;
+      const started = yield* metadata.update(scope, {
+        action: "arc_run",
+        arcRun: { op: "start", specs, durationMinutes: 30 },
+      });
+      assert.isUndefined(started.arcRun);
+      assert.deepEqual(started.autonomousRun?.plan, specs);
+      const checkpoint = { op: "checkpoint", phase: "Testing" } as const;
+      for (const invalid of [{ plan: [9] }, { plan: [9, 9] }, { current: 8 }] as const) {
+        yield* metadata
+          .update(scope, {
+            action: "arc_run",
+            arcRun: { ...checkpoint, ...invalid },
+          })
+          .pipe(Effect.flip);
+      }
+      yield* metadata.update(scope, {
+        action: "arc_run",
+        arcRun: { ...checkpoint, plan: [9, 42], current: 9 },
+      });
+      yield* metadata.update(scope, { action: "arc_run", arcRun: { op: "start", specs } });
+      const shell = yield* projections.getThreadShell(threadId);
+      assert.isUndefined(shell?.arcRun);
+      assert.deepEqual(shell?.autonomousRun?.specs, specs);
+      assert.deepEqual(shell?.autonomousRun?.plan, [9, 42]);
+      assert.equal(shell?.autonomousRun?.current, 9);
+      assert.equal(shell?.autonomousRun?.deadlineAt, started.autonomousRun?.deadlineAt);
+      const { completedEvent } = yield* completeTurnWithAssistantText(
+        threadId,
+        "selected",
+        "Partial progress.",
+      );
+      yield* reactor.handle(completedEvent);
+      const { messages } = yield* projections.getThreadRecords(threadId, ["messages"]);
+      const wake = messages.find((m) => m.id.startsWith(ARC_RUN_WAKE_MESSAGE_PREFIX));
+      assert.include(wake!.text, "#9 → #42");
+      assert.include(wake!.text, "current Spec: #9");
+      assert.include(wake!.text, "from Forge");
+      assert.notInclude(wake!.text, "Arc lead");
+      const cleared = yield* metadata.update(scope, {
+        action: "arc_run",
+        arcRun: { ...checkpoint, current: null },
+      });
+      assert.isUndefined(cleared.autonomousRun?.current);
+      assert.deepEqual(cleared.autonomousRun?.plan, [9, 42]);
+    }).pipe(Effect.provide(layerMetadata)),
+);
+
+it.effect(
+  "standalone Specs reserve each number against other selections, singles and Arc claims",
+  () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const first = yield* createThread("first", "First");
+      const second = yield* createThread("second", "Second");
+      const selection = { specs: [42, 9] } as const;
+      let sequence = 0;
+      const command = (
+        threadId: typeof first,
+        fields: Partial<OrchestrationV2ThreadArcRunCommand>,
+      ) =>
+        orchestrator.dispatch({
+          type: "thread.arc-run",
+          commandId: CommandId.make(`cmd:selection:${sequence++}`),
+          threadId,
+          op: "start",
+          ...fields,
+        });
+      yield* command(first, selection);
+      yield* command(second, { arc: { number: 12 } });
+      const checkpoint = yield* command(second, {
+        op: "checkpoint",
+        phase: "Testing",
+        plan: [9],
+      }).pipe(Effect.flip);
+      assert.include(JSON.stringify(checkpoint), "already runs Spec #9");
+      yield* command(second, { op: "end" });
+      yield* command(first, { op: "end" });
+      for (const other of [
+        { spec: { number: 9 } },
+        { specs: [9, 10] },
+        { arc: { number: 12 }, specs: [9] },
+        { arc: { number: 12 }, current: 9 },
+      ] as const) {
+        yield* command(first, selection);
+        yield* command(first, { specs: [9, 10] }).pipe(Effect.flip);
+        const conflict = yield* command(second, other).pipe(Effect.flip);
+        assert.include(JSON.stringify(conflict), "already runs Spec #9");
+        yield* command(first, { op: "end" });
+        yield* command(second, other);
+        const reverse = yield* command(first, selection).pipe(Effect.flip);
+        assert.include(JSON.stringify(reverse), "already runs Spec #9");
+        yield* command(second, { op: "end" });
+      }
     }).pipe(Effect.provide(layerTest)),
 );
 
@@ -615,19 +736,7 @@ it.effect("ThreadMetadataMcpService returns decisionLog on op end for autonomous
     const shell = yield* projections.getThreadShell(threadId);
     assert.isDefined(shell);
     assert.isUndefined((shell as Record<string, unknown>).decisionLog);
-  }).pipe(
-    Effect.provide(
-      ThreadMetadataMcp.layer.pipe(
-        Layer.provideMerge(
-          ThreadManagementService.layer.pipe(
-            Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase))),
-          ),
-        ),
-        Layer.provideMerge(Layer.mock(ForgeWorkItems.ForgeWorkItems)({})),
-        Layer.provideMerge(layerBase),
-      ),
-    ),
-  ),
+  }).pipe(Effect.provide(layerMetadata)),
 );
 
 it.effect(

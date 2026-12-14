@@ -223,7 +223,7 @@ const make = Effect.gen(function* () {
     if (input.action === "arc_run" && threadId !== scope.thread?.threadId) {
       return yield* failure(
         "capability_denied",
-        "An Arc run belongs to the thread that runs it: call this from that thread.",
+        "A run belongs to the thread that runs it: call this from that thread.",
       );
     }
     if (input.action === "set_stance") {
