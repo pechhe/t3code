@@ -191,7 +191,7 @@ Retire when: upstream adds graceful delegated-task wrap-up, stop-and-move, carri
 
 ### account-pools
 
-**UI** · Choose a model once; route across accounts serving that exact model using Primary, Overflow, limits and holds. Preserve credential refresh, usage grouping and manual control. [Checks](../docs/internals/model-routing.md#routing-and-metering)
+**UI** · Choose a model once; route across accounts serving that exact model using Primary, Overflow, limits and holds. Exclude usage-only providers and preserve mobile account picks, credential refresh, usage grouping and manual control. [Checks](../docs/internals/model-routing.md#routing-and-metering)
 
 Retire when: upstream ships routing across accounts that serve one model. Retire the credential repair when upstream refreshes credentials on reused account sessions.
 

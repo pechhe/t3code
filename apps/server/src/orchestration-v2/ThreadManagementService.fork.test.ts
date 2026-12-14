@@ -1,6 +1,8 @@
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
+  ProjectId,
+  ProviderInstanceId,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
@@ -19,6 +21,50 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 const layerReceiptsTest = CommandReceiptStore.layer.pipe(
   Layer.provide(SqlitePersistence.layerMemory),
 );
+
+it.effect("a stale mobile picker cannot save a now usage-only account", () => {
+  const instanceId = ProviderInstanceId.make("native");
+  const projectId = ProjectId.make("scratch");
+  const layerTest = ThreadManagementService.layer.pipe(
+    Layer.provide(Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({})),
+    Layer.provide(
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        getThreadShell: () => Effect.succeed(null),
+        getThreadRecords: () =>
+          Effect.succeed({ thread: { projectId } } as OrchestrationV2ThreadProjection),
+        dispatch: () => Effect.die("A stale account must not be saved"),
+      }),
+    ),
+    Layer.provide(
+      ServerSettings.layerTest({
+        providerInstances: {
+          [instanceId]: { driver: "antigravity", enabled: true, usageOnly: true },
+        },
+      }),
+    ),
+    Layer.provide(layerReceiptsTest),
+  );
+  return Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    for (const type of ["thread.model-selection.set", "provider.switch"] as const) {
+      const command = ThreadManagementService.withCreationProvenance(
+        {
+          type,
+          threadId: ThreadId.make("mobile"),
+          commandId: CommandId.make(type),
+          modelSelection: { instanceId, model: "gemini-4-neon" },
+        },
+        { createdBy: "user", creationSource: "mobile" },
+      );
+      const error = yield* threads.dispatch(command).pipe(Effect.flip);
+      expect(error).toMatchObject({
+        _tag: "ThreadManagementProviderInstanceDisabledError",
+        projectId,
+        instanceId,
+      });
+    }
+  }).pipe(Effect.provide(layerTest));
+});
 
 it.effect(
   "retains a champion owner's thread and workspace while accepted children are live",

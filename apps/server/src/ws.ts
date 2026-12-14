@@ -2078,17 +2078,12 @@ export const layerWsRpc = (
         | ServerSettings.ServerSettingsService
         | DocumentText.DocumentText
       >().pipe(
-        // Commands run on the startup queue's fiber, so the optional managed-agent service
-        // a typed message re-pins through is carried along with the required ones.
+        // Carry the optional service used for re-pinning onto the startup queue's fiber.
         Effect.flatMap((context) =>
-          Effect.serviceOption(ManagedAgent.ManagedAgentService).pipe(
-            Effect.map(
-              Option.match({
-                onNone: () => context,
-                onSome: (managed) =>
-                  Context.add(context, ManagedAgent.ManagedAgentService, managed),
-              }),
-            ),
+          Effect.map(Effect.serviceOption(ManagedAgent.ManagedAgentService), (managed) =>
+            Option.isSome(managed)
+              ? Context.add(context, ManagedAgent.ManagedAgentService, managed.value)
+              : context,
           ),
         ),
       );
@@ -2104,6 +2099,7 @@ export const layerWsRpc = (
       const agentMcpServers = yield* AgentMcpServers.AgentMcpServers;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const originProps = clientAnalyticsProps;
+      const clientSource = originProps.surface === "mobile" ? "mobile" : "web";
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
         const usage = commandFeatureUsage(command);
         return Effect.all(
@@ -2723,7 +2719,7 @@ export const layerWsRpc = (
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
                           creationSource:
-                            "creationSource" in command ? command.creationSource : "web",
+                            "creationSource" in command ? command.creationSource : clientSource,
                         }),
                         {
                           managesProviders:

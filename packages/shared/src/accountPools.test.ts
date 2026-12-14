@@ -269,6 +269,14 @@ describe("a model's route", () => {
     return pick.type === "account" ? pick.target.account.id : pick;
   };
 
+  it("never routes through a usage-only provider even when it leads the saved order", () => {
+    const settings = settingsWith({ primary: ["a", "b"] });
+    const usageOnly = { ...a, usageOnly: true };
+    const routed = pooledModels([usageOnly, b], settings)[0]!;
+    expect(tiers(routed)).toEqual(["b primary"]);
+    expect(picked(routed)).toBe("b");
+  });
+
   it("puts subscriptions in Primary until arranged, and migrates the retired order safely", () => {
     // Never arranged: every subscription, in the order the providers list them.
     expect(tiers(pool())).toEqual(["c primary", "b primary", "a primary"]);

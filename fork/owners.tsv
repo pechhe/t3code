@@ -794,7 +794,7 @@ apps/server/src/orchestration-v2/ThreadLaunchService.test.ts	agent-policy-roles,
 apps/server/src/orchestration-v2/ThreadLaunchService.ts	agent-policy-roles,build-items-hq,managed-delegation,non-git-context,scheduled-tasks-extensions,slipjay-workspaces,thread-watches,warm-thread-start
 apps/server/src/orchestration-v2/ThreadLaunchWorkspaceLifecycle.ts	build-items-hq,managed-delegation,non-git-context,slipjay-workspaces,warm-thread-start
 apps/server/src/orchestration-v2/ThreadManagementDelegation.ts	managed-delegation,stop-pauses-delegated-tasks
-apps/server/src/orchestration-v2/ThreadManagementService.fork.test.ts	champions,managed-delegation,slipjay-workspaces
+apps/server/src/orchestration-v2/ThreadManagementService.fork.test.ts	account-pools,champions,managed-delegation,slipjay-workspaces,usage-only-providers
 apps/server/src/orchestration-v2/ThreadManagementService.test.ts	champions,managed-delegation,pi-accounts,usage-limit-cards
 apps/server/src/orchestration-v2/ThreadManagementService.ts	account-pools,agent-policy-roles,champions,managed-delegation,thread-watches
 apps/server/src/orchestration-v2/ThreadMessageIntake.test.ts	agent-policy-roles,delegation-settings,dependency-stack,managed-delegation,slipjay-workspaces
@@ -1368,7 +1368,7 @@ apps/server/src/provider/ProviderInstanceRegistryHydration.test.ts	shared-provid
 apps/server/src/provider/ProviderInstanceRegistryHydration.ts	shared-provider-setup
 apps/server/src/provider/ProviderInstanceRegistryMutator.ts	shared-provider-setup
 apps/server/src/provider/ProviderOrchestrationAdapterInfrastructure.ts	slipjay-command-guard,slipjay-workspaces
-apps/server/src/provider/ProviderRegistry.fork.test.ts	agent-policy-roles,dependency-stack,perf-secret-reads,saved-and-temporary-secrets,usage-limit-cards
+apps/server/src/provider/ProviderRegistry.fork.test.ts	agent-policy-roles,dependency-stack,perf-secret-reads,saved-and-temporary-secrets,usage-limit-cards,usage-only-providers
 apps/server/src/provider/ProviderRegistry.test.ts	agent-policy-roles,dependency-stack,shared-provider-setup,unattended-threads,usage-limit-cards
 apps/server/src/provider/ProviderRegistry.ts	account-pools,agent-policy-roles,managed-delegation,pi-accounts,pi-bolt-updates,shared-provider-setup,usage-limit-cards,usage-only-providers
 apps/server/src/provider/acp/AcpJsonRpcConnection.test.ts	agent-process-ledger,build-items-hq,dependency-stack
@@ -2672,7 +2672,7 @@ packages/contracts/src/scheduledTask.ts	agent-policy-roles,champions,delegation-
 packages/contracts/src/screenRecording.ts	screen-recording-video
 packages/contracts/src/secretManagement.ts	saved-and-temporary-secrets,web-client-customisation
 packages/contracts/src/secretRequest.ts	saved-and-temporary-secrets,web-client-customisation
-packages/contracts/src/server.ts	agent-policy-roles,pi-accounts,pi-bolt-updates,project-themes,shared-provider-setup,slipjay-command-guard,usage-limit-cards
+packages/contracts/src/server.ts	agent-policy-roles,pi-accounts,pi-bolt-updates,project-themes,shared-provider-setup,slipjay-command-guard,usage-limit-cards,usage-only-providers
 packages/contracts/src/settings.test.ts	account-pools,agent-policy-roles,compact-line,managed-delegation,pi-blackhole-status,usage-only-providers,web-client-customisation
 packages/contracts/src/settings.ts	account-pools,agent-policy-roles,bounded-decisions,compact-line,compact-model,delegation-settings,device-composer,fork-name,managed-delegation,phi-browser-backend,pi-idle-compaction,project-themes,scheduled-tasks-extensions,shared-provider-setup,slipjay-workspaces,unattended-threads,usage-limit-cards,usage-only-providers,utility-model,vanilla-ui,web-client-customisation
 packages/contracts/src/settleSound.ts	web-client-customisation
@@ -2833,8 +2833,8 @@ packages/shared/package.json	dependency-stack
 packages/shared/src/KeyedLock.test.ts	perf-persistence-reads
 packages/shared/src/KeyedLock.ts	perf-persistence-reads
 packages/shared/src/accountPools.fixture.json	account-pools
-packages/shared/src/accountPools.test.ts	account-pools,agent-policy-roles,bounded-decisions,pi-accounts,usage-limit-cards
-packages/shared/src/accountPools.ts	account-pools,agent-policy-roles,managed-delegation,pi-accounts,run-setup-records,usage-limit-cards
+packages/shared/src/accountPools.test.ts	account-pools,agent-policy-roles,bounded-decisions,pi-accounts,usage-limit-cards,usage-only-providers
+packages/shared/src/accountPools.ts	account-pools,agent-policy-roles,managed-delegation,pi-accounts,run-setup-records,usage-limit-cards,usage-only-providers
 packages/shared/src/agentAwareness.test.ts	delegated-work-visibility,quiet-run-read-state,thread-watches
 packages/shared/src/agentAwareness.ts	delegated-work-visibility,managed-delegation,quiet-run-read-state,thread-watches
 packages/shared/src/agentPolicyList.test.ts	account-pools,agent-policy-roles,managed-delegation

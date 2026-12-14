@@ -45,6 +45,7 @@ export type AccountRoutingSettings = Pick<ServerSettings, "pooledModelKeys"> & {
 /** Whether the provider can take a turn now, ignoring usage. */
 export const isProviderRoutable = (provider: ServerProvider): boolean =>
   provider.enabled &&
+  !provider.usageOnly &&
   provider.installed &&
   provider.availability !== "unavailable" &&
   provider.status !== "error" &&
@@ -337,7 +338,8 @@ const servingEntries = (providers: ReadonlyArray<ServerProvider>, settings: Serv
     }
   >();
   for (const provider of providers) {
-    if (!provider.enabled) continue;
+    // Usage-only instances stay enabled for probes, never for model work.
+    if (!provider.enabled || provider.usageOnly) continue;
     // Hiding a model only tidies the picker; a route's Off tier leaves an account out.
     for (const model of provider.models) {
       const own = pooledModelKeyOf(provider, model);
@@ -847,7 +849,7 @@ const keyOfNamedModel = (
   find: (provider: ServerProvider) => ServerProviderModel | undefined,
 ): PooledModelKey | undefined => {
   for (const provider of providers) {
-    const model = provider.enabled ? find(provider) : undefined;
+    const model = provider.enabled && !provider.usageOnly ? find(provider) : undefined;
     if (model === undefined) continue;
     const key = pooledModelKeyOf(provider, model);
     if (key !== undefined) return key;

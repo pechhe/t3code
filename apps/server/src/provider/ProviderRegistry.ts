@@ -553,6 +553,9 @@ export const layer = Layer.effect(
     const serviceScope = yield* Effect.scope;
     const config = yield* ServerConfig.ServerConfig;
     const usageService = yield* Effect.serviceOption(UsageService.UsageService);
+    const registrySettings = yield* Effect.serviceOption(
+      ServerSettingsService.ServerSettingsService,
+    );
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
@@ -1675,15 +1678,24 @@ export const layer = Layer.effect(
     ): Effect.fn.Return<ReadonlyArray<ServerProvider>> {
       const now = yield* DateTime.now;
       const nowMs = DateTime.toEpochMillis(now);
-      const currentSettingsService = yield* Effect.serviceOption(
-        ServerSettingsService.ServerSettingsService,
-      );
+      const currentSettingsService = Option.isSome(registrySettings)
+        ? registrySettings
+        : yield* Effect.serviceOption(ServerSettingsService.ServerSettingsService);
       const settings = Option.isSome(currentSettingsService)
         ? yield* currentSettingsService.value.getSettings.pipe(
             Effect.orElseSucceed(() => undefined),
           )
         : undefined;
-      let current = providers;
+      // Derived, not cached: toggling Model use must also reach consumers that only
+      // receive the catalog (including account routing and handoff prediction).
+      let current =
+        settings === undefined
+          ? providers
+          : providers.map((provider) =>
+              settings.providerInstances[provider.instanceId]?.usageOnly
+                ? { ...provider, usageOnly: true }
+                : provider,
+            );
       if (settings !== undefined && Option.isSome(usageService)) {
         {
           const budgets = settings.usageSlotBudgets;

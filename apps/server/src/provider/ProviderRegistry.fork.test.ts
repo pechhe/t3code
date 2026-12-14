@@ -308,6 +308,7 @@ it.layer(
           const runtimeServices = yield* Layer.build(
             ProviderRegistry.layer.pipe(
               Layer.provideMerge(layerInstanceRegistry),
+              Layer.provideMerge(ServerSettingsModule.layerTest()),
               Layer.provide(layerUnusedMutator),
               Layer.provideMerge(
                 ServerConfig.layerTest(process.cwd(), {
@@ -321,7 +322,13 @@ it.layer(
 
           yield* Effect.gen(function* () {
             const registry = yield* ProviderRegistry.ProviderRegistry;
-            const cached = [withBundledCompatibility(cachedProvider)];
+            const settings = yield* ServerSettingsModule.ServerSettingsService;
+            yield* settings.updateSettings({
+              providerInstances: {
+                [claudeInstanceId]: { driver: claudeDriver, enabled: true, usageOnly: true },
+              },
+            });
+            const cached = [{ ...withBundledCompatibility(cachedProvider), usageOnly: true }];
 
             const concurrent = yield* Effect.all(
               [
@@ -369,6 +376,12 @@ it.layer(
             yield* Fiber.interrupt(interrupted);
             yield* TestClock.adjust(Duration.seconds(1));
             assert.deepStrictEqual(yield* Fiber.join(waiting), cached);
+            yield* settings.updateSettings({
+              providerInstances: { [claudeInstanceId]: { driver: claudeDriver, enabled: true } },
+            });
+            assert.deepStrictEqual(yield* registry.getProviders, [
+              withBundledCompatibility(cachedProvider),
+            ]);
             assert.strictEqual(yield* Ref.get(refreshes), 4);
             yield* TestClock.adjust(Duration.minutes(1));
             yield* Ref.set(refreshTime, Duration.zero);

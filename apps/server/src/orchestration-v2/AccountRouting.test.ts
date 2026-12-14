@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import type { ServerProvider, ThreadId } from "@t3tools/contracts";
+import { CommandId, MessageId, ProjectId, type ServerProvider, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -7,10 +7,84 @@ import * as Option from "effect/Option";
 import { provider } from "../agents/agentPolicy.testkit.ts";
 import * as RoutingDecisions from "../agents/RoutingDecisions.ts";
 import * as AccountRouting from "./AccountRouting.ts";
+import { withCreationProvenance } from "./ThreadManagementService.ts";
 
 const HOUR = 3_600_000;
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const models = ["acct-a/claude-opus-5-5", "acct-b/claude-opus-5-5"];
+
+it.effect(
+  "mobile keeps the named Pi account, but an echo of an automatic pick stays automatic",
+  () =>
+    Effect.gen(function* () {
+      const slug = "gemini-4-neon";
+      const pi = provider("pi", "pi", [`antigravity/${slug}`, `antigravity-petch777/${slug}`]);
+      const first = { instanceId: pi.instanceId, model: pi.models[0]!.slug };
+      const pick = {
+        instanceId: pi.instanceId,
+        model: pi.models[1]!.slug,
+        options: [{ id: "thinking", value: "high" }],
+      };
+      const routing = (current = first, pinned = false) =>
+        AccountRouting.make({
+          providerRegistry: Option.some({ getProviders: Effect.succeed([pi]) } as never),
+          availability: Option.none(),
+          serverSettings: {
+            getSettings: Effect.succeed({ pooledModelKeys: [slug] }),
+          } as never,
+          getThreadShell: () => Effect.succeed({ modelSelection: { ...current, pinned } } as never),
+        });
+      const mobile = {
+        commandId: CommandId.make("pick"),
+        threadId: ThreadId.make("mobile"),
+        createdBy: "user",
+        creationSource: "mobile",
+        modelSelection: pick,
+      } as const;
+      const launch = yield* routing().routeCommand({
+        ...mobile,
+        type: "thread.create",
+        projectId: ProjectId.make("scratch"),
+        title: "Neon",
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      expect(launch).toMatchObject({ modelSelection: { ...pick, pinned: true } });
+      for (const type of ["thread.model-selection.set", "provider.switch"] as const) {
+        const command = {
+          type,
+          commandId: CommandId.make("change"),
+          threadId: ThreadId.make("mobile"),
+          modelSelection: pick,
+        };
+        const saved = yield* routing().routeCommand(
+          withCreationProvenance(command, { createdBy: "user", creationSource: "mobile" }),
+        );
+        expect(saved).toMatchObject({ modelSelection: { ...pick, pinned: true } });
+        const pooled = yield* routing().routeCommand(
+          withCreationProvenance(command, { createdBy: "user", creationSource: "web" }),
+        );
+        expect(pooled).toMatchObject({ modelSelection: first });
+      }
+      const send = {
+        ...mobile,
+        type: "message.dispatch",
+        messageId: MessageId.make("send"),
+        text: "Continue",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      } as const;
+      const changed = yield* routing().routeCommand(send);
+      expect(changed).toMatchObject({ modelSelection: { ...pick, pinned: true } });
+      const continued = yield* routing(pick, true).routeCommand(send);
+      expect(continued).toMatchObject({ modelSelection: { ...pick, pinned: true } });
+      const automatic = yield* routing(pick).routeCommand(send);
+      expect(automatic).toMatchObject({ modelSelection: { model: pick.model } });
+      expect(automatic).not.toMatchObject({ modelSelection: { pinned: true } });
+    }),
+);
 
 it.effect("a turn's account choice records the alternatives with their resets", () =>
   Effect.gen(function* () {

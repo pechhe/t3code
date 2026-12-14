@@ -106,6 +106,12 @@ export function withCreationProvenance(
   provenance: ThreadManagementProvenance,
 ): OrchestrationV2Command {
   switch (command.type) {
+    case "thread.model-selection.set":
+    case "provider.switch":
+      // Unlike sends, mobile's explicit picker commands carry no creation source.
+      return provenance.creationSource === "mobile" && provenance.createdBy === "user"
+        ? { ...command, modelSelection: { ...command.modelSelection, pinned: true } }
+        : command;
     case "thread.create": {
       // Only the server stamps a link's origin or folds in a first message, so a client cannot.
       const {
@@ -868,6 +874,8 @@ const make = Effect.gen(function* () {
                 }),
               ),
             );
+      case "thread.model-selection.set":
+      case "provider.switch":
       case "message.dispatch":
         return orchestrator.getThreadRecords(command.threadId, []).pipe(
           Effect.flatMap((projection) =>

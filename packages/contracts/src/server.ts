@@ -350,6 +350,8 @@ export const ServerProvider = Schema.Struct({
     }),
   ),
   enabled: Schema.Boolean,
+  /** Still checks sign-in and limits, but never serves a model. */
+  usageOnly: Schema.optionalKey(Schema.Boolean),
   installed: Schema.Boolean,
   version: Schema.NullOr(TrimmedNonEmptyString),
   // Version reported by the installed CLI for a local provider with a separate

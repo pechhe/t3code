@@ -8,6 +8,7 @@ import type {
 import {
   pickAccount,
   rankAccounts,
+  pooledModelOf,
   pooledModelOfSelection,
   pooledModels,
   routedModelIds,
@@ -75,6 +76,21 @@ export const make = (input: {
     for (const [id, key] of routedModelIds(pools)) seen.set(id, key);
     const pool = pooledModelOfSelection(pools, providers, settings, selection, seen);
     if (pool === undefined) return selection;
+    // Shipped mobile names an account but has no pin flag. It also echoes the current
+    // selection on every send: keep its pin, without pinning an automatic thread.
+    const current = shell?.modelSelection;
+    if (
+      (command.type === "thread.create" || command.type === "message.dispatch") &&
+      command.creationSource === "mobile" &&
+      command.createdBy === "user" &&
+      command.modelSelection !== undefined &&
+      (current?.pinned ||
+        current?.instanceId !== selection.instanceId ||
+        current.model !== selection.model) &&
+      pooledModelOf([pool], selection) !== undefined
+    ) {
+      return { ...selection, pinned: true };
+    }
     const blocks = Option.isSome(input.availability)
       ? (yield* input.availability.value.state).blocks
       : [];
