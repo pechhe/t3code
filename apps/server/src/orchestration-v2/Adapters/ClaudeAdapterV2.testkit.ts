@@ -1102,8 +1102,8 @@ function layerClaudeProviderAdapterRegistryReplay(
       Layer.mergeAll(
         layerClaudeAgentSdkReplay(transcript, options),
         IdAllocator.layer,
-        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
         ProviderInstallationGate.layer,
+        NodeServices.layer,
         NodeCrypto.layer,
         layerServerConfig,
       ),

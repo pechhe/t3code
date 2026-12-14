@@ -48,6 +48,10 @@ import * as SlipJayGuard from "../../project/SlipJayGuard.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 
+const layerAdapterTest = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
+
 const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 
 const CODEX_TEST_MODEL_SELECTION = {
@@ -984,16 +988,7 @@ describe("CodexAdapterV2 session initialize", () => {
         );
         const thread = yield* session.ensureThread("managed-replay-thread");
         assert.equal(thread.nativeThreadRef?.nativeId, nativeThreadId);
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ),
-        ),
-      ),
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect(
@@ -1086,16 +1081,7 @@ describe("CodexAdapterV2 session initialize", () => {
         yield* Deferred.await(terminal);
         // Gone with the turn, not with the provider session.
         assert.isFalse(yield* fs.exists(sandboxTempRoot));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ),
-        ),
-      ),
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("removes a managed task's temp dir when its turn never starts", () =>
@@ -1148,16 +1134,7 @@ describe("CodexAdapterV2 session initialize", () => {
         .pipe(Effect.flip);
       assert.equal(failure._tag, "ProviderAdapterTurnStartError");
       assert.isFalse(yield* fs.exists(sandboxTempRoot));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("gives each managed thread on a shared app-server its own TMPDIR", () =>
@@ -1218,16 +1195,7 @@ describe("CodexAdapterV2 session initialize", () => {
       assert.deepEqual(tmpdirs, [firstRoot, secondRoot]);
       // Neither came from the process environment, which every task on the session shares.
       assert.isUndefined(session.environment()?.TMPDIR);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
 
@@ -1303,17 +1271,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       assert.equal(report.credentialFingerprint, scenario.expected);
       assert.equal(yield* Ref.get(reads), 2);
       yield* harness.firstTerminal;
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          NodeServices.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("delivers labeled video image inputs and skips vanished frames", () =>
@@ -1379,16 +1337,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         text: "Watch",
       });
       yield* harness.runtime.startTurn({ ...input, message: { ...input.message, videoFrames } });
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect.each(["canonical", "legacy"] as const)(
@@ -1492,13 +1441,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       }).pipe(
         Effect.provideService(AgentMcpServers.CurrentRegistration, registration),
         Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ),
-        ),
+        Effect.provide(layerAdapterTest),
       ),
   );
 
@@ -1628,16 +1571,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         if (outcome === "failed") {
           assert.equal(harness.terminalEvents()[0]?.failure?.message, error.message);
         }
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            NodeCrypto.layer,
-          ),
-        ),
-      ),
+      }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   describe("CodexAdapterV2 SlipJay guard", () => {
@@ -1778,9 +1712,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         }).pipe(
           Effect.provide(
             Layer.mergeAll(
-              IdAllocator.layer,
-              McpProviderSessions.layer,
-              Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+              layerAdapterTest,
               Layer.succeed(SlipJayGuard.SlipJayGuard, {
                 check: (input: SlipJayGuard.SlipJayGuardInput) =>
                   Effect.sync(() => {
@@ -2059,16 +1991,6 @@ describe("Codex file-change approval paths", () => {
         harness.terminalEvents().map((event) => event.status),
         ["completed"],
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });

@@ -631,14 +631,13 @@ apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.test.ts	dependenc
 apps/server/src/orchestration-v2/Adapters/AntigravityAdapterV2.ts	compact-line,managed-delegation,run-setup-records
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.fork.test.ts	agent-policy-roles,bounded-browser-tasks,build-items-hq,compact-line,compact-model,dependency-stack,managed-browser-roles,managed-delegation,non-git-context,screen-recording-video,session-tool-surface,slipjay-command-guard,slipjay-workspaces
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.test.ts	agent-policy-roles,build-items-hq,claude-full-access-no-prompts,claude-missing-transcript-resume,compact-line,dependency-stack,managed-delegation,run-interrupt-cause,screen-recording-video,slipjay-command-guard,thread-watches,usage-limit-cards
-apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts	claude-missing-transcript-resume,dependency-stack
+apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.testkit.ts	claude-missing-transcript-resume
 apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts	bounded-browser-tasks,browser-script-runs,build-items-hq,claude-full-access-no-prompts,claude-missing-transcript-resume,compact-line,compact-model,managed-browser-roles,managed-delegation,run-interrupt-cause,run-setup-records,screen-recording-video,slipjay-command-guard,slipjay-workspaces,thread-watches,unattended-threads
 apps/server/src/orchestration-v2/Adapters/ClaudeAgentSdkQueryRunner.test.ts	agent-process-ledger,dependency-stack
 apps/server/src/orchestration-v2/Adapters/ClaudeAgentServers.ts	build-items-hq,managed-delegation
 apps/server/src/orchestration-v2/Adapters/ClaudeRoleTools.ts	agent-policy-roles,build-items-hq,managed-delegation,session-tool-surface
 apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.fork.test.ts	agent-policy-roles,browser-script-runs,build-items-hq,compact-line,dependency-stack,managed-browser-roles,managed-delegation,screen-recording-video,session-tool-surface,slipjay-command-guard,slipjay-workspaces,usage-limit-cards
 apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts	build-items-hq,compact-line,dependency-stack,managed-delegation,session-tool-surface,slipjay-command-guard,slipjay-workspaces,usage-limit-cards
-apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.testkit.ts	dependency-stack
 apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts	agent-process-ledger,browser-script-runs,build-items-hq,compact-line,managed-browser-roles,managed-delegation,screen-recording-video,session-tool-surface,slipjay-command-guard,slipjay-workspaces,usage-limit-cards
 apps/server/src/orchestration-v2/Adapters/CodexManagedSession.ts	agent-policy-roles,managed-delegation
 apps/server/src/orchestration-v2/Adapters/CodexManagedTempDirs.ts	build-items-hq,managed-delegation

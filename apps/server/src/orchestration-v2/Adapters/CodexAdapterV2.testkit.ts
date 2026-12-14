@@ -140,7 +140,7 @@ export function layer(input: {
       Layer.mergeAll(
         layerReplayClientFactory,
         layerServerConfig,
-        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
+        NodeServices.layer,
         NodeCrypto.layer,
         IdAllocator.layer,
         PortScanner.layerTest,

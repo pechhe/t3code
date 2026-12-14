@@ -311,7 +311,7 @@ function makeThreadCreatedEvent(input: {
             agentTask: {
               role: "browser" as const,
               taskClass: "ui" as const,
-              browser: { backend: "phi" as const },
+              ...(input.managedBrowser ? { browser: { backend: "phi" as const } } : {}),
               workId: "browser-work",
               attemptId: "1",
               workspacePath: "/fixture/browser",
@@ -951,86 +951,92 @@ function runBrowserAccessScenario(input: {
   });
 }
 
-it.effect("ProviderSessionManagerV2 gives a Spec lead a top-level thread's MCP listing", () =>
-  Effect.gen(function* () {
-    const state = yield* Ref.make(emptyState);
-    const mcpConfigs = yield* Ref.make<
-      ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
-    >([]);
-    const effect = Effect.gen(function* () {
-      const eventSink = yield* EventSink.EventSinkV2;
-      const idAllocator = yield* IdAllocator.IdAllocatorV2;
-      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
-      const registry = yield* McpSessionRegistry.McpSessionRegistry;
-      const now = yield* DateTime.now;
-      const parentThreadId = ThreadId.make("thread-provider-session-manager-arc-lead");
-      const leadThreadId = ThreadId.make("thread-provider-session-manager-spec-lead");
-      const parent = yield* makeThreadCreatedEvent({ idAllocator, threadId: parentThreadId, now });
-      const lead = yield* makeThreadCreatedEvent({ idAllocator, threadId: leadThreadId, now });
-      yield* eventSink.write({
-        events: [
-          parent,
-          {
-            ...lead,
-            payload: {
-              ...lead.payload,
-              lineage: {
-                parentThreadId,
-                relationshipToParent: "subagent",
-                rootThreadId: parentThreadId,
-              },
-              agentTask: {
-                role: "lead" as const,
-                taskClass: "non-ui" as const,
-                workId: "spec-lead-work",
-                attemptId: "1",
-                workspacePath: "/fixture/spec-lead",
-                requestFingerprint: "a".repeat(64),
-                policyHash: "b".repeat(64),
-                policyRevision: "test",
-                briefHash: "c".repeat(64),
-                sourceAccess: "scoped-write" as const,
-                toolProfile: "implementation" as const,
-                requested: modelSelection,
-                assigned: null,
-                effective: modelSelection,
-              },
+it.effect(
+  "ProviderSessionManagerV2 gives a Spec lead top-level MCP access but a scout a reader credential",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const now = yield* DateTime.now;
+        const parentThreadId = ThreadId.make("thread-provider-session-manager-arc-lead");
+        const leadThreadId = ThreadId.make("thread-provider-session-manager-spec-lead");
+        const parent = yield* makeThreadCreatedEvent({
+          idAllocator,
+          threadId: parentThreadId,
+          now,
+        });
+        const scoutThreadId = ThreadId.make("thread-provider-session-manager-scout");
+        const child = (threadId: ThreadId, role: "lead" | "scout") =>
+          makeThreadCreatedEvent({
+            idAllocator,
+            threadId,
+            now,
+            delegatedBy: parentThreadId,
+            agentTask: {
+              role,
+              taskClass: "non-ui",
+              workId: `${role}-work`,
+              workspacePath: `/fixture/${role}`,
+              sourceAccess: role === "lead" ? "scoped-write" : "read-only",
+              toolProfile: role === "lead" ? "implementation" : "source-reader",
             },
-          },
-        ],
+          });
+        yield* eventSink.write({
+          events: [
+            parent,
+            yield* child(leadThreadId, "lead"),
+            yield* child(scoutThreadId, "scout"),
+          ],
+        });
+        const listings = [];
+        for (const threadId of [parentThreadId, leadThreadId, scoutThreadId]) {
+          const providerSessionId = yield* idAllocator.allocate.providerSession({
+            providerInstanceId: modelSelection.instanceId,
+            threadId,
+          });
+          yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+          const config = (yield* Ref.get(mcpConfigs)).at(-1);
+          assert.isDefined(config);
+          const resolved = yield* registry.resolve(
+            config!.authorizationHeader.replace(/^Bearer\s+/, ""),
+          );
+          const {
+            threadId: _threadId,
+            providerSessionId: _providerSessionId,
+            authorizationHeader: _authorizationHeader,
+            hasPendingWake,
+            reportRunSetup: _reportRunSetup,
+            ...listing
+          } = config!;
+          const scout = threadId === scoutThreadId;
+          assert.equal(resolved?.thread.threadId, threadId);
+          assert.equal(resolved?.thread.providerSessionId, config!.providerSessionId);
+          assert.equal(resolved?.webResearchTools, !scout);
+          assert.isTrue(resolved?.capabilities.has("orchestration"));
+          assert.equal(resolved?.endpointKey, scout ? "reader" : "editor");
+          assert.equal(resolved?.agentRole, scout ? "scout" : undefined);
+          assert.equal(resolved?.toolProfile, scout ? "source-reader" : undefined);
+          assert.equal(config!.delegated === true, scout);
+          assert.equal(config!.delegatedRole, scout ? "scout" : undefined);
+          listings.push({
+            listing,
+            capabilities: resolved?.capabilities,
+            hasPendingWake: hasPendingWake === undefined ? undefined : yield* hasPendingWake,
+          });
+          yield* manager.close(providerSessionId);
+        }
+        assert.deepEqual(listings[1], listings[0]);
       });
-      const listings = [];
-      for (const threadId of [parentThreadId, leadThreadId]) {
-        const providerSessionId = yield* idAllocator.allocate.providerSession({
-          providerInstanceId: modelSelection.instanceId,
-          threadId,
-        });
-        yield* manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
-        const config = (yield* Ref.get(mcpConfigs)).at(-1);
-        assert.isDefined(config);
-        const resolved = yield* registry.resolve(
-          config!.authorizationHeader.replace(/^Bearer\s+/, ""),
-        );
-        const {
-          threadId: _threadId,
-          providerSessionId: _providerSessionId,
-          authorizationHeader: _authorizationHeader,
-          hasPendingWake,
-          reportRunSetup: _reportRunSetup,
-          ...listing
-        } = config!;
-        listings.push({
-          listing,
-          capabilities: resolved?.capabilities,
-          hasPendingWake: hasPendingWake === undefined ? undefined : yield* hasPendingWake,
-        });
-        yield* manager.close(providerSessionId);
-      }
-      assert.deepEqual(listings[1], listings[0]);
-    });
 
-    yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
-  }),
+      yield* effect.pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000, mcpConfigs })));
+    }),
 );
 
 it.effect(
@@ -1303,6 +1309,7 @@ it.effect("mints a Phi-only managed browser credential for a Phi-pinned task", (
       enableAgentBrowserAccess: true,
       agentBrowserBackends: { enabled: ["phi", "integrated"], default: "integrated" },
       managedBrowser: true,
+      delegatedBy: ThreadId.make("thread-phi-parent"),
     });
     assert.isTrue(captured?.resolvedManagedBrowser);
     assert.deepEqual(captured?.browserBackends, { enabled: ["phi"], default: "phi" });

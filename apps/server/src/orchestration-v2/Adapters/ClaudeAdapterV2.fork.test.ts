@@ -43,7 +43,6 @@ import { type ClaudeModelCatalog } from "../../provider/ClaudeModelCatalog.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as SlipJayGuard from "../../project/SlipJayGuard.ts";
-import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import { PROVIDER_TEXT_FLUSH_INTERVAL_MS } from "./ProviderTextDeltaCoalescer.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -60,6 +59,10 @@ beforeEach(() => {
     sources: [],
   });
 });
+
+const layerAdapterTest = Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
 const DEFAULT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({});
 const AUTO_COMPACT_CLAUDE_SETTINGS = Schema.decodeSync(ClaudeSettings)({
@@ -1011,13 +1014,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       );
       yield* Queue.take(harness.terminalReceipts);
     });
-    const provide = Effect.provide(
-      Layer.mergeAll(
-        IdAllocator.layer,
-        McpProviderSessions.layer,
-        Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-      ),
-    );
+    const provide = Effect.provide(layerAdapterTest);
 
     it.effect(
       "summarises on the chosen model while the thread's window, compact point and usage stay the conversation's",
@@ -1346,18 +1343,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
           assert.equal(items.get(running.id)?.status, "completed");
           assert.equal(items.get(running.id)?.streaming, false);
         }
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            ProviderInstallationGate.layer,
-            NodeCrypto.layer,
-          ),
-        ),
-      ),
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("matches a streamed block to its snapshot when an empty text block came first", () =>
@@ -1419,17 +1405,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         completed.type === "assistant_message" ? completed.text : null,
         "Real text, final",
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("completes a streamed text block when the turn ends before its snapshot", () =>
@@ -1495,17 +1471,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       );
       assert.equal(new Set(messages.map((message) => message.id)).size, 1);
       assert.equal(String(messages.at(-1)?.createdAt), String(messages[0]?.createdAt));
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("does not stream text from subagent stream events", () =>
@@ -1546,17 +1512,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             (event.type === "turn_item.updated" && event.turnItem.type === "assistant_message"),
         ),
       );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("keeps a finished background task pending until its wake turn runs", () =>
@@ -1605,16 +1561,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         yield* harness.until(() => harness.terminalEvents().length === 2);
         const wakeTerminal = harness.events.indexOf(harness.terminalEvents()[1]!);
         assert.deepEqual(publishedTaskIds(harness.events.slice(0, wakeTerminal)), []);
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            ProviderInstallationGate.layer,
-          ),
-        ),
-      ),
+      }).pipe(Effect.provide(layerAdapterTest)),
     ),
   );
 
@@ -1651,16 +1598,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         });
         yield* harness.until(() => publishedTaskIds(harness.events).length === 0);
         assert.lengthOf(harness.continuationRequests, 0);
-      }).pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            ProviderInstallationGate.layer,
-          ),
-        ),
-      ),
+      }).pipe(Effect.provide(layerAdapterTest)),
     ),
   );
 
@@ -1704,17 +1642,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
 
       yield* runTurn(3, "/workspaces/second");
       assert.equal(harness.processQueues.length, 2, "an unchanged workspace keeps its process");
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("reopens the session with a changed point at the next turn", () =>
@@ -1787,17 +1715,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       assert.equal(harness.processQueues.length, 2);
       assert.equal(openedWindow(), 153_000);
       assert.deepEqual(harness.liveSelectionChanges, []);
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    ),
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
 
@@ -1975,14 +1893,7 @@ describe("ClaudeAdapterV2 agent MCP servers", () => {
             assert.include(options.allowedTools ?? [], "mcp__fixture-legacy__*");
         }).pipe(
           Effect.provideService(AgentMcpServers.CurrentRegistration, registration),
-          Effect.provide(
-            Layer.mergeAll(
-              IdAllocator.layer,
-              McpProviderSessions.layer,
-              Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-              ProviderInstallationGate.layer,
-            ),
-          ),
+          Effect.provide(layerAdapterTest),
         ),
       ),
   );
@@ -2064,16 +1975,7 @@ describe("ClaudeAdapterV2 resumeThread", () => {
         );
         assert.equal(missingImport._tag, "ProviderAdapterResumeThreadError");
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("leaves the resume to the CLI when the projects folder cannot be read", () =>
@@ -2095,16 +1997,7 @@ describe("ClaudeAdapterV2 resumeThread", () => {
         const resumed = yield* resume("native-thread-unreadable");
         assert.equal(resumed.nativeThreadRef?.nativeId, "native-thread-unreadable");
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect("resumes the live query's conversation before it has saved a transcript", () =>
@@ -2149,17 +2042,7 @@ describe("ClaudeAdapterV2 resumeThread", () => {
         const resumed = yield* runtime.resumeThread({ providerThread });
         assert.equal(resumed.nativeThreadRef?.nativeId, "native-thread-empty");
       }),
-    ).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          IdAllocator.layer,
-          McpProviderSessions.layer,
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-          ProviderInstallationGate.layer,
-          NodeCrypto.layer,
-        ),
-      ),
-    ),
+    ).pipe(Effect.provide(layerAdapterTest)),
   );
 });
 
@@ -2327,10 +2210,7 @@ describe("ClaudeAdapterV2 SlipJay guard", () => {
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            ProviderInstallationGate.layer,
+            layerAdapterTest,
             withGuard((input) =>
               Effect.sync(() => {
                 seen.push(input);
@@ -2446,10 +2326,7 @@ describe("ClaudeAdapterV2 SlipJay guard", () => {
       }).pipe(
         Effect.provide(
           Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            Layer.mergeAll(NodeServices.layer, NodeCrypto.layer),
-            ProviderInstallationGate.layer,
+            layerAdapterTest,
             withGuard((input) =>
               Effect.sync(() => {
                 seen.push(input);
