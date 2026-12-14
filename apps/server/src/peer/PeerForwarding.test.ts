@@ -49,12 +49,26 @@ import * as RemoteDelegation from "./RemoteDelegation.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import * as PeerEnvironments from "../peers/PeerEnvironments.ts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import * as PeerForwarding from "./PeerForwarding.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerLinkRequests from "./PeerLinkRequests.ts";
 import * as ThreadImportService from "../orchestration-v2/ThreadImportService.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 
+import { checkDirectory } from "./ThreadDirectory.testkit.ts";
+const peerTestLayer = NodeHttpServer.layerTest.pipe(
+  Layer.provideMerge(
+    Layer.mergeAll(
+      Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
+      Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
+      Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
+      Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
+    ),
+  ),
+  Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
+);
 const laptop = descriptorOf("environment-laptop", "Laptop");
 const box = descriptorOf("environment-box", "Box");
 const boxProject = ProjectId.make("project:box");
@@ -243,7 +257,7 @@ const boxProjects = (seen: Ref.Ref<Seen>) =>
  * OAuth. `linkSession` is filled in once A links, so B's fixture thread reads
  * as one that link started.
  */
-const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
+const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>, outbound: string[] = []) =>
   servePeer(
     box,
     Layer.mergeAll(
@@ -258,7 +272,35 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
       ),
       Layer.provide(NodeCrypto.layer),
       Layer.provide(boxThreads(seen, linkSession)),
-      Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
+      Layer.provide(
+        Layer.mock(ThreadSearch.ThreadSearch)({
+          searchThreads: () =>
+            Effect.succeed({
+              matches: [
+                {
+                  threadId: boxThread,
+                  projectId: boxProject,
+                  title: "Box",
+                  source: "title" as const,
+                },
+              ],
+            }),
+        }),
+      ),
+      Layer.provide(
+        Layer.mock(PeerEnvironments.PeerEnvironments)({
+          linked: Effect.succeed([{ environmentId: EnvironmentId.make("third"), label: "Third" }]),
+          callTool: (input) => {
+            outbound.push(input.name);
+            return Effect.fail(
+              new PeerEnvironments.PeerCallError({
+                environmentId: input.environmentId,
+                status: "offline",
+              }),
+            );
+          },
+        }),
+      ),
       Layer.provide(boxLaunches(seen)),
       Layer.provide(
         Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/projects" }),
@@ -286,10 +328,20 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
           Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
           Layer.mock(SecretRequests.SecretRequests)({}),
-          Layer.mock(PeerForwarding.PeerForwarding)({}),
+          Layer.mock(PeerForwarding.PeerForwarding)({
+            call: () => {
+              outbound.push("forward");
+              return Effect.fail(
+                new OrchestratorMcpFailure({
+                  code: "invalid_request",
+                  message: "unexpected forward",
+                }),
+              );
+            },
+          }),
           Layer.mock(RemoteDelegation.RemoteDelegation)({}),
           Layer.mock(PeerLinkRequests.PeerLinkRequests)({}),
-          Layer.mock(PeerLinks.PeerLinks)({}),
+          Layer.mock(PeerLinks.PeerLinks)({ get: () => Effect.succeedNone }),
           Layer.mock(ThreadImportService.ThreadImportService)({}),
           HandoffTestkit.layerUnused,
         ),
@@ -513,21 +565,7 @@ it.effect("an agent here works on a linked environment's threads within its own 
         `delegated-tasks.stop ${boxThread}`,
       ]);
     }),
-  ).pipe(
-    Effect.provide(
-      NodeHttpServer.layerTest.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
-            Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
-            Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
-            Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-          ),
-        ),
-        Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
-      ),
-    ),
-  ),
+  ).pipe(Effect.provide(peerTestLayer)),
 );
 
 it.effect("a policy lock stops existing links from reading threads or probing peers", () =>
@@ -595,21 +633,7 @@ it.effect("a policy lock stops existing links from reading threads or probing pe
       expect.soft(yield* Ref.get(b.probes)).toBe(0);
       expect(yield* Ref.get(b.bearers)).toHaveLength(0);
     }),
-  ).pipe(
-    Effect.provide(
-      NodeHttpServer.layerTest.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
-            Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
-            Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
-            Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-          ),
-        ),
-        Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
-      ),
-    ),
-  ),
+  ).pipe(Effect.provide(peerTestLayer)),
 );
 
 it.effect("keeps a forwarded wait short and its retries scoped to the caller", () =>
@@ -654,21 +678,7 @@ it.effect("keeps a forwarded wait short and its retries scoped to the caller", (
       expect(other).not.toBe(first);
       expect(first).not.toContain("same-key");
     }),
-  ).pipe(
-    Effect.provide(
-      NodeHttpServer.layerTest.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
-            Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
-            Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
-            Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-          ),
-        ),
-        Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
-      ),
-    ),
-  ),
+  ).pipe(Effect.provide(peerTestLayer)),
 );
 
 it.effect("launches in a linked environment with the caller's modes, retry-safe", () =>
@@ -721,21 +731,7 @@ it.effect("launches in a linked environment with the caller's modes, retry-safe"
       expect(yield* Ref.get(b.bearers)).toEqual([]);
       expect((yield* Ref.get(seen)).launches).toHaveLength(2);
     }),
-  ).pipe(
-    Effect.provide(
-      NodeHttpServer.layerTest.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
-            Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
-            Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
-            Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-          ),
-        ),
-        Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
-      ),
-    ),
-  ),
+  ).pipe(Effect.provide(peerTestLayer)),
 );
 
 it.effect("brings a repository to a linked environment, only through full access", () =>
@@ -789,21 +785,7 @@ it.effect("brings a repository to a linked environment, only through full access
       expect((yield* Ref.get(seen)).clones).toHaveLength(1);
       expect((yield* Ref.get(seen)).projects).toHaveLength(1);
     }),
-  ).pipe(
-    Effect.provide(
-      NodeHttpServer.layerTest.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
-            Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
-            Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
-            Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-          ),
-        ),
-        Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
-      ),
-    ),
-  ),
+  ).pipe(Effect.provide(peerTestLayer)),
 );
 
 it.effect("runs any tool that takes a linked environment there", () =>
@@ -853,21 +835,7 @@ it.effect("runs any tool that takes a linked environment there", () =>
         runtimeMode: "full-access",
       });
     }),
-  ).pipe(
-    Effect.provide(
-      NodeHttpServer.layerTest.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
-            Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
-            Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
-            Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-          ),
-        ),
-        Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
-      ),
-    ),
-  ),
+  ).pipe(Effect.provide(peerTestLayer)),
 );
 
 it.effect("refuses what a linked environment cannot take before anything leaves", () =>
@@ -939,19 +907,16 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
       }
       expect(yield* Ref.get(b.bearers)).toEqual([]);
     }),
-  ).pipe(
-    Effect.provide(
-      NodeHttpServer.layerTest.pipe(
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.mock(ContextForgeWorkItems.ForgeWorkItems)({}),
-            Layer.mock(ContextWeaveAgentConnections.WeaveAgentConnections)({}),
-            Layer.mock(ContextReleaseApprovals.ReleaseApprovals)({}),
-            Layer.mock(RunSetupStoreModule.RunSetupStore)({}),
-          ),
-        ),
-        Layer.provideMerge(Layer.mergeAll(ContextSqlClient.layerMemory)),
-      ),
-    ),
-  ),
+  ).pipe(Effect.provide(peerTestLayer)),
+);
+
+it.effect("authenticated thread directory calls stop after one hop", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const outbound: string[] = [];
+      const b = yield* serveBox(seen, yield* Ref.make(""), outbound);
+      yield* checkDirectory(b, boxProject, boxThread, outbound);
+    }),
+  ).pipe(Effect.provide(peerTestLayer)),
 );

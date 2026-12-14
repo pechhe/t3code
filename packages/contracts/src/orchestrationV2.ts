@@ -4,7 +4,7 @@ import {
   OrchestrationV2ThreadArcRunCommand,
   OrchestrationV2ThreadArcRunWakeCommand,
 } from "./autonomousRun.ts";
-import { SecretStorage } from "./secretManagement.ts";
+import { savedCardFields } from "./secretManagement.ts";
 import { AgentTaskBinding } from "./agentPolicy.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import { withRecordIdTable } from "./orchestrationV2IdTable.ts";
@@ -2551,10 +2551,7 @@ const OrchestrationV2SecretRequestFields = {
   url: Schema.optional(Schema.String),
   placeholder: Schema.optional(Schema.String),
   delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
-  storage: Schema.optional(SecretStorage),
-  secretKey: Schema.optional(Schema.String),
-  savedSecretId: Schema.optional(Schema.String),
-  secretProjectId: Schema.optional(Schema.String),
+  ...savedCardFields,
   fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
   secretStatus: OrchestrationV2SecretRequestStatus,
 } as const;
@@ -5257,10 +5254,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     url: Schema.optional(Schema.String),
     placeholder: Schema.optional(Schema.String),
     delivery: Schema.optional(OrchestrationV2SecretRequestDelivery),
-    storage: Schema.optional(SecretStorage),
-    secretKey: Schema.optional(Schema.String),
-    savedSecretId: Schema.optional(Schema.String),
-    secretProjectId: Schema.optional(Schema.String),
+    ...savedCardFields,
     fields: Schema.optional(Schema.Array(OrchestrationV2SecretRequestField)),
     secretStatus: OrchestrationV2SecretRequestStatus,
   }),

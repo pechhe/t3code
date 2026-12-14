@@ -1,13 +1,4 @@
-import {
-  SecretsListInput,
-  SecretsListResult,
-  SecretsSaveInput,
-  SavedSecretMetadata,
-  SecretIdInput,
-  SecretValue,
-  SecretManagementError,
-  TemporarySecretMetadata,
-} from "./secretManagement.ts";
+import { SECRET_MANAGEMENT_WS_METHODS, WsSecretManagementRpcs } from "./secretManagementRpc.ts";
 import { BackgroundPolicySnapshot, HostPowerSnapshot } from "./background.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ResolvedDelegationStance } from "./delegationStance.ts";
@@ -567,12 +558,7 @@ import {
   ScheduledTaskMutationResult,
 } from "./scheduledTask.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
-import {
-  PeerEnvironmentError,
-  PeersListInput,
-  PeersListResult,
-  PeersUpdateInput,
-} from "./peers.ts";
+import { PEER_DIRECTORY_WS_METHODS, WsPeerDirectoryRpcs } from "./peerDirectoryRpc.ts";
 import { SecretRequestAnswerInput, SecretRequestError } from "./secretRequest.ts";
 import { ReleaseApprovalAnswerInput, ReleaseApprovalError } from "./releaseApproval.ts";
 import {
@@ -830,18 +816,10 @@ export const WS_METHODS = {
   scheduledTasksRunNow: "scheduledTasks.runNow",
   scheduledTasksRotateWebhookToken: "scheduledTasks.rotateWebhookToken",
   secretsAnswerRequest: "secrets.answerRequest",
-  secretsAnswerSavedRequest: "secrets.answerSavedRequest",
-  secretsList: "secrets.list",
-  secretsSave: "secrets.save",
-  secretsReveal: "secrets.reveal",
-  secretsDelete: "secrets.delete",
-  secretsListTemporary: "secrets.listTemporary",
-  secretsRemoveTemporary: "secrets.removeTemporary",
+  ...SECRET_MANAGEMENT_WS_METHODS,
   releaseApprovalsAnswer: "releaseApprovals.answer",
 
-  // Linked environments
-  peersList: "peers.list",
-  peersUpdate: "peers.update",
+  ...PEER_DIRECTORY_WS_METHODS,
   guestShareCreate: "guestShare.create",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
@@ -2985,19 +2963,6 @@ const WsScheduledTasksRotateWebhookTokenRpc = Rpc.make(
   },
 );
 
-const WsPeersListRpc = Rpc.make(WS_METHODS.peersList, {
-  payload: PeersListInput,
-  success: PeersListResult,
-  error: Schema.Union([PeerEnvironmentError, EnvironmentAuthorizationError]),
-});
-
-/** Answers with the linked environments after the change. */
-const WsPeersUpdateRpc = Rpc.make(WS_METHODS.peersUpdate, {
-  payload: PeersUpdateInput,
-  success: PeersListResult,
-  error: Schema.Union([PeerEnvironmentError, EnvironmentAuthorizationError]),
-});
-
 const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   payload: GuestShareCreateInput,
   success: GuestShareCreateResult,
@@ -3005,40 +2970,6 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
 });
 
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
-  payload: SecretRequestAnswerInput,
-  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
-});
-
-const secretManagementError = Schema.Union([SecretManagementError, EnvironmentAuthorizationError]);
-const WsSecretsListRpc = Rpc.make(WS_METHODS.secretsList, {
-  payload: SecretsListInput,
-  success: SecretsListResult,
-  error: secretManagementError,
-});
-const WsSecretsSaveRpc = Rpc.make(WS_METHODS.secretsSave, {
-  payload: SecretsSaveInput,
-  success: SavedSecretMetadata,
-  error: secretManagementError,
-});
-const WsSecretsRevealRpc = Rpc.make(WS_METHODS.secretsReveal, {
-  payload: SecretIdInput,
-  success: SecretValue,
-  error: secretManagementError,
-});
-const WsSecretsDeleteRpc = Rpc.make(WS_METHODS.secretsDelete, {
-  payload: SecretIdInput,
-  error: secretManagementError,
-});
-const WsSecretsListTemporaryRpc = Rpc.make(WS_METHODS.secretsListTemporary, {
-  payload: Schema.Struct({}),
-  success: Schema.Array(TemporarySecretMetadata),
-  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
-});
-const WsSecretsRemoveTemporaryRpc = Rpc.make(WS_METHODS.secretsRemoveTemporary, {
-  payload: SecretIdInput,
-  error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
-});
-const WsSecretsAnswerSavedRequestRpc = Rpc.make(WS_METHODS.secretsAnswerSavedRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
 });
@@ -3107,15 +3038,175 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
-// The server implements these in their own handler layer, apart from the core
-// group: inferring one handler object for every RPC exceeds TypeScript's
-// instantiation limit and silently widens the server's layer types to `any`.
-export const WsVcsRpcGroup = RpcGroup.make(
-  WsSubscribeVcsBranchRpc,
-  WsVcsRefreshBranchRpc,
+export const WsWeaveRpcGroup = RpcGroup.make(
+  WsWeaveSignInStartRpc,
+  WsWeaveDisconnectRpc,
+  WsRetainedWeaveSignInStartRpc,
+  WsRetainedWeaveDisconnectRpc,
 ).middleware(RpcScopeAuthorization);
 
-export const WsPullRequestRpcGroup = RpcGroup.make(
+export const WsAwayRpcGroup = RpcGroup.make(WsServerSetAwayRpc).middleware(RpcScopeAuthorization);
+export const WsChampionsRpcGroup = WsChampionsRpcs.middleware(RpcScopeAuthorization);
+export const WsPiAccountsRpcGroup = WsPiAccountsRpcs.middleware(RpcScopeAuthorization);
+export const WsPiVccHybridRpcGroup = WsPiVccHybridRpcs.middleware(RpcScopeAuthorization);
+export const WsThreadUsageRpcGroup = WsThreadUsageRpcs.middleware(RpcScopeAuthorization);
+export const WsAccountRoutingRpcGroup = WsAccountRoutingRpcs.middleware(RpcScopeAuthorization);
+
+const WsPeachRpcs = RpcGroup.make(
+  WsVcsSlipJayLandingLogRpc,
+  WsVcsSlipJayLandingDetailRpc,
+  WsVcsSlipJayLandRpc,
+  WsVcsSlipJayCancelRpc,
+  WsVcsSlipJayPromoteRpc,
+  WsVcsSlipJayDismissPromotionRpc,
+  WsSubscribeSlipJayPromotionsRpc,
+  WsVcsSlipJayProjectSettingsRpc,
+  WsVcsSlipJaySetPolicyRpc,
+  WsVcsSlipJaySetSpareLimitRpc,
+  WsVcsSlipJayMachineSettingsRpc,
+  WsVcsSlipJaySetRunnerRpc,
+  WsVcsSlipJayRunnerControlRpc,
+  WsSubscribeSlipJayRunnerRpc,
+  WsOrchestrationV2DetachWorkspaceRpc,
+  WsDelegationStanceResolveRpc,
+  WsAgentPolicyReadRpc,
+  WsAgentPolicyCompactionModelRpc,
+  WsAgentPolicySaveRpc,
+  WsServerApplySharedProviderSetupRpc,
+  WsServerApplySharedModelPreferencesRpc,
+  WsServerSetProviderSetupSharingRpc,
+  WsServerGetDecisionStatusRpc,
+  WsServerTestDecisionsRpc,
+  WsForgeConnectionReadRpc,
+  WsForgeWorkItemReadRpc,
+  WsForgeWorkItemCardRpc,
+  WsForgeArcRunSummaryRpc,
+  WsForgeArcRunDetailRpc,
+  WsForgeWorkItemMentionsRpc,
+  WsForgeWorkItemLinkRpc,
+  WsForgeHomeReadRpc,
+  WsForgeHomeDecideRpc,
+  WsScheduledTasksListRpc,
+  WsReleaseApprovalsAnswerRpc,
+  WsServerReportHostPowerStateRpc,
+  WsServerGetBackgroundPolicyRpc,
+)
+  .merge(WsSecretManagementRpcs)
+  .merge(WsPeerDirectoryRpcs)
+  .middleware(RpcScopeAuthorization);
+
+export const WsApplicationRpcGroup = RpcGroup.make(
+  WsIssuesListRpc,
+  WsIssuesDetailRpc,
+  WsIssuesCommentsRpc,
+  WsIssuesTemplatesRpc,
+  WsIssuesCandidatesRpc,
+  WsIssuesLinkedThreadsRpc,
+  WsIssuesCreateRpc,
+  WsIssuesCommentRpc,
+  WsIssuesUpdateRpc,
+  WsIssuesSetStateRpc,
+  WsIssuesReactRpc,
+  WsIssueTrackersListRpc,
+  WsIssueTrackersConnectRpc,
+  WsIssueTrackersBindProjectRpc,
+  WsGuestShareCreateRpc,
+  WsServerProbeRpc,
+  WsServerGetConfigRpc,
+  WsServerRefreshProvidersRpc,
+  WsToolsListRpc,
+  WsToolsAgentMcpServersRpc,
+  WsServerUpdateProviderRpc,
+  WsProviderConsumeResetCreditRpc,
+  WsProviderAuthStartRpc,
+  WsProviderAuthCompleteRpc,
+  WsChatGptReconnectProfileRpc,
+  WsChatGptImportProfileRpc,
+  WsChatGptHandoffSubscribeRpc,
+  WsProviderAuthRespondRpc,
+  WsProviderAuthCancelRpc,
+  WsProviderAuthRemoveMethodRpc,
+  WsProviderAuthLogoutRpc,
+  WsProviderAuthSubscribeRpc,
+  WsProviderInstallStartRpc,
+  WsProviderInstallCancelRpc,
+  WsProviderInstallSubscribeRpc,
+  WsProviderInstallRemoveRpc,
+  WsServerUpdateServerRpc,
+  WsServerGetNpmReleaseRpc,
+  WsServerUpdateServerWithProgressRpc,
+  WsServerCommitDesktopUpdateRpc,
+  WsServerUpsertKeybindingRpc,
+  WsServerRemoveKeybindingRpc,
+  WsServerRunStorageCleanupRpc,
+  WsServerGetStorageCleanupReportRpc,
+  WsServerGetDatabaseStorageRpc,
+  WsServerGetSettingsRpc,
+  WsServerReclaimDatabaseSpaceRpc,
+  WsServerUpdateSettingsRpc,
+  WsPeerLinksListRpc,
+  WsPeerLinksNamesRpc,
+  WsThreadHandoffOptionsRpc,
+  WsThreadHandoffStartRpc,
+  WsThreadHandoffCancelRpc,
+  WsThreadHandoffAdoptRpc,
+  WsPeerLinksLinkRpc,
+  WsPeerLinksUnlinkRpc,
+  WsPeerLinksAnswerRequestRpc,
+  WsPeerLinksSubscribeThreadRpc,
+  WsPeerLinksThreadHistoryPageRpc,
+  WsPeerLinksThreadItemRpc,
+  WsPeerLinksPairClientRpc,
+  WsPeerLinksPairLinkRpc,
+  WsServerDiscoverSourceControlRpc,
+  WsServerCheckSecretSourceRpc,
+  WsServerSearchAcpRegistryRpc,
+  WsServerPrepareAcpRegistryAgentRpc,
+  WsServerUninstallAcpRegistryManagedBinaryRpc,
+  WsServerAcceptAcpRegistryUrlAuthRpc,
+  WsServerListAcpRegistrySessionsRpc,
+  WsServerImportAcpRegistrySessionRpc,
+  WsServerDeleteAcpRegistrySessionRpc,
+  WsServerListAcpRegistryProvidersRpc,
+  WsServerGetProviderRuntimeModeLimitsRpc,
+  WsServerSetAcpRegistryProviderRpc,
+  WsServerDisableAcpRegistryProviderRpc,
+  WsServerLogoutAcpRegistryRpc,
+  WsServerGetTraceDiagnosticsRpc,
+  WsServerGetProcessDiagnosticsRpc,
+  WsServerGetHostResourcesRpc,
+  WsServerGetProcessResourceHistoryRpc,
+  WsServerGetResourceTelemetryHistoryRpc,
+  WsServerRetryResourceTelemetryRpc,
+  WsServerCheckOtlpEndpointRpc,
+  WsServerListTextGeneratorModelsRpc,
+  WsServerPrepareTriageRpc,
+  WsServerGetUsageSummaryRpc,
+  WsServerRefreshUsageRatesRpc,
+  WsServerSignalProcessRpc,
+  WsWorkflowsSubscribeRpc,
+  WsWorkflowsCountsRpc,
+  WsWorkflowsGetRpc,
+  WsWorkflowsAboutRpc,
+  WsWorkflowsAnswerRpc,
+  WsWorkflowsResumeRpc,
+  WsWorkflowsCancelRpc,
+  WsWorkflowsGetDefinitionRpc,
+  WsWorkflowsSaveDefinitionRpc,
+  WsWorkflowsDeleteDefinitionRpc,
+  WsScheduledTasksSubscribeRpc,
+  WsScheduledTasksUpsertRpc,
+  WsScheduledTasksSetEnabledRpc,
+  WsScheduledTasksDeleteRpc,
+  WsScheduledTasksRunNowRpc,
+  WsScheduledTasksRotateWebhookTokenRpc,
+  WsSecretsAnswerRequestRpc,
+  WsAgentFeedbackAnswerRequestRpc,
+  WsScheduledTasksListWebhookDeliveriesRpc,
+  WsScheduledTasksGetWebhookDeliveryRpc,
+  WsServerReportClientActivityRpc,
+  WsCloudGetRelayClientStatusRpc,
+  WsCloudInstallRelayClientRpc,
   WsPullRequestsListRpc,
   WsPullRequestsListStatsRpc,
   WsPullRequestsFilterOptionsRpc,
@@ -3151,11 +3242,6 @@ export const WsPullRequestRpcGroup = RpcGroup.make(
   WsPullRequestsRequestReviewersRpc,
   WsPullRequestsLabelCandidatesRpc,
   WsPullRequestsSetLabelsRpc,
-).middleware(RpcScopeAuthorization);
-
-export const WsCoreRpcGroup = RpcGroup.make(
-  WsCloudGetRelayClientStatusRpc,
-  WsCloudInstallRelayClientRpc,
   WsSourceControlLookupRepositoryRpc,
   WsSourceControlCloneRepositoryRpc,
   WsSourceControlPublishRepositoryRpc,
@@ -3182,6 +3268,12 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,
+  WsWorkspaceListFoldersRpc,
+  WsWorkspaceScanFoldersRpc,
+  WsWorkspaceTaskFolderRpc,
+  WsWorkspaceAddTaskFolderRepositoryRpc,
+  WsWorkspaceLayoutCommandsRpc,
+  WsWorkspaceApproveLayoutCommandsRpc,
   WsFilesystemGetMetadataRpc,
   WsAgentSessionsScanRpc,
   WsAgentSessionsImportRpc,
@@ -3189,7 +3281,21 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsAssetsPersistChatAttachmentsRpc,
   WsAttachmentsCreateUploadUrlRpc,
   WsAttachmentsDeleteRpc,
+  WsMcpAppsCallToolRpc,
+  WsMcpAppsToolInfoRpc,
+  WsMcpAppsReadResourceRpc,
+  WsMcpAppsUpdateModelContextRpc,
+  WsProviderUploadFeedbackRpc,
+  WsProviderMcpSignInStartRpc,
+  WsProviderMcpSignInCompleteRpc,
+  WsMcpGatewayServersRpc,
+  WsMcpServerIconsRpc,
+  WsMcpGatewaySignInStartRpc,
+  WsMcpGatewaySignInCompleteRpc,
+  WsMcpGatewaySignOutRpc,
   WsSubscribeVcsStatusRpc,
+  WsSubscribeVcsBranchRpc,
+  WsVcsRefreshBranchRpc,
   WsSubscribeWorktreeSetupRpc,
   WsWorktreeSetupCancelRpc,
   WsVcsPullRpc,
@@ -3198,20 +3304,6 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsGitResolvePullRequestRpc,
   WsGitPreparePullRequestThreadRpc,
   WsVcsListRefsRpc,
-  WsVcsSlipJayLandingLogRpc,
-  WsVcsSlipJayLandingDetailRpc,
-  WsVcsSlipJayLandRpc,
-  WsVcsSlipJayCancelRpc,
-  WsVcsSlipJayPromoteRpc,
-  WsVcsSlipJayDismissPromotionRpc,
-  WsSubscribeSlipJayPromotionsRpc,
-  WsVcsSlipJayProjectSettingsRpc,
-  WsVcsSlipJaySetPolicyRpc,
-  WsVcsSlipJaySetSpareLimitRpc,
-  WsVcsSlipJayMachineSettingsRpc,
-  WsVcsSlipJaySetRunnerRpc,
-  WsVcsSlipJayRunnerControlRpc,
-  WsSubscribeSlipJayRunnerRpc,
   WsVcsCreateWorktreeRpc,
   WsVcsRemoveWorktreeRpc,
   WsVcsCreateRefRpc,
@@ -3259,7 +3351,7 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsOrchestrationV2GetWorkflowScriptRpc,
   WsOrchestrationV2GetNativeChildWorkRpc,
   WsOrchestrationV2StopWorkflowRpc,
-  WsOrchestrationV2DetachWorkspaceRpc,
+  WsOrchestrationV2ForceStopThreadRpc,
   WsOrchestrationV2GetTurnItemRpc,
   WsOrchestrationV2GetTurnDiffRpc,
   WsOrchestrationV2GetFullThreadDiffRpc,
@@ -3267,229 +3359,25 @@ export const WsCoreRpcGroup = RpcGroup.make(
   WsOrchestrationV2SearchThreadRpc,
   WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,
-  WsOrchestrationV2GetThreadProjectionRpc,
-  WsOrchestrationV2LaunchThreadRpc,
-  WsOrchestrationV2SubscribeShellRpc,
-  WsOrchestrationV2SubscribeThreadRpc,
-  WsOrchestrationV2SubscribeCommandOutputRpc,
-).middleware(RpcScopeAuthorization);
-
-// Like the pull request group, the server serves these from their own handler layer.
-export const WsPeersRpcGroup = RpcGroup.make(
-  WsPeersListRpc,
-  WsPeersUpdateRpc,
-  WsPeerLinksListRpc,
-  WsThreadHandoffOptionsRpc,
-  WsThreadHandoffStartRpc,
-  WsThreadHandoffCancelRpc,
-  WsThreadHandoffAdoptRpc,
-  WsPeerLinksNamesRpc,
-  WsPeerLinksLinkRpc,
-  WsPeerLinksUnlinkRpc,
-  WsPeerLinksAnswerRequestRpc,
-  WsPeerLinksSubscribeThreadRpc,
-  WsPeerLinksThreadHistoryPageRpc,
-  WsPeerLinksThreadItemRpc,
-  WsPeerLinksPairClientRpc,
-  WsPeerLinksPairLinkRpc,
-).middleware(RpcScopeAuthorization);
-
-// The core group is at the size where the type checker starts degrading inferred layer
-// requirements to `any`, so new RPCs get their own group and handler layer.
-export const WsGuestShareRpcGroup =
-  RpcGroup.make(WsGuestShareCreateRpc).middleware(RpcScopeAuthorization);
-
-// The MCP app requests a started app makes against its own thread's provider session.
-export const WsMcpAppsRpcGroup = RpcGroup.make(
-  WsMcpAppsCallToolRpc,
-  WsMcpAppsToolInfoRpc,
-  WsMcpAppsReadResourceRpc,
-  WsMcpAppsUpdateModelContextRpc,
-).middleware(RpcScopeAuthorization);
-
-// The thread-structure reads the shell and Lineage call; they stay out of the core group too.
-export const WsThreadStructureRpcGroup = RpcGroup.make(
-  WsOrchestrationV2SubscribePromptSuggestionRpc,
   WsOrchestrationV2GetThreadFamilyRpc,
   WsOrchestrationV2GetThreadTitlesRpc,
   WsOrchestrationV2GetThreadLinkMetadataRpc,
   WsOrchestrationV2GetWorktreeThreadIdsRpc,
   WsOrchestrationV2GetOlderSettledThreadsRpc,
-  WsWorkflowsSubscribeRpc,
-  WsWorkflowsCountsRpc,
-  WsWorkflowsGetRpc,
-  WsWorkflowsAboutRpc,
-  WsWorkflowsAnswerRpc,
-  WsWorkflowsResumeRpc,
-  WsWorkflowsCancelRpc,
-  WsWorkflowsGetDefinitionRpc,
-  WsWorkflowsSaveDefinitionRpc,
-  WsWorkflowsDeleteDefinitionRpc,
-).middleware(RpcScopeAuthorization);
+  WsOrchestrationV2GetThreadProjectionRpc,
+  WsOrchestrationV2LaunchThreadRpc,
+  WsOrchestrationV2SubscribeShellRpc,
+  WsOrchestrationV2SubscribeThreadRpc,
+  WsOrchestrationV2SubscribeCommandOutputRpc,
+  WsOrchestrationV2SubscribePromptSuggestionRpc,
+)
+  .middleware(RpcScopeAuthorization)
+  .merge(WsPeachRpcs);
 
-export const WsWeaveRpcGroup = RpcGroup.make(
-  WsWeaveSignInStartRpc,
-  WsWeaveDisconnectRpc,
-  WsRetainedWeaveSignInStartRpc,
-  WsRetainedWeaveDisconnectRpc,
-).middleware(RpcScopeAuthorization);
-
-export const WsAwayRpcGroup = RpcGroup.make(WsServerSetAwayRpc).middleware(RpcScopeAuthorization);
-
-export const WsServerOperationsRpcGroup = RpcGroup.make(
-  WsServerProbeRpc,
-  WsServerGetConfigRpc,
-  WsServerRefreshProvidersRpc,
-  WsToolsListRpc,
-  WsToolsAgentMcpServersRpc,
-  WsServerUpdateProviderRpc,
-  WsProviderConsumeResetCreditRpc,
-  WsProviderAuthStartRpc,
-  WsProviderAuthCompleteRpc,
-  WsChatGptReconnectProfileRpc,
-  WsChatGptImportProfileRpc,
-  WsChatGptHandoffSubscribeRpc,
-  WsProviderAuthRespondRpc,
-  WsProviderAuthCancelRpc,
-  WsProviderAuthLogoutRpc,
-  WsProviderAuthRemoveMethodRpc,
-  WsProviderAuthSubscribeRpc,
-  WsProviderUploadFeedbackRpc,
-  WsProviderInstallStartRpc,
-  WsProviderInstallCancelRpc,
-  WsProviderInstallSubscribeRpc,
-  WsProviderInstallRemoveRpc,
-  WsServerUpdateServerRpc,
-  WsServerUpdateServerWithProgressRpc,
-  WsServerCommitDesktopUpdateRpc,
-  WsServerUpsertKeybindingRpc,
-  WsServerRemoveKeybindingRpc,
-  WsServerRunStorageCleanupRpc,
-  WsServerGetStorageCleanupReportRpc,
-  WsServerGetDatabaseStorageRpc,
-  WsServerReclaimDatabaseSpaceRpc,
-  WsServerGetSettingsRpc,
-  WsDelegationStanceResolveRpc,
-  WsAgentPolicyReadRpc,
-  WsAgentPolicyCompactionModelRpc,
-  WsAgentPolicySaveRpc,
-  WsServerUpdateSettingsRpc,
-  WsServerApplySharedProviderSetupRpc,
-  WsServerApplySharedModelPreferencesRpc,
-  WsServerSetProviderSetupSharingRpc,
-  WsServerDiscoverSourceControlRpc,
-  WsServerCheckSecretSourceRpc,
-  WsServerSearchAcpRegistryRpc,
-  WsServerPrepareAcpRegistryAgentRpc,
-  WsServerUninstallAcpRegistryManagedBinaryRpc,
-  WsServerAcceptAcpRegistryUrlAuthRpc,
-  WsServerListAcpRegistrySessionsRpc,
-  WsServerImportAcpRegistrySessionRpc,
-  WsServerDeleteAcpRegistrySessionRpc,
-  WsServerListAcpRegistryProvidersRpc,
-  WsServerGetProviderRuntimeModeLimitsRpc,
-  WsServerSetAcpRegistryProviderRpc,
-  WsServerDisableAcpRegistryProviderRpc,
-  WsServerLogoutAcpRegistryRpc,
-  WsServerGetTraceDiagnosticsRpc,
-  WsServerGetProcessDiagnosticsRpc,
-  WsServerGetHostResourcesRpc,
-  WsServerGetProcessResourceHistoryRpc,
-  WsServerGetResourceTelemetryHistoryRpc,
-  WsServerRetryResourceTelemetryRpc,
-  WsServerCheckOtlpEndpointRpc,
-  WsServerListTextGeneratorModelsRpc,
-  WsServerGetDecisionStatusRpc,
-  WsServerTestDecisionsRpc,
-  WsWorkspaceListFoldersRpc,
-  WsWorkspaceScanFoldersRpc,
-  WsWorkspaceTaskFolderRpc,
-  WsWorkspaceAddTaskFolderRepositoryRpc,
-  WsWorkspaceLayoutCommandsRpc,
-  WsWorkspaceApproveLayoutCommandsRpc,
-  WsServerGetUsageSummaryRpc,
-  WsServerRefreshUsageRatesRpc,
-  WsServerSignalProcessRpc,
-  WsForgeConnectionReadRpc,
-  WsProviderMcpSignInStartRpc,
-  WsProviderMcpSignInCompleteRpc,
-  WsMcpGatewayServersRpc,
-  WsMcpServerIconsRpc,
-  WsMcpGatewaySignInStartRpc,
-  WsMcpGatewaySignInCompleteRpc,
-  WsMcpGatewaySignOutRpc,
-  WsForgeWorkItemReadRpc,
-  WsForgeWorkItemCardRpc,
-  WsForgeArcRunSummaryRpc,
-  WsForgeArcRunDetailRpc,
-  WsForgeWorkItemMentionsRpc,
-  WsForgeWorkItemLinkRpc,
-  WsForgeHomeReadRpc,
-  WsForgeHomeDecideRpc,
-  WsScheduledTasksListRpc,
-  WsScheduledTasksSubscribeRpc,
-  WsScheduledTasksUpsertRpc,
-  WsScheduledTasksSetEnabledRpc,
-  WsScheduledTasksDeleteRpc,
-  WsScheduledTasksRunNowRpc,
-  WsScheduledTasksRotateWebhookTokenRpc,
-  WsSecretsAnswerRequestRpc,
-  WsAgentFeedbackAnswerRequestRpc,
-  WsSecretsAnswerSavedRequestRpc,
-  WsSecretsListRpc,
-  WsSecretsSaveRpc,
-  WsSecretsRevealRpc,
-  WsSecretsDeleteRpc,
-  WsSecretsListTemporaryRpc,
-  WsSecretsRemoveTemporaryRpc,
-  WsReleaseApprovalsAnswerRpc,
-  WsScheduledTasksListWebhookDeliveriesRpc,
-  WsScheduledTasksGetWebhookDeliveryRpc,
-  WsServerReportClientActivityRpc,
-  WsServerReportHostPowerStateRpc,
-  WsServerGetBackgroundPolicyRpc,
-  WsServerGetNpmReleaseRpc,
-  WsServerPrepareTriageRpc,
-).middleware(RpcScopeAuthorization);
-export const WsThreadControlRpcGroup = RpcGroup.make(
-  WsOrchestrationV2ForceStopThreadRpc,
-).middleware(RpcScopeAuthorization);
-export const WsChampionsRpcGroup = WsChampionsRpcs.middleware(RpcScopeAuthorization);
-export const WsPiAccountsRpcGroup = WsPiAccountsRpcs.middleware(RpcScopeAuthorization);
-export const WsPiVccHybridRpcGroup = WsPiVccHybridRpcs.middleware(RpcScopeAuthorization);
-export const WsThreadUsageRpcGroup = WsThreadUsageRpcs.middleware(RpcScopeAuthorization);
-export const WsAccountRoutingRpcGroup = WsAccountRoutingRpcs.middleware(RpcScopeAuthorization);
-export const WsIssuesRpcGroup = RpcGroup.make(
-  WsIssuesListRpc,
-  WsIssuesDetailRpc,
-  WsIssuesCommentsRpc,
-  WsIssuesTemplatesRpc,
-  WsIssuesCandidatesRpc,
-  WsIssuesLinkedThreadsRpc,
-  WsIssuesCreateRpc,
-  WsIssuesCommentRpc,
-  WsIssuesUpdateRpc,
-  WsIssuesSetStateRpc,
-  WsIssuesReactRpc,
-  WsIssueTrackersListRpc,
-  WsIssueTrackersConnectRpc,
-  WsIssueTrackersBindProjectRpc,
-).middleware(RpcScopeAuthorization);
-
-/** Every RPC the WebSocket serves. */
-export const WsRpcGroup = WsCoreRpcGroup.merge(WsVcsRpcGroup)
-  .merge(WsIssuesRpcGroup)
-  .merge(WsPullRequestRpcGroup)
-  .merge(WsPeersRpcGroup)
-  .merge(WsWeaveRpcGroup)
-  .merge(WsGuestShareRpcGroup)
-  .merge(WsMcpAppsRpcGroup)
-  .merge(WsThreadStructureRpcGroup)
+export const WsRpcGroup = WsApplicationRpcGroup.merge(WsWeaveRpcGroup)
   .merge(WsAwayRpcGroup)
   .merge(WsChampionsRpcGroup)
   .merge(WsPiAccountsRpcGroup)
   .merge(WsPiVccHybridRpcGroup)
   .merge(WsThreadUsageRpcGroup)
-  .merge(WsAccountRoutingRpcGroup)
-  .merge(WsServerOperationsRpcGroup)
-  .merge(WsThreadControlRpcGroup);
+  .merge(WsAccountRoutingRpcGroup);

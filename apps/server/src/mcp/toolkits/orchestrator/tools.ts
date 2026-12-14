@@ -1,8 +1,6 @@
+import { SearchSecretsTool, DeleteSecretTool } from "./savedSecrets.ts";
 import * as CustodyPeer from "../../../workspace/custodyPeerProtocol.ts";
 import {
-  SecretsListInput,
-  SecretsListResult,
-  SecretIdInput,
   AgentRolesInput,
   AgentRolesResult,
   OrchestratorMcpCapabilitiesInput,
@@ -288,27 +286,6 @@ const RequestSecretTool = Tool.make("request_secret", {
   // Claude Code defers MCP tools behind ToolSearch; agents that never load this one ask in chat.
   .annotate(Tool.Meta, { "anthropic/alwaysLoad": true })
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-
-const SearchSecretsTool = Tool.make("search_secrets", {
-  description:
-    "Find Bitwarden secrets on this environment. Optional query filters key names; omit it to list. Returns bounded metadata and IDs, never values or notes. Pass an ID to request_secret with storage bws to reuse it. Browser login keys are only usable through the saved-browser-login binding.",
-  parameters: SecretsListInput,
-  success: SecretsListResult,
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
-const DeleteSecretTool = Tool.make("delete_secret", {
-  description:
-    "Delete one Bitwarden entry by ID only on the user's explicit instruction. Requires full-access/default mode. This can break other consumers; it does not revoke the key at its issuing service or erase copies already delivered. Never delete saved credentials as task cleanup.",
-  parameters: SecretIdInput,
-  success: Schema.Struct({ deleted: Schema.Boolean }),
-  failure: OrchestratorMcpFailure,
-  failureMode: "return",
-  dependencies,
-}).annotate(Tool.Destructive, true);
 
 const RequestReleaseApprovalTool = Tool.make("request_release_approval", {
   description:

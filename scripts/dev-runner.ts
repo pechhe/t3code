@@ -5,7 +5,7 @@ import * as NodeOS from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NetService from "@t3tools/shared/Net";
-import { resolveWorkspacePath } from "@t3tools/shared/devHome";
+import { resolveDevWorkspace, devSeedSource } from "./lib/dev-workspace.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Config from "effect/Config";
@@ -689,10 +689,7 @@ const prepareFirstStart = Effect.fn("dev-runner.prepareFirstStart")(function* (i
         );
       }
     }
-    const t3Root = path.join(yield* HostProcess.HomeDirectory, ".t3");
-    const reusableSeed = path.join(t3Root, "dev-seed", "userdata", "statev2.sqlite");
-    const seedExists = yield* exists(reusableSeed);
-    const source = seedExists ? reusableSeed : path.join(t3Root, "userdata", "statev2.sqlite");
+    const { source, seedExists } = yield* devSeedSource;
     // A V1 state.sqlite counts as data too: the server imports it only while
     // statev2.sqlite is missing, so seeding would hide it.
     if (
@@ -806,15 +803,7 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     return yield* new DevRunnerBuiltNeedsShareError({ mode: input.mode });
   }
 
-  const cwd = yield* HostProcess.WorkingDirectory;
-  const explicitHome = input.t3Home?.trim() || undefined;
-  // An explicit --home-dir settles where state goes, so an ambiguous workspace
-  // cannot make it fail; without one the ambiguity must stop the start rather
-  // than fall through to the shared home.
-  const workspace = resolveWorkspacePath(cwd);
-  const worktreePath = yield* explicitHome === undefined
-    ? workspace
-    : workspace.pipe(Effect.catchTags({ AmbiguousAgentWorkspaceError: () => Effect.undefined }));
+  const { worktreePath, worktreeHome, explicitHome } = yield* resolveDevWorkspace(input.t3Home);
 
   const { offset, source } = yield* resolveOffset({
     portOffset,
@@ -831,11 +820,6 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
   });
 
   const hostEnvironment = yield* HostProcess.Environment;
-  // A dev server started inside a git worktree or jj workspace defaults to
-  // that workspace's own (gitignored) `.t3` — see @t3tools/shared/devHome for
-  // why this must outrank an ambient T3CODE_HOME. `--home-dir` still wins.
-  const path = yield* Path.Path;
-  const worktreeHome = worktreePath === undefined ? undefined : path.join(worktreePath, ".t3");
   // Trim before choosing: `--home-dir ""` is not a selection, and treating it
   // as one would skip the worktree default and land on the shared home —
   // exactly the outcome this precedence exists to prevent.

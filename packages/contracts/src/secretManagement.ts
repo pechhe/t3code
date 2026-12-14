@@ -4,6 +4,39 @@ import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 export const SecretValue = Schema.String.check(Schema.isMinLength(1));
 export const SecretStorage = Schema.Literals(["bws", "temporary"]);
 export type SecretStorage = typeof SecretStorage.Type;
+
+export const savedRequestFields = {
+  storage: Schema.optional(SecretStorage).annotate({
+    description:
+      "Always state bws for reusable credentials, temporary for OTPs, pairing and sudo. Omitted means temporary for older callers.",
+  }),
+  secretKey: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "BWS key name to create or replace.",
+  }),
+  savedSecretId: Schema.optional(TrimmedNonEmptyString).annotate({
+    description:
+      "ID from search_secrets. With secretKey, ask to replace; without it, reuse without a card.",
+  }),
+};
+
+export const savedCardFields = {
+  storage: Schema.optional(SecretStorage),
+  secretKey: Schema.optional(Schema.String),
+  savedSecretId: Schema.optional(Schema.String),
+  secretProjectId: Schema.optional(Schema.String),
+};
+
+export const savedRequestErrors = {
+  storage_unsupported: "Use an updated T3 client to answer this Bitwarden request.",
+  vault_protected:
+    "Use this browser login through the saved-browser-login binding, not a generic secret handoff.",
+  vault_destination_changed:
+    "The Bitwarden project has changed since this card opened. Ask the agent for a new request before saving.",
+  vault_uncertain:
+    "The Bitwarden write outcome is uncertain. Check the store before trying another write; do not assume it failed.",
+  vault_failed:
+    "Bitwarden could not save this secret. Check its connection; it was not saved locally instead.",
+} as const;
 export const SavedSecretMetadata = Schema.Struct({
   id: TrimmedNonEmptyString,
   key: TrimmedNonEmptyString,

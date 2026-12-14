@@ -3038,11 +3038,8 @@ const make = Effect.gen(function* () {
           "Asking for a secret requires an active run owned by this MCP provider session.",
         );
       }
-      if (input.savedSecretId !== undefined && input.secretKey === undefined) {
-        return yield* savedSecretTools.deliverSaved(scope, threadId, input, input.savedSecretId);
-      }
-      const secretProjectId =
-        input.storage === "bws" ? yield* savedSecretTools.validateSave(input) : undefined;
+      const saved = yield* savedSecretTools.prepare(scope, threadId, input);
+      if ("delivered" in saved) return saved.delivered;
       if (
         input.fields !== undefined &&
         (input.value !== undefined || input.delivery === "secretRef")
@@ -3098,10 +3095,7 @@ const make = Effect.gen(function* () {
             ...(input.url === undefined ? {} : { url: input.url }),
             ...(input.placeholder === undefined ? {} : { placeholder: input.placeholder }),
             ...(delivery === "file" ? { delivery: "file" as const } : {}),
-            ...(input.storage === undefined ? {} : { storage: input.storage }),
-            ...(input.secretKey === undefined ? {} : { secretKey: input.secretKey }),
-            ...(input.savedSecretId === undefined ? {} : { savedSecretId: input.savedSecretId }),
-            ...(secretProjectId === undefined ? {} : { secretProjectId }),
+            ...saved.fields,
             ...(input.fields === undefined ? {} : { fields: input.fields }),
             secretStatus,
           })

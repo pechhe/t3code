@@ -151,5 +151,22 @@ export const make = ({
     return listing.projectId;
   });
 
-  return { searchSecrets, deleteSecret, deliverSaved, validateSave };
+  const prepare = Effect.fn("OrchestratorSavedSecrets.prepare")(function* (
+    scope: McpInvocationScope,
+    threadId: ThreadId,
+    input: OrchestratorMcpRequestSecretInput,
+  ) {
+    if (input.savedSecretId !== undefined && input.secretKey === undefined)
+      return { delivered: yield* deliverSaved(scope, threadId, input, input.savedSecretId) };
+    const secretProjectId = input.storage === "bws" ? yield* validateSave(input) : undefined;
+    return {
+      fields: {
+        ...(input.storage === undefined ? {} : { storage: input.storage }),
+        ...(input.secretKey === undefined ? {} : { secretKey: input.secretKey }),
+        ...(input.savedSecretId === undefined ? {} : { savedSecretId: input.savedSecretId }),
+        ...(secretProjectId === undefined ? {} : { secretProjectId }),
+      },
+    };
+  });
+  return { searchSecrets, deleteSecret, prepare };
 };

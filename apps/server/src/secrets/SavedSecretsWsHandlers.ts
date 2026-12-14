@@ -1,8 +1,5 @@
-import {
-  SecretRequestError,
-  WS_METHODS,
-  type WsServerOperationsRpcGroup,
-} from "@t3tools/contracts";
+import type { WsCoreRpcGroup } from "../wsRpcAreas.ts";
+import { SecretRequestError, WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 
@@ -25,5 +22,5 @@ export const makeSavedSecretsWsHandlers = Effect.fnUntraced(function* (
       storageAwareSecrets === true
         ? secretRequests.answerSaved(input)
         : Effect.fail(new SecretRequestError({ reason: "storage_unsupported" })),
-  } satisfies Partial<RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof WsServerOperationsRpcGroup>>>;
+  } satisfies Partial<RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof WsCoreRpcGroup>>>;
 });

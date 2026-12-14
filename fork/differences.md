@@ -173,7 +173,7 @@ Retire when: upstream provides equivalent evidence-based outcome reviews, groupe
 
 ### linked-environments
 
-**UI** · Link and unlink environments bidirectionally in Settings with scoped remote access and safe expiry. [Checks](../docs/internals/remote-access.md#links)
+**UI** · Link and unlink environments bidirectionally in Settings with scoped remote access and safe expiry. Thread-directory tools serve local results to both kinds of link; never relay their reads. [Checks](../docs/internals/remote-access.md#links)
 
 Retire when: upstream ships equivalent cross-environment thread access.
 
@@ -371,7 +371,7 @@ Retire when: upstream records or watches every other provider process group it s
 
 ### dev-state-tooling
 
-Isolate each jj or Git workspace’s dev home and ports, never fall back to live data. Preserve family-safe database migration. [Checks](../docs/internals/storage-and-recovery.md#development-state)
+Extend Git worktree detection with secondary jj workspace detection and refuse ambiguous roots before selecting a shared dev home. Keep isolated ports. Preserve family-safe database migration. [Checks](../docs/internals/storage-and-recovery.md#development-state)
 
 Retire when: upstream dev runner recognises jj workspaces.
 
@@ -407,7 +407,7 @@ Retire when: upstream records why a run was interrupted.
 
 ### ws-rpc-group-split
 
-Register separate feature RPC groups without changing wire names, handler coverage or permissions. [Checks](../docs/internals/remote-access.md#rpc-registration)
+Keep upstream’s RPC prefix split and register Peach handler areas alongside it without changing wire names, coverage or permissions. [Checks](../docs/internals/remote-access.md#rpc-registration)
 
 Retire when: Effect's `RpcGroup.toLayer` stops scanning the whole group, or upstream splits in the contracts and covers every fork group.
 
@@ -533,7 +533,7 @@ Retire when: upstream resumes delegated tasks after a stopped parent continues.
 
 ### saved-and-temporary-secrets
 
-**UI** · Separate BWS from temporary secrets and storage from delivery. Preserve metadata-only search, secure cards, lifecycle and one-use retrieval. [Checks](../docs/internals/decision-routing.md#secrets)
+**UI** · Separate BWS from temporary secrets and storage from delivery. Keep durable handoffs and reuse receipts behind the saved-store adapter. Preserve metadata-only search, secure cards, lifecycle and one-use retrieval. [Checks](../docs/internals/decision-routing.md#secrets)
 
 Retire when: upstream provides equivalent durable BWS lifecycle, temporary inventory and client management with the same disclosure and compatibility boundaries.
 

@@ -9,12 +9,12 @@
     },
     {
       "path": "apps/server/src/ws.ts",
-      "maxChangedLines": 3202,
+      "maxChangedLines": 1379,
       "reason": "Core upstream WebSocket RPC router; keep fork RPC implementations in dedicated server modules."
     },
     {
       "path": "apps/server/src/mcp/OrchestratorMcpService.ts",
-      "maxChangedLines": 983,
+      "maxChangedLines": 975,
       "reason": "Core upstream MCP server surface; route fork tools to fork-owned toolkit modules. Thread detail forwards the saved optional persistent flag."
     },
     {
@@ -24,7 +24,7 @@
     },
     {
       "path": "packages/contracts/src/orchestrationV2.ts",
-      "maxChangedLines": 938,
+      "maxChangedLines": 928,
       "reason": "Shared upstream wire schema; add only additive optional fields or fork-owned sub-modules. Persistent needs the optional thread and run activation IDs plus the thread flag in app, shell and patch schemas; legacy fields stay readable."
     },
     {
@@ -74,7 +74,7 @@
     },
     {
       "path": "packages/contracts/src/rpc.ts",
-      "maxChangedLines": 842,
+      "maxChangedLines": 458,
       "reason": "Shared upstream RPC contract; add fork methods in fork-owned contract modules."
     },
     {

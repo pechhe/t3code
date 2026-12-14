@@ -1,4 +1,5 @@
-import { WS_METHODS, type WsCoreRpcGroup } from "@t3tools/contracts";
+import type { WsCoreRpcGroup } from "../wsRpcAreas.ts";
+import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 

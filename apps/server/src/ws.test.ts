@@ -1,3 +1,4 @@
+import { WsCoreRpcGroup, WsServerOperationsRpcGroup } from "./wsRpcAreas.ts";
 import * as Champions from "./champions/ChampionService.ts";
 import * as ContextHostPowerMonitor from "./background/HostPowerMonitor.ts";
 import * as DecisionRouter from "./decisionRouting/DecisionRouter.ts";
@@ -21,7 +22,6 @@ import {
   type WorkflowRun,
   type WorkflowStep,
   AuthSessionId,
-  WsServerOperationsRpcGroup,
   AuthSourceControlWriteScope,
   AuthTerminalOperateScope,
   CheckpointId,
@@ -48,7 +48,6 @@ import {
   ProviderThreadId,
   RunId,
   WS_METHODS,
-  WsCoreRpcGroup,
   WsRpcGroup,
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,

@@ -28,8 +28,7 @@ import { providerOptionDescriptors, refuseAgentModePick } from "../../delegatedT
 import { firstLineTitle } from "../../firstLineTitle.ts";
 import type * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadMessageIntake from "../../../orchestration-v2/ThreadMessageIntake.ts";
-import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
-import * as ThreadDirectory from "../../../peers/ThreadDirectory.ts";
+import { searchHandler } from "../orchestrator/threadDirectory.ts";
 import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts";
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
@@ -166,38 +165,7 @@ export const handlers = {
       };
     }),
   ),
-  t3_thread_search: McpToolAccess.readsHistory((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      yield* readCaller();
-      const directory = yield* ThreadDirectory.ThreadDirectory;
-      return yield* directory.searchAcross({
-        query: input,
-        localId: scope.environmentId,
-        fromPeer: scope.client?.access === "peer-threads",
-        local: Effect.gen(function* () {
-          const { caller } = yield* readCaller();
-          const { projectId: requested, environmentId: _environmentId, ...query } = input;
-          // Like the other project tools, an omitted project means the caller's own; a client
-          // outside a thread searches every project.
-          const projectId = requested ?? caller?.projectId;
-          const threadSearch = yield* ThreadSearch.ThreadSearch;
-          const result = yield* threadSearch
-            .searchThreads({ ...query, projectId })
-            .pipe(Effect.mapError(unavailable));
-          return {
-            environmentId: scope.environmentId,
-            currentThreadId: scope.thread?.threadId ?? null,
-            matches: result.matches.map((match) => ({
-              ...match,
-              environmentId: scope.environmentId,
-              link: McpInvocationContext.threadLinkFor(scope, match.threadId, match.title),
-            })),
-          };
-        }),
-      });
-    }),
-  ),
+  ...searchHandler,
   t3_thread_transfer: McpToolAccess.either(
     (input) => input.action === "status",
     McpToolAccess.reads((input) =>

@@ -582,7 +582,9 @@ apps/server/src/mcp/toolkits/guard/handlers.ts	session-tool-surface,slipjay-comm
 apps/server/src/mcp/toolkits/guard/tools.ts	mcp-orchestration-annotations,slipjay-command-guard,slipjay-workspaces
 apps/server/src/mcp/toolkits/orchestrator/advice.ts	agent-policy-roles,managed-delegation
 apps/server/src/mcp/toolkits/orchestrator/handlers.test.ts	linked-environments,managed-delegation,scheduled-tasks-extensions,session-tool-surface,shipped-client,slipjay-workspaces,thread-handoff,thread-watches
-apps/server/src/mcp/toolkits/orchestrator/handlers.ts	agent-policy-roles,linked-environments,managed-delegation,scheduled-tasks-extensions,session-tool-surface,slipjay-release-approvals,thread-watches
+apps/server/src/mcp/toolkits/orchestrator/handlers.ts	agent-policy-roles,linked-environments,managed-delegation,saved-and-temporary-secrets,scheduled-tasks-extensions,session-tool-surface,slipjay-release-approvals,thread-watches
+apps/server/src/mcp/toolkits/orchestrator/savedSecrets.ts	saved-and-temporary-secrets
+apps/server/src/mcp/toolkits/orchestrator/threadDirectory.ts	linked-environments
 apps/server/src/mcp/toolkits/orchestrator/tools.fork.test.ts	agent-policy-roles,build-items-hq,managed-delegation
 apps/server/src/mcp/toolkits/orchestrator/tools.ts	agent-policy-roles,arc-runs,build-items-hq,linked-environments,managed-delegation,mcp-orchestration-annotations,saved-and-temporary-secrets,scheduled-tasks-extensions,slipjay-release-approvals,slipjay-workspaces,thread-watches,unattended-threads,usage-limit-cards
 apps/server/src/mcp/toolkits/preview/handlers.ts	managed-browser-roles,session-tool-surface
@@ -976,6 +978,7 @@ apps/server/src/peer/RemoteDelegation.ts	agent-policy-roles,delegated-work-visib
 apps/server/src/peer/RemoteDelegationLayer.ts	agent-policy-roles,managed-delegation
 apps/server/src/peer/RemoteManagedDelegation.ts	agent-policy-roles,build-items-hq,linked-environments,managed-delegation
 apps/server/src/peer/RemoteThreadWatches.ts	delegated-work-visibility,linked-environments,managed-delegation,scheduled-tasks-extensions,thread-watches
+apps/server/src/peer/ThreadDirectory.testkit.ts	linked-environments
 apps/server/src/peer/handoff/HandoffGit.fork.test.ts	dependency-stack,slipjay-workspaces,thread-handoff
 apps/server/src/peer/handoff/HandoffGit.ts	slipjay-workspaces,thread-handoff
 apps/server/src/peer/handoff/HandoffImport.fork.test.ts	slipjay-workspaces,thread-handoff
@@ -986,6 +989,7 @@ apps/server/src/peer/handoff/ThreadHandoff.test.ts	build-items-hq,managed-delega
 apps/server/src/peer/handoff/ThreadHandoff.ts	arc-runs,managed-delegation,thread-handoff,thread-watches,unattended-threads
 apps/server/src/peer/handoff/handoffWrapUp.test.ts	managed-delegation,thread-handoff
 apps/server/src/peer/handoff/handoffWrapUp.ts	managed-delegation,thread-handoff
+apps/server/src/peers/PeerDirectoryWsHandlers.ts	linked-environments,ws-rpc-group-split
 apps/server/src/peers/PeerEnvironments.test.ts	dependency-stack,linked-environments,perf-secret-reads,saved-and-temporary-secrets
 apps/server/src/peers/PeerEnvironments.ts	linked-environments,perf-secret-reads,saved-and-temporary-secrets
 apps/server/src/peers/ThreadDirectory.test.ts	landing-test-parallelism,linked-environments,slipjay-workspaces,thread-watches
@@ -1320,7 +1324,7 @@ apps/server/src/project/SlipJayReleases.test.ts	build-items-hq,dependency-stack,
 apps/server/src/project/SlipJayReleases.ts	build-items-hq,slipjay-landing,slipjay-release-approvals,slipjay-workspaces
 apps/server/src/project/SlipJaySettings.test.ts	dependency-stack,slipjay-landing,slipjay-settings,slipjay-workspaces,web-client-customisation
 apps/server/src/project/SlipJaySettings.ts	slipjay-landing,slipjay-settings,slipjay-workspaces
-apps/server/src/project/SlipJayWsHandlers.ts	managed-delegation,slipjay-landing,slipjay-release-approvals,slipjay-settings,slipjay-workspaces
+apps/server/src/project/SlipJayWsHandlers.ts	managed-delegation,slipjay-landing,slipjay-release-approvals,slipjay-settings,slipjay-workspaces,ws-rpc-group-split
 apps/server/src/project/WorkspaceAllocationSweep.test.ts	dependency-stack,managed-delegation,slipjay-workspaces
 apps/server/src/project/WorkspaceAllocationSweep.ts	slipjay-workspaces
 apps/server/src/project/WorkspaceProvider.test.ts	build-items-hq,dependency-stack,managed-delegation,perf-persistence-writes,slipjay-workspace-archive,slipjay-workspaces,thread-handoff,thread-watches
@@ -1417,8 +1421,9 @@ apps/server/src/secrets/BwsClient.test.ts	saved-and-temporary-secrets,web-client
 apps/server/src/secrets/BwsClient.ts	saved-and-temporary-secrets,scheduled-tasks-extensions,web-client-customisation
 apps/server/src/secrets/SavedSecrets.test.ts	perf-secret-reads,saved-and-temporary-secrets,web-client-customisation
 apps/server/src/secrets/SavedSecrets.ts	dependency-stack,perf-secret-reads,saved-and-temporary-secrets,web-client-customisation
-apps/server/src/secrets/SavedSecretsWsHandlers.ts	saved-and-temporary-secrets
+apps/server/src/secrets/SavedSecretsWsHandlers.ts	saved-and-temporary-secrets,ws-rpc-group-split
 apps/server/src/secrets/SecretCheck.test.ts	saved-and-temporary-secrets,usage-limit-cards
+apps/server/src/secrets/SecretHandoffs.ts	saved-and-temporary-secrets
 apps/server/src/secrets/SecretRequests.test.ts	dependency-stack,perf-secret-reads,saved-and-temporary-secrets,web-client-customisation
 apps/server/src/secrets/SecretRequests.ts	saved-and-temporary-secrets,web-client-customisation
 apps/server/src/server.ts	account-pools,agent-policy-roles,agent-process-ledger,arc-runs,bounded-decisions,browser-script-runs,build-items-hq,champion-journey-checks,champions,managed-browser-roles,managed-delegation,perf-persistence-reads,perf-secret-reads,phi-browser-backend,pi-accounts,pi-vcc-hybrid-settings,run-setup-records,saved-and-temporary-secrets,scheduled-tasks-extensions,slipjay-landing,slipjay-release-approvals,slipjay-workspaces,thread-handoff,thread-watches,unattended-threads,ws-rpc-group-split
@@ -1518,7 +1523,7 @@ apps/server/src/weave/ForgeReadService.test.ts	build-items-hq
 apps/server/src/weave/ForgeReadService.ts	build-items-hq
 apps/server/src/weave/ForgeWorkItems.test.ts	build-items-hq,dependency-stack,managed-delegation
 apps/server/src/weave/ForgeWorkItems.ts	build-items-hq,perf-persistence-reads
-apps/server/src/weave/ForgeWsHandlers.ts	arc-runs,build-items-hq
+apps/server/src/weave/ForgeWsHandlers.ts	arc-runs,build-items-hq,ws-rpc-group-split
 apps/server/src/weave/RepositoryChipSync.test.ts	build-items-hq,dependency-stack,repository-chips-hq
 apps/server/src/weave/RepositoryChipSync.ts	build-items-hq,repository-chips-hq,scheduled-tasks-extensions
 apps/server/src/weave/WeaveAgentConnections.test.ts	agent-policy-roles,build-items-hq,delegation-settings,dependency-stack,managed-delegation,perf-secret-reads,saved-and-temporary-secrets
@@ -1544,6 +1549,8 @@ apps/server/src/workspace/restoreMissingWorktree.ts	managed-delegation,slipjay-r
 apps/server/src/workspace/workspaceCustody.testkit.ts	dependency-stack,managed-delegation,warm-thread-start
 apps/server/src/ws.test.ts	account-pools,agent-policy-roles,arc-runs,bounded-decisions,build-items-hq,champions,linked-environments,managed-delegation,perf-persistence-reads,pi-accounts,pi-vcc-hybrid-settings,saved-and-temporary-secrets,slipjay-landing,slipjay-release-approvals,slipjay-settings,slipjay-workspaces,thread-handoff,ws-rpc-group-split
 apps/server/src/ws.ts	account-pools,agent-policy-roles,bounded-decisions,build-items-hq,champions,compact-model,fresh-simulator-discovery,linked-environments,managed-delegation,non-git-context,perf-persistence-reads,pi-accounts,saved-and-temporary-secrets,scheduled-tasks-extensions,session-tool-surface,shared-provider-setup,shipped-client,slipjay-release-approvals,slipjay-workspaces,thread-detail-expiry,thread-handoff,thread-usage-stats,usage-limit-cards,web-client-customisation,ws-rpc-group-split
+apps/server/src/wsRpcAreas.test.ts	account-pools,saved-and-temporary-secrets,slipjay-settings,ws-rpc-group-split
+apps/server/src/wsRpcAreas.ts	ws-rpc-group-split
 apps/web/index.html	device-composer,fork-name,project-themes,screen-recording-video,vanilla-ui,voice-bridge
 apps/web/package.json	dependency-stack,validation-tooling
 apps/web/public/forkBootPalettes.js	project-themes
@@ -2650,6 +2657,7 @@ packages/contracts/src/orchestratorMcp.test.ts	delegation-settings,managed-deleg
 packages/contracts/src/orchestratorMcp.ts	agent-policy-roles,arc-runs,build-items-hq,champions,linked-environments,managed-delegation,pi-context-loadout,saved-and-temporary-secrets,scheduled-tasks-extensions,slipjay-release-approvals,slipjay-workspaces,stop-pauses-delegated-tasks,thread-watches,unattended-threads
 packages/contracts/src/orchestratorMcpDelegation.ts	agent-policy-roles,build-items-hq,managed-delegation,scheduled-tasks-extensions
 packages/contracts/src/orchestratorMcpDelegationFields.ts	agent-policy-roles,build-items-hq,managed-delegation,scheduled-tasks-extensions,stop-pauses-delegated-tasks
+packages/contracts/src/peerDirectoryRpc.ts	linked-environments,ws-rpc-group-split
 packages/contracts/src/peers.ts	linked-environments
 packages/contracts/src/piAccounts.ts	account-pools,pi-accounts
 packages/contracts/src/piVccHybrid.ts	pi-vcc-hybrid-settings
@@ -2671,6 +2679,7 @@ packages/contracts/src/scheduledTask.test.ts	champions,scheduled-tasks-extension
 packages/contracts/src/scheduledTask.ts	agent-policy-roles,champions,delegation-settings,managed-delegation,scheduled-tasks-extensions
 packages/contracts/src/screenRecording.ts	screen-recording-video
 packages/contracts/src/secretManagement.ts	saved-and-temporary-secrets,web-client-customisation
+packages/contracts/src/secretManagementRpc.ts	saved-and-temporary-secrets,ws-rpc-group-split
 packages/contracts/src/secretRequest.ts	saved-and-temporary-secrets,web-client-customisation
 packages/contracts/src/server.ts	agent-policy-roles,pi-accounts,pi-bolt-updates,project-themes,shared-provider-setup,slipjay-command-guard,usage-limit-cards,usage-only-providers
 packages/contracts/src/settings.test.ts	account-pools,agent-policy-roles,compact-line,managed-delegation,pi-blackhole-status,usage-only-providers,web-client-customisation
@@ -2680,6 +2689,7 @@ packages/contracts/src/sharedProviderSetup.ts	shared-provider-setup
 packages/contracts/src/sharedProviderSetupRpc.ts	shared-provider-setup
 packages/contracts/src/threadAlertSound.ts	web-client-customisation
 packages/contracts/src/threadDetailExpiry.ts	managed-delegation,thread-detail-expiry
+packages/contracts/src/threadDirectory.ts	linked-environments
 packages/contracts/src/threadMetadataMcp.test.ts	agent-policy-roles,arc-runs
 packages/contracts/src/threadMetadataMcp.ts	agent-policy-roles,arc-runs,build-items-hq,managed-delegation,unattended-threads
 packages/contracts/src/threadUsage.ts	managed-delegation,thread-usage-stats
@@ -2839,6 +2849,7 @@ packages/shared/src/agentAwareness.test.ts	delegated-work-visibility,quiet-run-r
 packages/shared/src/agentAwareness.ts	delegated-work-visibility,managed-delegation,quiet-run-read-state,thread-watches
 packages/shared/src/agentPolicyList.test.ts	account-pools,agent-policy-roles,managed-delegation
 packages/shared/src/agentPolicyList.ts	account-pools,agent-policy-roles,managed-delegation
+packages/shared/src/agentWorkspace.ts	dev-state-tooling,slipjay-workspaces
 packages/shared/src/browserBackend.test.ts	phi-browser-backend
 packages/shared/src/browserBackend.ts	phi-browser-backend
 packages/shared/src/claudeCompaction.test.ts	compact-model
@@ -3080,6 +3091,7 @@ scripts/jj-fetch-hygiene.test.py	fork-updater,thread-hygiene-banner
 scripts/legacy-name-allowlist.test.ts	build-items-hq,fork-name
 scripts/lib/cli-external-packages.test.ts	desktop-fork-build
 scripts/lib/cli-external-packages.ts	desktop-fork-build,saved-and-temporary-secrets,web-client-customisation
+scripts/lib/dev-workspace.ts	dev-state-tooling,slipjay-workspaces
 scripts/lib/fork-lockfile-audit.test.ts	fork-updater
 scripts/lib/fork-lockfile-audit.ts	fork-updater
 scripts/lib/fork-removed-paths.ts	fork-updater

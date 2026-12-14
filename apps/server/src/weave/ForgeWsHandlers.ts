@@ -1,4 +1,5 @@
-import { WS_METHODS, type WsServerOperationsRpcGroup } from "@t3tools/contracts";
+import type { WsCoreRpcGroup } from "../wsRpcAreas.ts";
+import { WS_METHODS } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 
@@ -44,5 +45,5 @@ export const forgeWsHandlers = Effect.gen(function* () {
       ),
     [WS_METHODS.forgeHomeRead]: () => forgeHome.read,
     [WS_METHODS.forgeHomeDecide]: (input) => forgeHome.decide(input),
-  } satisfies Partial<RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof WsServerOperationsRpcGroup>>>;
+  } satisfies Partial<RpcGroup.HandlersFrom<RpcGroup.Rpcs<typeof WsCoreRpcGroup>>>;
 });

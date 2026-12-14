@@ -7,7 +7,9 @@ Acceptance checks for maintainers. Exercise the relevant cases against the runni
 - Link/unlink environments in both directions from Settings; short-lived read-only peer sessions renewed; search/list/read threads across environments; attach linked threads in the composer. A peer link may also call the Champion list, details and learning reads, and pass on a learning contribution for an orchestrating thread it authenticated; every other tool stays closed to it. A link with thread access may also run `agent_roles` against a named project here and delegate a managed role, which this environment resolves under its own policy: that widens what a linked environment may start here to the roles this policy grants, within the link caller's mode.
 - **Across the link.** A thread in a linked environment can be watched (`t3_thread_watch_status`, read-only, in `PEER_THREAD_TOOLS`; see thread-watches), a moved thread carries its waits (see thread-handoff), and Champions are listed, read and acted on from any linked environment: writes and forwarded approvals cross only a full-access link, never a read-only peer session.
 
-Check: `PeerEnvironments.test.ts`, `ThreadDirectory.test.ts`.
+- Directory reads stop at the receiving machine for both legacy and full links. An omitted or all-machines list/search includes only its local page. Refuse a third target before forwarding, including the generic read dispatcher. Direct callers still query linked machines.
+
+Check: `PeerEnvironments.test.ts`, `ThreadDirectory.test.ts`, `PeerForwarding.test.ts`.
 
 ## Simulators
 
@@ -32,9 +34,9 @@ Check: `ThreadHandoff.fork.test.ts`, `handoffWrapUp.test.ts`, `HandoffGit.fork.t
 
 ## RPC registration
 
-- Every WebSocket RPC is served through the feature group that owns its area — one contracts group per area, each registering its own handler layer, and no settled list of groups (the core group is the one this entry exists for, so it grows only when an area has no group yet); `WsRpcGroup` is their merge, so `RpcServer.make(ServerWsRpcGroup, …)` still serves every method; a new RPC joins a feature group rather than the core group, and the layer's requirement, error and output types stay typed.
+- Keep upstream’s prefix split in `wsRpcAreas.ts`. Each method belongs to one handler area within its half or to one independent Peach layer. Only `WsRpcGroup` serves the socket. Apply instrumentation outside scope authorization, and keep each area small enough for Effect to infer its actual layer requirements.
 
-Check: `ws.test.ts`.
+Check: `ws.test.ts`, `wsRpcAreas.test.ts`, `RpcAuthorization.test.ts`.
 
 ## Forwarded URLs
 

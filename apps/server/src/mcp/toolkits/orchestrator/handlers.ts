@@ -7,7 +7,7 @@ import {
 import * as Advice from "./advice.ts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
+
 import * as Schema from "effect/Schema";
 
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
@@ -22,14 +22,8 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
-import * as ThreadDirectory from "../../../peers/ThreadDirectory.ts";
-
-// A linked machine with Thread groups on answers with groups; this machine's setting still decides.
-const groupsHidden = Effect.map(
-  McpInvocationContext.McpInvocationContext,
-  (scope) => scope.threadGroups !== true,
-);
-const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
+import { savedSecretHandlers } from "./savedSecrets.ts";
+import { directoryHandlers } from "./threadDirectory.ts";
 
 const decodeScheduledTaskSchedule = Schema.decodeUnknownEffect(OrchestratorMcpSchedule);
 /** A check-back is a wait on the thread, not a scheduled task. */
@@ -245,20 +239,7 @@ export const handlers = {
       return yield* service.deleteScheduledTask(scope, input);
     }),
   ),
-  search_secrets: McpToolAccess.actsAsCaller((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.searchSecrets(scope, input);
-    }),
-  ),
-  delete_secret: McpToolAccess.writesEnvironment((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.deleteSecret(scope, input);
-    }),
-  ),
+  ...savedSecretHandlers,
   request_secret: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
@@ -282,91 +263,7 @@ export const handlers = {
       return yield* service.createThreads(scope, input);
     }),
   ),
-  t3_thread_list: McpToolAccess.readsHistory((input) =>
-    Effect.gen(function* () {
-      const scope = yield* McpInvocationContext.McpInvocationContext;
-      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      if (!scope.capabilities.has("orchestration"))
-        return yield* new OrchestratorMcpFailure({
-          code: "capability_denied",
-          message: "This MCP credential does not grant orchestration capabilities.",
-        });
-      if (
-        input.environmentId !== undefined &&
-        input.environmentId !== "all" &&
-        input.environmentId !== scope.environmentId &&
-        scope.client?.access !== "peer-threads"
-      ) {
-        const links = yield* Effect.serviceOption(PeerLinks.PeerLinks);
-        const link = Option.isNone(links)
-          ? Option.none()
-          : yield* links.value.get(input.environmentId).pipe(
-              Effect.mapError(
-                (error) =>
-                  new OrchestratorMcpFailure({
-                    code: "orchestration_error",
-                    message: error.message,
-                  }),
-              ),
-            );
-        if (Option.isSome(link)) {
-          const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-          if (Option.isSome(forwarding)) {
-            const listed = yield* forwarding.value.call(
-              scope,
-              OrchestratorToolkit.tools.t3_thread_list,
-              input.environmentId,
-              input,
-            );
-            return (yield* groupsHidden)
-              ? { ...listed, threads: listed.threads.map(withoutGroup) }
-              : listed;
-          }
-        }
-      }
-      const directory = yield* ThreadDirectory.ThreadDirectory;
-      const listed = yield* directory.listAcross({
-        query: input,
-        localId: scope.environmentId,
-        fromPeer: scope.client?.access === "peer-threads",
-        local: service.listThreads(scope, input),
-      });
-      if (!(yield* groupsHidden)) return listed;
-      return {
-        ...listed,
-        threads: listed.threads.map(withoutGroup),
-        environments: listed.environments.map((answer) =>
-          answer.page === null
-            ? answer
-            : {
-                ...answer,
-                page: { ...answer.page, threads: answer.page.threads.map(withoutGroup) },
-              },
-        ),
-      };
-    }),
-  ),
-  t3_thread_read: McpToolAccess.afterForwarding(
-    McpToolAccess.readsHistory((input) =>
-      Effect.gen(function* () {
-        const scope = yield* McpInvocationContext.McpInvocationContext;
-        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-        const directory = yield* ThreadDirectory.ThreadDirectory;
-        const { environmentId, ...local } = input;
-        return yield* directory.readAcross({
-          environmentId,
-          localId: scope.environmentId,
-          fromPeer: scope.client?.access === "peer-threads",
-          arguments: local,
-          local: service.readThread(scope, local),
-        });
-      }),
-    ),
-    (_input, _environmentId, read) =>
-      Effect.map(groupsHidden, (hidden) =>
-        hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
-      ),
-  ),
+  ...directoryHandlers,
   t3_thread_update: McpToolAccess.writesThreads(
     (input) => [input.threadId],
     (input) =>
