@@ -52,7 +52,14 @@ import * as ProviderTurnStartServiceTestkit from "./ProviderTurnStartService.tes
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
-import { delegatedRecoveryEffectId } from "./DelegatedTaskRecovery.ts";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
+import * as ThreadManagement from "./ThreadManagementService.ts";
+import {
+  makeRecoverDelegatedRun,
+  DELEGATED_RETRY_DELAY_MS,
+  delegatedRecoveryEffectId,
+} from "./DelegatedTaskRecovery.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderContinuationService from "./ProviderContinuationService.ts";
 import * as RunCustody from "./RunWorkspaceCustody.ts";
@@ -124,7 +131,12 @@ const layerTestProviderInstanceRegistry = Layer.merge(
   }),
 );
 
-const layerTestWithCustody = (custodyLayer: Parameters<typeof RuntimeLayer.layerWithCustody>[0]) =>
+const layerTestWithCustody = (
+  custodyLayer: Parameters<typeof RuntimeLayer.layerWithCustody>[0],
+  database:
+    | typeof SqlitePersistence.layerMemory
+    | ReturnType<typeof SqlitePersistence.layerFromPath> = SqlitePersistence.layerMemory,
+) =>
   Layer.mergeAll(
     RuntimeLayer.layerWithCustody(custodyLayer),
     RuntimeLayer.layerEventSink,
@@ -162,7 +174,7 @@ const layerTestWithCustody = (custodyLayer: Parameters<typeof RuntimeLayer.layer
     ),
     Layer.provide(McpSessionRegistryTestkit.layer),
     Layer.provide(McpProviderSessions.layer),
-    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(database),
     Layer.provide(layerCheckpointStoreTest),
     Layer.provide(layerServerConfig),
     Layer.provideMerge(
@@ -498,6 +510,216 @@ const seedRestartCancelledChild = (input: {
     });
     return { taskId, childThreadId, childRunId };
   });
+
+it.effect("recovers one failed follow-up across two restarts and wakes the parent once", () =>
+  Effect.gen(function* () {
+    const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const runtime = ProviderContinuationService.layer.pipe(
+      Layer.provide(IdAllocator.layer),
+      Layer.provideMerge(
+        layerTestWithCustody(
+          layerNonSlipJay,
+          SqlitePersistence.layerFromPath(directory + "/test.sqlite"),
+        ),
+      ),
+      Layer.provide(ProviderContinuationRequests.layer),
+    );
+    const now = yield* DateTime.now;
+    const threadId = ThreadId.make("retry-parent");
+    const projectId = ProjectId.make("retry-project");
+    const runId = RunId.make("retry-parent-run");
+    const rootNodeId = NodeId.make("retry-parent-root");
+    const followup = NodeId.make("retry-followup");
+    const sourceRunId = RunId.make("retry-failed");
+    const effectId = delegatedRecoveryEffectId(sourceRunId);
+    const childId = yield* Effect.gen(function* () {
+      const sink = yield* EventSink.EventSinkV2;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      yield* seedParentWithTerminalTask({
+        threadId,
+        projectId,
+        runId,
+        rootNodeId,
+        taskId: NodeId.make("retry-earlier"),
+        deliveryState: "acknowledged",
+        now,
+      });
+      const child = yield* seedRestartCancelledChild({
+        parentThreadId: threadId,
+        projectId,
+        parentRunId: runId,
+        rootNodeId,
+        name: "retry-child",
+        completionWake: "settled_only",
+        continuationPending: false,
+        runStatus: "completed",
+        now,
+      });
+      yield* orchestrator.recoverDelegatedTasks;
+      const original = (yield* orchestrator.getThreadProjection(threadId)).subagents.find(
+        (task) => task.id === child.taskId,
+      )!;
+      assert.equal(original.status, "completed");
+      const failed = runEvent({
+        threadId: child.childThreadId,
+        runId: sourceRunId,
+        ordinal: 2,
+        status: "failed",
+        now,
+      });
+      const taskEvent = {
+        type: "subagent.updated" as const,
+        threadId,
+        runId,
+        driver,
+        providerInstanceId: modelSelection.instanceId,
+        occurredAt: now,
+      };
+      yield* sink.write({
+        events: [
+          {
+            ...taskEvent,
+            id: EventId.make("followup-started"),
+            nodeId: followup,
+            payload: {
+              ...original,
+              id: followup,
+              completionWake: "always",
+              completionDelivery: { state: "pending", observedByRunId: null },
+              status: "running",
+              result: null,
+              completedAt: null,
+            },
+          },
+          { ...failed, payload: { ...failed.payload, delegatedTaskId: followup } },
+          {
+            id: EventId.make("retry-error"),
+            type: "turn-item.updated",
+            threadId: child.childThreadId,
+            occurredAt: now,
+            payload: {
+              id: TurnItemId.make("retry-error"),
+              type: "error",
+              threadId: child.childThreadId,
+              runId: sourceRunId,
+              nodeId: null,
+              providerThreadId: null,
+              providerTurnId: null,
+              nativeItemRef: null,
+              parentItemId: null,
+              ordinal: 1,
+              status: "failed",
+              title: "Disconnected",
+              startedAt: now,
+              completedAt: now,
+              updatedAt: now,
+              failure: {
+                class: "transport_error",
+                message: "Disconnected",
+                code: null,
+                retryable: true,
+              },
+            },
+          },
+        ],
+      });
+      yield* outbox.awaitAvailable;
+      assert.equal(Option.getOrThrow(yield* outbox.get(effectId)).status, "pending");
+      return child.childThreadId;
+    }).pipe(Effect.provide(runtime));
+
+    for (const workerId of ["restart-one", "restart-two"]) {
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const outbox = yield* EffectOutbox.EffectOutboxV2;
+        const held = Effect.gen(function* () {
+          yield* orchestrator.recoverDelegatedTasks;
+          const parent = yield* orchestrator.getThreadProjection(threadId);
+          assert.equal(parent.subagents.find((task) => task.id === followup)?.status, "running");
+          assert.lengthOf(
+            parent.messages.filter((m) => m.delegatedCompletion),
+            0,
+          );
+        });
+        assert.equal(
+          Option.getOrThrow(yield* outbox.get(effectId)).status,
+          workerId === "restart-one" ? "pending" : "running",
+        );
+        yield* outbox.reconcileAfterProcessLoss;
+        assert.equal(Option.getOrThrow(yield* outbox.get(effectId)).status, "pending");
+        yield* held;
+        const claim = Option.getOrThrow(yield* outbox.claimNext({ workerId }));
+        assert.equal(claim.id, effectId);
+        assert.equal(claim.status, "running");
+        yield* held;
+        if (workerId === "restart-one") return;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const recover = yield* makeRecoverDelegatedRun;
+        const planning = yield* Deferred.make<void>();
+        const retry = yield* recover(
+          threads,
+          {
+            ...settings,
+            getSettings: settings.getSettings.pipe(
+              Effect.tap(() => Deferred.succeed(planning, undefined)),
+            ),
+          },
+          { threadId: childId, sourceRunId },
+        ).pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(planning);
+        yield* TestClock.adjust(DELEGATED_RETRY_DELAY_MS);
+        yield* Fiber.join(retry);
+        assert.isTrue(yield* outbox.succeed({ effectId, workerId }));
+        yield* held;
+        const runs = (yield* orchestrator.getThreadProjection(childId)).runs;
+        assert.deepEqual(
+          runs.map((r) => r.status),
+          ["completed", "failed", "starting"],
+        );
+        const resumed = runs[2]!;
+        assert.equal(resumed.manualContinuationOfRunId, sourceRunId);
+        assert.equal(resumed.delegatedTaskId, followup);
+        const end = yield* DateTime.now;
+        const sink = yield* EventSink.EventSinkV2;
+        const afterSequence = yield* sink.latestSequence();
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("retry-ended"),
+              type: "run.updated",
+              threadId: childId,
+              runId: resumed.id,
+              occurredAt: end,
+              payload: { ...resumed, status: "completed", startedAt: end, completedAt: end },
+            },
+          ],
+        });
+        yield* sinkStream(followup, afterSequence);
+        yield* sink.stream({ afterSequence, eventType: "message.updated" }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "message.updated" &&
+              event.payload.delegatedCompletion?.parentRunId === runId,
+          ),
+          Stream.take(1),
+          Stream.runDrain,
+        );
+        yield* orchestrator.recoverDelegatedTasks;
+        yield* orchestrator.recoverDelegatedTasks;
+        const parent = yield* orchestrator.getThreadProjection(threadId);
+        assert.equal(parent.subagents.find((task) => task.id === followup)?.status, "completed");
+        assert.deepEqual(
+          parent.messages.flatMap((m) =>
+            m.delegatedCompletion ? [m.delegatedCompletion.parentRunId] : [],
+          ),
+          [runId],
+        );
+      }).pipe(Effect.provide(runtime));
+    }
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 const seedDelegatedChild = (input: {
   readonly parentThreadId: ThreadId;

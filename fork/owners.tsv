@@ -737,6 +737,7 @@ apps/server/src/orchestration-v2/ProviderEventIngestor.ts	account-pools,managed-
 apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.fork.test.ts	managed-delegation,perf-persistence-reads
 apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.test.ts	delegated-work-visibility,managed-delegation,perf-persistence-reads,thread-watches
 apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts	managed-delegation,slipjay-release-approvals,thread-detail-expiry,thread-watches
+apps/server/src/orchestration-v2/ProviderSessionAccess.ts	agent-policy-roles,bounded-browser-tasks,managed-browser-roles,managed-delegation,non-git-context,phi-browser-backend,session-tool-surface,slipjay-workspaces
 apps/server/src/orchestration-v2/ProviderSessionManager.fork.test.ts	antigravity-context-loadout,bounded-browser-tasks,dependency-stack,managed-browser-roles,managed-delegation,non-git-context,perf-persistence-reads,phi-browser-backend,run-setup-records,session-tool-surface,slipjay-workspaces
 apps/server/src/orchestration-v2/ProviderSessionManager.test.ts	bounded-browser-tasks,managed-browser-roles,managed-delegation,phi-browser-backend,pi-out-of-turn-compaction
 apps/server/src/orchestration-v2/ProviderSessionManager.ts	agent-policy-roles,bounded-browser-tasks,managed-browser-roles,managed-delegation,non-git-context,perf-persistence-reads,phi-browser-backend,run-setup-records,session-tool-surface,slipjay-workspaces

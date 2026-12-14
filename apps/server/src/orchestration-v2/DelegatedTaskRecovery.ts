@@ -23,6 +23,9 @@ import * as AccountAvailability from "../provider/AccountAvailability.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { accountFailureReason, failoverCommand, failoverSelection } from "./AccountFailover.ts";
+import type { PendingOrchestrationEffectV2 } from "./EffectOutbox.ts";
+import type { ProjectionStoreV2Shape } from "./ProjectionStore.ts";
+import type { ThreadCommandExecutor } from "./ThreadCommandExecutor.ts";
 import type * as ThreadManagement from "./ThreadManagementService.ts";
 
 /** How long a delegated task waits before trying its model again after an upstream error. */
@@ -51,6 +54,48 @@ const isUpstreamFailure = (failure: OrchestrationV2ProviderFailure) =>
 /** A delegated task's failure that a recovery may continue rather than report. */
 export const isDelegatedRecoverableFailure = (failure: OrchestrationV2ProviderFailure) =>
   failure.class === "usage_limit" || isUpstreamFailure(failure);
+
+/** Schedule under the child lock before settlement reads the outbox. */
+export const makeScheduleDelegatedRecovery = <E, E2>(input: {
+  readonly parentOf: (threadId: ThreadId) => Effect.Effect<ThreadId | undefined, E>;
+  readonly getThreadRecords: ProjectionStoreV2Shape["getThreadRecords"];
+  readonly enqueue: (effect: PendingOrchestrationEffectV2) => Effect.Effect<unknown, E2>;
+  readonly withLock: ThreadCommandExecutor["Service"]["withLock"];
+}) => {
+  const scheduleDelegatedRecovery = Effect.fn("Orchestrator.scheduleDelegatedRecovery")(function* (
+    threadId: ThreadId,
+    runId: RunId,
+  ) {
+    if ((yield* input.parentOf(threadId)) === undefined) return;
+    const projection = yield* input.getThreadRecords(threadId, ["runs", "turnItems"], {
+      turnItemTypes: ["error"],
+      turnItemRunIds: [runId],
+    });
+    const run = projection.runs.find((candidate) => candidate.id === runId);
+    if (run === undefined || run.restartContinuationOfRunId !== undefined) return;
+    const failure = latestRootProviderFailure(run, projection.turnItems);
+    if (failure === null || !isDelegatedRecoverableFailure(failure)) return;
+    yield* input.enqueue({
+      id: delegatedRecoveryEffectId(run.id),
+      commandId: CommandId.make(`command:delegated-recovery:${run.id}`),
+      threadId,
+      request: { type: "delegated-task.recover", sourceRunId: run.id },
+      availableAt: yield* DateTime.now,
+    });
+  });
+  return (threadId: ThreadId, run: OrchestrationV2Run) =>
+    run.status !== "failed"
+      ? Effect.void
+      : input.withLock(threadId, scheduleDelegatedRecovery(threadId, run.id)).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Failed to schedule a delegated task recovery", {
+              threadId,
+              runId: run.id,
+              cause,
+            }),
+          ),
+        );
+};
 
 export type DelegatedRecovery =
   | { readonly type: "failover"; readonly selection: ModelSelection }

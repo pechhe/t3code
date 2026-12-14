@@ -9,7 +9,6 @@ import {
   isOrchestrationV2WorkActive,
   type AgentToolProfile,
   ModelSelection,
-  DEFAULT_AGENT_BROWSER_BACKENDS,
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderSession,
@@ -26,9 +25,6 @@ import {
   ThreadId,
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
-  isLeafAgentTask,
-  isReadOnlyTask,
-  sessionEndpointKey,
   type ProviderTurnId,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -45,7 +41,6 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as RunSetupStore from "../agents/RunSetupStore.ts";
-import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
@@ -65,9 +60,7 @@ import {
 } from "../observability/Metrics.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
-import { findSlipJayProject } from "../vcs/SlipJayProject.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import { isDefinitelyNonGit } from "./nonGitCwd.ts";
+import { makeSessionAccess, taskAccess } from "./ProviderSessionAccess.ts";
 import * as DeviceService from "../device/DeviceService.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -86,7 +79,6 @@ import {
 import { readLoginShellVariables } from "../os-jank.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
-import { grantsBoundedBrowser, isManagedBrowserTask } from "../mcp/ManagedBrowserAccess.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import {
@@ -539,41 +531,8 @@ export const layerWithOptions = (
       const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
       const projectService = yield* Effect.serviceOption(ProjectService.ProjectService);
       const devices = yield* Effect.serviceOption(DeviceService.DeviceService);
-      const fs = yield* Effect.serviceOption(FileSystem.FileSystem);
-      const path = yield* Effect.serviceOption(Path.Path);
-      const processes = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+      const sessionAccess = yield* makeSessionAccess;
       const runSetupStore = yield* Effect.serviceOption(RunSetupStore.RunSetupStore);
-      const isSlipJayThread = Effect.fn("ProviderSessionManagerV2.isSlipJayThread")(
-        function* (threadId: ThreadId) {
-          if (
-            Option.isNone(projectService) ||
-            Option.isNone(fs) ||
-            Option.isNone(path) ||
-            Option.isNone(processes)
-          )
-            return false;
-          const thread = yield* projectionStore.getThreadShell(threadId);
-          if (thread === null) return false;
-          const project = yield* projectService.value.getById(thread.projectId);
-          return (
-            Option.isSome(project) &&
-            (yield* findSlipJayProject(project.value.workspaceRoot).pipe(
-              Effect.provideService(FileSystem.FileSystem, fs.value),
-              Effect.provideService(Path.Path, path.value),
-              Effect.provideService(ProcessRunner.ProcessRunner, processes.value),
-            )) !== null
-          );
-        },
-        Effect.orElseSucceed(() => false),
-      );
-      // Decided when the thread's credential is issued; a live credential keeps its answer.
-      const isNonGitCwd = (cwd: string | undefined) =>
-        cwd === undefined || Option.isNone(fs) || Option.isNone(path)
-          ? Effect.succeed(false)
-          : isDefinitelyNonGit(cwd).pipe(
-              Effect.provideService(FileSystem.FileSystem, fs.value),
-              Effect.provideService(Path.Path, path.value),
-            );
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
@@ -636,54 +595,16 @@ export const layerWithOptions = (
           );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
-          // The class rests on the thread alone, so an unreadable setting never widens a
-          // read-only task, and an unreadable thread is treated as read-only.
-          const readThread = yield* Effect.option(projectionStore.getThread(threadId));
-          const leafTask = Option.isSome(readThread)
-            ? isLeafAgentTask(readThread.value.agentTask)
-              ? readThread.value.agentTask
-              : undefined
-            : undefined;
-          const taskClass = {
-            // A leaf task gets the child instructions. Its class decides its tools, and a Spec
-            // lead keeps a top-level thread's instructions.
-            toolProfile: leafTask?.toolProfile,
-            agentRole: leafTask?.role,
-            readOnly: Option.isNone(readThread) || isReadOnlyTask(readThread.value.agentTask),
-            delegated: leafTask !== undefined,
-          };
+          const thread = Option.getOrUndefined(
+            yield* Effect.option(projectionStore.getThread(threadId)),
+          );
+          const task = taskAccess(thread);
           if (Option.isNone(serverSettings))
-            return {
-              browser: true,
-              device: false,
-              browserBackends: DEFAULT_AGENT_BROWSER_BACKENDS,
-              phiBrowserSkillDirectory: undefined,
-              managedBrowser: false,
-              boundedBrowser: false,
-              tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
-              ...taskClass,
-            };
-          const withheld = {
-            browser: false,
-            device: false,
-            browserBackends: DEFAULT_AGENT_BROWSER_BACKENDS,
-            phiBrowserSkillDirectory: undefined,
-            managedBrowser: false,
-            boundedBrowser: false,
-            tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS,
-            ...taskClass,
-          };
-          if (Option.isNone(readThread)) return withheld;
-          const thread = readThread.value;
+            return { browser: true, device: false, tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS, task };
+          if (thread === undefined)
+            return { browser: false, device: false, tools: EMPTY_MCP_PROVIDER_SESSION_TOOLS, task };
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
-            // Browser roles use the narrow endpoint, pinned to their task's backend.
-            const managedBrowser = isManagedBrowserTask(thread.agentTask);
-            const selectedBrowser = thread.agentTask?.browser ?? { backend: "integrated" as const };
-            const pinnedBackends = {
-              enabled: [selectedBrowser.backend],
-              default: selectedBrowser.backend,
-            };
             const entries = Object.values(settings.projectSettingsOverrides);
             const browserOverridden = entries.some(
               (entry) => entry.enableAgentBrowserAccess !== undefined,
@@ -697,45 +618,28 @@ export const layerWithOptions = (
                 : Option.none();
               if (Option.isNone(project))
                 return {
-                  browser:
-                    !browserOverridden &&
-                    settings.enableAgentBrowserAccess &&
-                    (!managedBrowser ||
-                      settings.agentBrowserBackends.enabled.includes(selectedBrowser.backend)),
+                  browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device:
                     settings.enableDeviceSupport &&
                     !deviceOverridden &&
                     settings.enableAgentDeviceAccess,
-                  browserBackends: managedBrowser ? pinnedBackends : settings.agentBrowserBackends,
-                  taskBrowser: selectedBrowser,
-                  phiBrowserSkillDirectory: settings.phiBrowserSkillDirectory,
-                  managedBrowser,
-                  boundedBrowser: grantsBoundedBrowser(thread, settings, browserOverridden),
                   // Project tool settings are keyed by id, so they apply without the project.
                   tools: yield* withEnvironmentReferences(
                     threadId,
                     resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
                   ),
-                  ...taskClass,
+                  task: taskAccess(thread, settings, browserOverridden),
                 };
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
-              browser:
-                effective.enableAgentBrowserAccess &&
-                (!managedBrowser ||
-                  effective.agentBrowserBackends.enabled.includes(selectedBrowser.backend)),
-              browserBackends: managedBrowser ? pinnedBackends : effective.agentBrowserBackends,
-              taskBrowser: selectedBrowser,
-              phiBrowserSkillDirectory: settings.phiBrowserSkillDirectory,
+              browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
-              managedBrowser,
-              boundedBrowser: grantsBoundedBrowser(thread, effective),
               tools: yield* withEnvironmentReferences(
                 threadId,
                 resolveAgentTools(settings, thread.projectId, thread.toolOverrides),
               ),
-              ...taskClass,
+              task: taskAccess(thread, effective),
             };
           }).pipe(
             Effect.catch((cause) =>
@@ -755,7 +659,12 @@ export const layerWithOptions = (
                   ),
                   Effect.orElseSucceed(() => []),
                 );
-                return { ...withheld, tools: agentTools([], [...lastKnown, ...threadOff]) };
+                return {
+                  browser: false,
+                  device: false,
+                  tools: agentTools([], [...lastKnown, ...threadOff]),
+                  task,
+                };
               }),
             ),
           );
@@ -886,7 +795,7 @@ export const layerWithOptions = (
               Effect.gen(function* () {
                 // Live providers build MCP clients once; reuse credentials across workspace handoffs.
                 const accessSettings = yield* agentAccessSettings(threadId);
-                const { browser: browserToolsAvailable } = accessSettings;
+                const { tools } = accessSettings;
                 const deviceToolsAvailable =
                   accessSettings.device &&
                   Option.isSome(devices) &&
@@ -900,22 +809,8 @@ export const layerWithOptions = (
                         ),
                     ),
                   ));
-                const slipJay = yield* isSlipJayThread(threadId);
-                const {
-                  browserBackends,
-                  phiBrowserSkillDirectory,
-                  managedBrowser: managedBrowserTask,
-                  boundedBrowser,
-                  toolProfile,
-                  agentRole,
-                  readOnly,
-                  delegated,
-                  tools,
-                } = accessSettings;
-                // A managed browser task whose project revoked its selected backend loses that
-                // endpoint.
-                const managedBrowser = managedBrowserTask && browserToolsAvailable;
-                if (managedBrowserTask && !browserToolsAvailable && !boundedBrowser)
+                const scope = yield* sessionAccess(threadId, accessSettings);
+                if (scope === undefined)
                   return yield* mcpSessions.clear(threadId).pipe(
                     Effect.andThen(mcpSessionRegistry.revokeThread(threadId)),
                     Effect.as<PreparedMcpCredential>({
@@ -923,6 +818,7 @@ export const layerWithOptions = (
                       issued: false,
                     }),
                   );
+                const { browserToolsAvailable, toolProfile, readOnly } = scope;
                 const capabilities = new Set<
                   import("../mcp/McpInvocationContext.ts").McpCapability
                 >(["orchestration", "worktree", "pull-requests", "issues"]);
@@ -986,24 +882,14 @@ export const layerWithOptions = (
                     resolved !== undefined &&
                     resolved.thread.threadId === threadId &&
                     resolved.thread.providerInstanceId === providerInstanceId &&
-                    // A flipped browser-access setting must not survive through
-                    // credential reuse: rotate so the new scope reflects it.
-                    (resolved.managedBrowser === true) === managedBrowser &&
-                    resolved.capabilities.has("preview") ===
-                      (managedBrowser || browserToolsAvailable) &&
+                    scope.matches(resolved) &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
                     // A failed capability read cannot tell that the live credential is wrong.
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
-                    resolved.endpointKey ===
-                      sessionEndpointKey({ toolProfile, agentRole, readOnly }) &&
                     resolved.webResearchTools === webResearchTools &&
                     (resolved.webFetchTools ?? resolved.webResearchTools) === webFetchTools &&
-                    resolved.providerDriver === providerDriver &&
-                    resolved.slipJay === slipJay &&
-                    (resolved.boundedBrowser === true) === boundedBrowser &&
-                    resolved.toolProfile === toolProfile &&
-                    resolved.agentRole === agentRole
+                    resolved.providerDriver === providerDriver
                   ) {
                     // Rotating this live session would revoke its credential and close tabs bound
                     // to it, so it stays; tools are re-read on every prepare. Routing reads the
@@ -1043,32 +929,14 @@ export const layerWithOptions = (
                     ),
                     Effect.uninterruptible,
                   );
-                const nonGit = slipJay || delegated ? false : yield* isNonGitCwd(cwd);
                 const credential = yield* mcpSessionRegistry.issue({
                   threadId,
                   providerInstanceId,
-                  browserToolsAvailable,
+                  ...(yield* scope.issue(cwd)),
                   webResearchTools,
                   webFetchTools,
-                  slipJay,
-                  ...(nonGit ? { nonGit: true } : {}),
                   ...(providerDriver === undefined ? {} : { providerDriver }),
                   capabilities,
-                  ...(toolProfile === undefined ? {} : { toolProfile }),
-                  ...(agentRole === undefined ? {} : { agentRole }),
-                  ...(readOnly ? { readOnly: true } : {}),
-                  ...(delegated ? { delegated: true } : {}),
-                  ...(boundedBrowser ? { boundedBrowser: true } : {}),
-                  ...(managedBrowser
-                    ? {
-                        managedBrowser: true,
-                        ...("taskBrowser" in accessSettings
-                          ? { taskBrowser: accessSettings.taskBrowser }
-                          : {}),
-                      }
-                    : {}),
-                  ...(browserBackends === undefined ? {} : { browserBackends }),
-                  ...(phiBrowserSkillDirectory === undefined ? {} : { phiBrowserSkillDirectory }),
                 });
                 yield* mcpSessions.set({
                   ...credential.config,

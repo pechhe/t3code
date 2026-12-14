@@ -581,18 +581,9 @@ export const sweepDelegatedTaskResults = <E, E2, R>(input: {
     ),
   );
 
-/** Before the parent hears of a delegated task's failure, a recovery may continue it. */
-export const scheduleFailedRunRecovery = <E, R>(input: {
-  readonly threadId: ThreadId;
-  readonly runId: RunId;
-  readonly schedule: Effect.Effect<unknown, E, R>;
-}) =>
-  input.schedule.pipe(
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Failed to schedule a delegated task recovery", {
-        threadId: input.threadId,
-        runId: input.runId,
-        cause,
-      }),
-    ),
-  );
+/** Advice, limit recovery and pause resume rejoin held work just like a wake. */
+export const continuesOpenFollowup = (command: MessageDispatch) =>
+  command.notification !== undefined ||
+  command.adviceDelivery?.workerThreadId === command.threadId ||
+  command.usageLimitContinuationOfRunId !== undefined ||
+  command.messageId.startsWith(PAUSED_TASK_RESUME_MESSAGE_PREFIX);

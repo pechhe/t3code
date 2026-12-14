@@ -11,7 +11,7 @@ import {
   pauseStoppedTasks,
   pausedTasksResumeEffects,
   recordFollowupSourceRevision,
-  scheduleFailedRunRecovery,
+  continuesOpenFollowup,
   sweepDelegatedTaskResults,
   resumedPausedTaskEvents,
   resumesStoppedThread,
@@ -212,6 +212,7 @@ import {
 } from "./RestartBackgroundNote.ts";
 import {
   delegatedRecoveryEffectId,
+  makeScheduleDelegatedRecovery,
   isDelegatedRecoverableFailure,
 } from "./DelegatedTaskRecovery.ts";
 import {
@@ -3887,35 +3888,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(processLossCount === undefined ? {} : { processLossCount }),
           },
           availableAt: DateTime.add(yield* DateTime.now, { milliseconds: delayMs }),
-        },
-      ],
-    );
-  });
-
-  // A delegated task's run that failed on a usage limit or an upstream error gets one recovery
-  // effect; while it is pending the parent hears nothing (`awaitsRestartContinuation`).
-  const scheduleDelegatedRecovery = Effect.fn("Orchestrator.scheduleDelegatedRecovery")(function* (
-    threadId: ThreadId,
-    runId: RunId,
-  ) {
-    if ((yield* appOwnedSubagentParentThreadId(threadId)) === undefined) return;
-    const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "turnItems"], {
-      turnItemTypes: ["error"],
-      turnItemRunIds: [runId],
-    });
-    const run = projection.runs.find((candidate) => candidate.id === runId);
-    if (run === undefined || run.restartContinuationOfRunId !== undefined) return;
-    const failure = latestRootProviderFailure(run, projection.turnItems);
-    if (failure === null || !isDelegatedRecoverableFailure(failure)) return;
-    yield* writeSystemEvents(
-      [],
-      [
-        {
-          id: delegatedRecoveryEffectId(run.id),
-          commandId: CommandId.make(`command:delegated-recovery:${run.id}`),
-          threadId,
-          request: { type: "delegated-task.recover", sourceRunId: run.id },
-          availableAt: yield* DateTime.now,
         },
       ],
     );
@@ -11505,14 +11477,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (row) => row.id === message.runId,
       );
     if (run === undefined || run.delegatedTaskId !== undefined) return;
-    // A wake, advice answer, limit recovery or pause resume continues the follow-up whose run
-    // started the held work, else the latest, while it is open, as it continues the original task.
-    const continuesOpenFollowup =
-      command.notification !== undefined ||
-      command.adviceDelivery?.workerThreadId === command.threadId ||
-      command.usageLimitContinuationOfRunId !== undefined ||
-      command.messageId.startsWith(PAUSED_TASK_RESUME_MESSAGE_PREFIX);
-    const latestFollowupId = !continuesOpenFollowup
+    // Continue the follow-up whose run started the held work, else the latest open one.
+    const latestFollowupId = !continuesOpenFollowup(command)
       ? undefined
       : yield* Effect.gen(function* () {
           const records = yield* projectionStore
@@ -17101,6 +17067,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const scheduleDelegatedRecovery = makeScheduleDelegatedRecovery({
+    parentOf: appOwnedSubagentParentThreadId,
+    getThreadRecords: projectionStore.getThreadRecords,
+    enqueue: (effect) => writeSystemEvents([], [effect]),
+    withLock: threadDispatch.withLock,
+  });
+
   const getRestartContinuation = (run: OrchestrationV2Run) =>
     effectOutbox.get(`effect:restart-continuation:${run.id}`);
 
@@ -17126,7 +17099,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           run.id !== settledContinuationOf &&
           (run.id === resultRun.id || runRanAfter(run, resultRun)),
       ),
-      (run) => awaitsRestartContinuation(run),
+      awaitsRestartContinuation,
     ).pipe(Effect.map((pending) => pending.includes(true)));
 
   const planDelegatedCompletionDelivery = Effect.fn(
@@ -19823,17 +19796,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const awaitingCapture = terminal && (yield* awaitsCheckpointCapture(run));
       if (awaitingCapture) yield* reactAfterFailedCapture(stored);
       if (terminal && !awaitingCapture) {
-        // Before the parent hears of a delegated task's failure, a recovery may continue it.
-        if (run.status === "failed") {
-          yield* scheduleFailedRunRecovery({
-            threadId,
-            runId: run.id,
-            schedule: threadDispatch.withLock(
-              threadId,
-              scheduleDelegatedRecovery(threadId, run.id),
-            ),
-          });
-        }
+        yield* scheduleDelegatedRecovery(threadId, run);
         // Before the parent hears of the failure: a pending continuation keeps the task open.
         if (run.status === "failed" && run.restartContinuationOfRunId !== undefined) {
           yield* threadDispatch.withLock(threadId, retryContinuationStart(threadId, run.id)).pipe(

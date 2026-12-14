@@ -4,7 +4,7 @@
   "files": [
     {
       "path": "apps/server/src/orchestration-v2/Orchestrator.ts",
-      "maxChangedLines": 4958,
+      "maxChangedLines": 4910,
       "reason": "Core upstream orchestration engine; keep new fork handlers in fork-owned modules with thin dispatch hooks. The dispatch boundary admits activation IDs, rejects revoked or stale wakes, and gates automatic queue selection and retry by deadline; policy stays in persistentRecovery.ts and arcRun.ts."
     },
     {

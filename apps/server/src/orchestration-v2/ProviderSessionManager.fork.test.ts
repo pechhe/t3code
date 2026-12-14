@@ -29,6 +29,7 @@ import * as Stream from "effect/Stream";
 import { HttpServer } from "effect/http";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -792,6 +793,7 @@ function runBrowserAccessScenario(input: {
   readonly projectOverride?: boolean;
   readonly otherProjectOverride?: boolean;
   readonly projectServicePresent?: boolean;
+  readonly syntheticRoot?: string;
   readonly agentBrowserBackends?: import("@t3tools/contracts").AgentBrowserBackends;
   readonly deviceOverride?: boolean;
   readonly deviceConfigured?: boolean;
@@ -828,7 +830,12 @@ function runBrowserAccessScenario(input: {
           : Effect.succeed(
               input.projectExists === false
                 ? Option.none()
-                : Option.some(makeBrowserAccessProject(requestedProjectId)),
+                : Option.some({
+                    ...makeBrowserAccessProject(requestedProjectId),
+                    ...(input.syntheticRoot === undefined
+                      ? {}
+                      : { workspaceRoot: input.syntheticRoot }),
+                  }),
             ),
     });
 
@@ -858,7 +865,15 @@ function runBrowserAccessScenario(input: {
         });
       }
       yield* manager
-        .open({ threadId, providerSessionId, modelSelection, runtimePolicy })
+        .open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy:
+            input.syntheticRoot === undefined
+              ? runtimePolicy
+              : { ...runtimePolicy, cwd: input.syntheticRoot },
+        })
         .pipe(Effect.ignore);
       const captured = (yield* Ref.get(mcpConfigs))[0];
       if (captured !== undefined) {
@@ -898,7 +913,15 @@ function runBrowserAccessScenario(input: {
           }),
           ...(input.projectServicePresent === false
             ? {}
-            : { projectServiceLayer: layerProjectService }),
+            : {
+                projectServiceLayer:
+                  input.syntheticRoot === undefined
+                    ? layerProjectService
+                    : Layer.merge(
+                        layerProjectService,
+                        ProcessRunner.layer.pipe(Layer.provide(NodeServices.layer)),
+                      ),
+              }),
           serverSettingsLayer: (input.settingsUnreadable === true
             ? unreadableSettings
             : (layer: ReturnType<typeof ServerSettings.layerTest>) => layer)(
@@ -947,9 +970,38 @@ function runBrowserAccessScenario(input: {
           resolvedManagedBrowser: resolved?.managedBrowser,
           resolvedBoundedBrowser: resolved?.boundedBrowser,
           resolvedEndpointKey: resolved?.endpointKey,
+          scope: resolved,
         };
   });
 }
+
+it.effect(
+  "issues SlipJay tools only on confirmed custody and keeps failed detection non-SlipJay",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(root + "/.jj");
+      yield* fs.writeFileString(
+        root + "/slipjay.json",
+        JSON.stringify({ integrationBranch: "main" }),
+      );
+      for (const projectReadFails of [false, true]) {
+        const session = yield* runBrowserAccessScenario({
+          syntheticRoot: root,
+          projectReadFails,
+          enableAgentBrowserAccess: false,
+        });
+        assert.isDefined(session?.scope);
+        assert.equal(session!.scope!.thread?.providerInstanceId, modelSelection.instanceId);
+        assert.equal(session!.scope!.slipJay, !projectReadFails);
+        assert.equal(session!.scope!.nonGit === true, projectReadFails);
+        assert.isFalse(session!.scope!.capabilities.has("preview"));
+        assert.isFalse(session!.scope!.capabilities.has("device"));
+      }
+      assert.deepEqual((yield* fs.readDirectory(root)).toSorted(), [".jj", "slipjay.json"]);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect(
   "ProviderSessionManagerV2 gives a Spec lead top-level MCP access but a scout a reader credential",
@@ -1077,6 +1129,15 @@ it.effect(
       const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-psm-nongit-" });
       const scratchCwd = path.join(root, "scratch");
       yield* fs.makeDirectory(scratchCwd);
+      const browser = yield* runBrowserAccessScenario({
+        syntheticRoot: scratchCwd,
+        enableAgentBrowserAccess: true,
+        managedBrowser: true,
+        agentTask: { browser: { backend: "integrated" } },
+      });
+      assert.isTrue(browser?.delegated);
+      assert.isTrue(browser?.resolvedManagedBrowser);
+      assert.isUndefined(browser?.scope?.nonGit);
       yield* Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -1094,7 +1155,14 @@ it.effect(
             });
             const config = yield* sessions.read(threadId);
             assert.isDefined(config);
-            return config!;
+            const scope = yield* registry.resolve(
+              config!.authorizationHeader.replace(/^Bearer\s+/, ""),
+            );
+            assert.equal(scope?.thread.threadId, threadId);
+            assert.equal(scope?.thread.providerInstanceId, modelSelection.instanceId);
+            assert.equal(scope?.thread.providerSessionId, config!.providerSessionId);
+            assert.isFalse(scope?.slipJay);
+            return { ...config!, nonGit: scope?.nonGit };
           });
         const newThread = (name: string) =>
           Effect.gen(function* () {
@@ -1111,12 +1179,14 @@ it.effect(
 
         const scratch = yield* newThread("thread-psm-scratch-linking");
         const first = yield* open(scratch.threadId, scratch.providerSessionId, scratchCwd);
+        assert.isTrue(first.nonGit);
         assert.isFalse(first.pullRequestLinking);
 
         // The directory becomes a repository while the credential is live: it is kept.
         yield* fs.makeDirectory(path.join(scratchCwd, ".git"));
         const second = yield* open(scratch.threadId, scratch.providerSessionId, scratchCwd);
         assert.equal(second.authorizationHeader, first.authorizationHeader);
+        assert.isTrue(second.nonGit);
         assert.isFalse(second.pullRequestLinking);
         assert.isDefined(
           yield* registry.resolve(first.authorizationHeader.replace(/^Bearer\s+/, "")),
@@ -1124,9 +1194,10 @@ it.effect(
 
         // A repository keeps linking on a fresh credential.
         const repo = yield* newThread("thread-psm-repo-linking");
-        assert.isTrue(
-          (yield* open(repo.threadId, repo.providerSessionId, scratchCwd)).pullRequestLinking,
-        );
+        const fresh = yield* open(repo.threadId, repo.providerSessionId, scratchCwd);
+        assert.isUndefined(fresh.nonGit);
+        assert.isTrue(fresh.pullRequestLinking);
+        assert.deepEqual(yield* fs.readDirectory(scratchCwd), [".git"]);
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1_000 })));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

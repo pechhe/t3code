@@ -3,6 +3,7 @@ import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcess
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { layerNoTaskFolders } from "./ProviderTurnStartService.testkit.ts";
+import * as Release from "../slipJayRelease.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { ChatAttachment, ForgeWorkItemSummary } from "@t3tools/contracts";
 import * as ProcessRunner from "../processRunner.ts";
@@ -1670,6 +1671,71 @@ effectIt.effect("leaves the run starting when a runtime policy refusal will be r
     expect(harness.writeIfRunCurrent).not.toHaveBeenCalled();
     expect(harness.projection().runs.at(-1)?.status).toBe("starting");
   }),
+);
+
+effectIt.effect.each(["released", "uncertain"] as const)(
+  "respects SlipJay custody at provider start: %s",
+  (state) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const worktreePath = home + "/.slipjay/workspaces/task";
+      if (state === "uncertain") yield* fs.makeDirectory(worktreePath, { recursive: true });
+      // The command boundary is Promise-based; create only the checkout it actually restores.
+      const restore = Promise.withResolvers<void>();
+      const restored = Promise.withResolvers<void>();
+      yield* Effect.promise(() => restore.promise).pipe(
+        Effect.andThen(fs.makeDirectory(worktreePath, { recursive: true })),
+        Effect.match({ onSuccess: restored.resolve, onFailure: restored.reject }),
+        Effect.forkChild,
+      );
+      const runner = vi
+        .spyOn(Release, "hostReleaseRunner")
+        .mockImplementation(async (_command, args) => {
+          if (args[0] === "restore") {
+            restore.resolve();
+            await restored.promise;
+          }
+          return {
+            code: 0,
+            stderr: "",
+            stdout: JSON.stringify({
+              state: args[0] === "restore" ? "restored" : state,
+              workspacePath: worktreePath,
+            }),
+          };
+        });
+      try {
+        const harness = makeLocalCommandHarness({
+          text: "Continue",
+          deliverTurn: true,
+          worktreePath,
+          branch: null,
+          fileSystem: fs,
+          workspaceRoot: home,
+          baseDir: home,
+        });
+        yield* harness.start.pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+        expect(runner.mock.calls).toEqual([
+          ...(state === "released"
+            ? [["slipjay", ["restore", "--latest", "--path", worktreePath]]]
+            : []),
+          ["slipjay", ["retire-result", "--path", worktreePath]],
+        ]);
+        expect(harness.createWorktree).not.toHaveBeenCalled();
+        if (state === "uncertain") {
+          expect(harness.open).not.toHaveBeenCalled();
+          expect(harness.projection().turnItems).toMatchObject([
+            { type: "error", failure: { code: "release_unresolved" } },
+          ]);
+        } else {
+          expect(harness.open).toHaveBeenCalledTimes(1);
+          expect(harness.open.mock.calls[0]?.[0].runtimePolicy.cwd).toBe(worktreePath);
+        }
+      } finally {
+        runner.mockRestore();
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 effectIt.effect("says a delegated task's removed workspace is not replaced", () =>

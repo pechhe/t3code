@@ -41,7 +41,7 @@ Retire when: upstream role or provider routing moves work off an overloaded mode
 
 ### managed-delegation
 
-**UI** · Delegate through T3 only. Preserve role and depth limits, read-only isolation, workspace custody, remote launches, pinned reviews, advice, follow-ups, stops and durable child completion/wakes. Recover an unaccepted wake at turn end even if its notification already looks complete. [Checks](../docs/internals/agent-lifecycle.md#delegated-work)
+**UI** · Delegate through T3 only. Preserve role and depth limits, read-only isolation, workspace custody, remote launches, pinned reviews, advice, follow-ups, stops and durable child completion/wakes. Recover an unaccepted wake at turn end even if its notification already looks complete. Schedule recoverable failures under the child lock before settlement ([recovery](../apps/server/src/orchestration-v2/DelegatedTaskRecovery.ts)); keep credential reuse and issuance on the same [task and workspace policy](../apps/server/src/orchestration-v2/ProviderSessionAccess.ts). [Checks](../docs/internals/agent-lifecycle.md#delegated-work)
 
 Retire when: upstream ships equivalent managed scope and follow-up covering the requirements.
 
