@@ -60,6 +60,16 @@
     "reason": "Shipped migration names are recorded in each database and must keep matching the manifest."
   },
   {
+    "path": "apps/server/src/persistence/PeachMigrations.ts",
+    "category": "append-only-history",
+    "reason": "Peach slots retain the original migration file and ledger names."
+  },
+  {
+    "path": "fork/migrations.lock",
+    "category": "append-only-history",
+    "reason": "Historical names and aliases pin the corresponding shipped migration bodies."
+  },
+  {
     "path": "apps/server/src/persistence/Migrations.ts",
     "category": "append-only-history",
     "reason": "Shipped migration names are recorded in each database and must keep matching the manifest."

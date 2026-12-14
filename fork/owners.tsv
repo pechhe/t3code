@@ -1000,7 +1000,7 @@ apps/server/src/persistence/DatabaseStorage.test.ts	dependency-stack,perf-persis
 apps/server/src/persistence/DatabaseStorage.ts	perf-persistence-reads,thread-detail-expiry
 apps/server/src/persistence/LegacyAdvisorPins.test.ts	dependency-stack,managed-delegation,perf-persistence-reads,slipjay-workspaces
 apps/server/src/persistence/Migrations.test.ts	migration-lineage
-apps/server/src/persistence/Migrations.ts	bounded-browser-tasks,browser-script-runs,migration-lineage
+apps/server/src/persistence/Migrations.ts	migration-lineage
 apps/server/src/persistence/Migrations/055_OrchestrationV2.test.ts	migration-lineage
 apps/server/src/persistence/Migrations/063_DropUnusedV1Projections.test.ts	migration-lineage
 apps/server/src/persistence/Migrations/063_DropUnusedV1Projections.ts	migration-lineage
@@ -1251,6 +1251,8 @@ apps/server/src/persistence/Migrations/192_ArcRunIndexJsonValid.ts	arc-runs,migr
 apps/server/src/persistence/Migrations/193_ParkedWaitsIndexJsonValid.ts	migration-lineage
 apps/server/src/persistence/OrchestrationCommandReceipts.ts	thread-detail-expiry
 apps/server/src/persistence/OrchestrationEventStore.ts	managed-delegation,perf-persistence-reads
+apps/server/src/persistence/PeachMigrations.fork.test.ts	migration-lineage
+apps/server/src/persistence/PeachMigrations.ts	bounded-browser-tasks,browser-script-runs,migration-lineage
 apps/server/src/persistence/Sqlite.test.ts	dependency-stack,perf-persistence-reads,perf-persistence-writes
 apps/server/src/persistence/WorkspaceAllocationIntents.ts	build-items-hq,slipjay-workspaces
 apps/server/src/persistence/WorkspaceCustody.test.ts	dependency-stack,managed-delegation,slipjay-workspaces,warm-thread-start
@@ -2485,6 +2487,7 @@ evals/workflow-authoring/grade.ts	session-tool-surface
 fork/README.md	fork-guidance,fork-updater
 fork/differences.md	fork-guidance
 fork/legacy-name-allowlist.json	fork-name
+fork/migrations.lock	migration-lineage
 fork/owners.tsv	fork-guidance
 fork/pull-requests.md	fork-guidance
 fork/removed-upstream-paths.json	web-browser-test-removal
@@ -3076,7 +3079,7 @@ scripts/export-android-icons.ts	nightly-app-icon
 scripts/fork-nightly.sh	fork-updater
 scripts/fork-nightly.test.ts	fork-updater
 scripts/fork-reconcile-fixtures.sh	fork-updater
-scripts/fork-reconcile.test.ts	fork-updater
+scripts/fork-reconcile.test.ts	fork-updater,migration-lineage
 scripts/fork-reconcile.ts	fork-updater,migration-lineage,web-browser-test-removal
 scripts/fork-replay.test.ts	fork-updater
 scripts/fork-replay.ts	fork-updater
@@ -3095,7 +3098,7 @@ scripts/lib/dev-workspace.ts	dev-state-tooling,slipjay-workspaces
 scripts/lib/fork-lockfile-audit.test.ts	fork-updater
 scripts/lib/fork-lockfile-audit.ts	fork-updater
 scripts/lib/fork-removed-paths.ts	fork-updater
-scripts/lib/test-landing-inputs.ts	landing-test-parallelism
+scripts/lib/test-landing-inputs.ts	landing-test-parallelism,migration-lineage
 scripts/lib/test-landing-replay.ts	landing-test-parallelism,slipjay-delivery-config
 scripts/lib/test-landing-vitest.ts	landing-test-parallelism,slipjay-delivery-config,web-client-customisation
 scripts/lib/test-selection.test.ts	landing-test-parallelism

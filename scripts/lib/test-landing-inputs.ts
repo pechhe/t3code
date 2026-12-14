@@ -198,9 +198,12 @@ export const INPUT_RULES: ReadonlyArray<InputRule> = [
     reason: "the bundled playbook must equal the repository copy",
   },
   {
-    when: /^apps\/server\/src\/persistence\/Migrations\//,
-    select: ["apps/server/src/persistence/Migrations.test.ts"],
-    reason: "test reads every migration file's name from disk",
+    when: /^(?:apps\/server\/src\/persistence\/Migrations\/|fork\/migrations\.lock$)/,
+    select: [
+      "apps/server/src/persistence/Migrations.test.ts",
+      "apps/server/src/persistence/PeachMigrations.fork.test.ts",
+    ],
+    reason: "migration tests read file names, bodies and the shipped history lock from disk",
   },
   {
     when: /^apps\/server\/src\/resourceTelemetry\/DesktopTelemetryReceiver\.ts$/,

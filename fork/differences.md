@@ -635,7 +635,7 @@ Retire when: upstream introduces an equivalent owner-wait reminder mechanism.
 
 ### fork-touchpoint-ratchet
 
-Gate upstream source and test touchpoints by added plus deleted lines. Keep new fork tests separate; don’t expand caps to pass a merge. [Checks](../docs/internals/verification.md#touchpoints)
+Gate upstream source and test touchpoints by added plus deleted lines in the physical checkout, including aliased roots and secondary jj workspaces. Keep new fork tests separate; don’t expand caps to pass a merge. [Checks](../docs/internals/verification.md#touchpoints)
 
 Retire when: fork is retired.
 
@@ -647,7 +647,7 @@ Retire when: upstream tooling supplies a coherent stack with equivalent runtime 
 
 ### migration-lineage
 
-Preserve released migration numbers, names and aliases. Remap upstream collisions and verify replay from deployed and preview databases. [Checks](../docs/internals/verification.md#replay-compatibility)
+Preserve released migration numbers, names and aliases. Insert Peach slots beside upstream’s list. Check Peach blobs against the shipped lock and upstream against its own merge base, even on clean merges. Prepare append-only registrations after the Peach tail; review runtime changes separately. [Checks](../docs/internals/verification.md#replay-compatibility)
 
 Retire when: all deployed histories can replay the upstream manifest unmodified.
 

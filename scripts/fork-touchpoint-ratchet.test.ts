@@ -100,6 +100,12 @@ describe("fork upstream-touchpoint ratchet", () => {
       ]);
       expect(measureTouchpoints(dir, upstream, ["src/listed.ts"])).toEqual(expected);
 
+      const alias = NodePath.join(dir, "checkout-alias");
+      NodeFS.symlinkSync(dir, alias, "junction");
+      expect(measureTouchpoints(alias, upstream, ["src/listed.ts"])).toEqual(expected);
+      expect(() => measureTouchpoints(alias, "0".repeat(40), [])).toThrow("not in the Git store");
+      NodeFS.unlinkSync(alias);
+
       run("jj", "git", "init", "--colocate");
       const workspace = NodePath.join(dir, "workspace");
       run("jj", "workspace", "add", workspace, "-r", upstream);

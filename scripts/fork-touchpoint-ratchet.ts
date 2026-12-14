@@ -91,7 +91,8 @@ export function measureTouchpoints(
   ];
   const checkout = git(["-C", root, "rev-parse", "--show-toplevel"]);
   const ownCheckout =
-    checkout.status === 0 && NodePath.resolve(checkout.stdout.trim()) === NodePath.resolve(root);
+    checkout.status === 0 &&
+    NodeFS.realpathSync(checkout.stdout.trim()) === NodeFS.realpathSync(root);
   const store = ownCheckout ? null : gitRepository(root);
   const prefix = store === null ? ["-C", root] : [`--git-dir=${store}`, `--work-tree=${root}`];
   if (git([...prefix, "cat-file", "-e", `${upstreamSha}^{commit}`]).status !== 0) {
